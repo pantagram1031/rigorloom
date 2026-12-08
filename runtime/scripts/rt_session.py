@@ -646,7 +646,11 @@ def load_profile(tools, session: Session, *, tag: str = "base",
             return payload
 
     session.profile_dir.mkdir(parents=True, exist_ok=True)
-    tmp_out = session.profile_dir / f"profile-{tag}-{uuid.uuid4().hex[:8]}.tmp"
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f"profile-{tag}-", suffix=".tmp", dir=session.profile_dir
+    )
+    os.close(fd)
+    tmp_out = Path(tmp_name)
     try:
         tools.profile(target, tmp_out)
         try:
@@ -687,10 +691,22 @@ def ensure_cached_profile_file(tools, session: Session, *,
     disk_path = _cached_profile_path(session, doc_digest)
     if not disk_path.is_file():
         session.profile_dir.mkdir(parents=True, exist_ok=True)
-        atomic_write_bytes(
-            disk_path,
-            json.dumps(profile, ensure_ascii=False, indent=2).encode("utf-8"),
+        fd, tmp_name = tempfile.mkstemp(
+            prefix="profile-cache-", suffix=".tmp", dir=session.profile_dir
         )
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(
+                    json.dumps(profile, ensure_ascii=False, indent=2).encode("utf-8")
+                )
+            os.replace(tmp_path, disk_path)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
     return disk_path
 
 
