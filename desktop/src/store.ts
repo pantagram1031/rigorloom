@@ -1588,7 +1588,7 @@ export function queuedOpAt(
 
 /** Any queued cell op (`fill_cell` or `replace_at_cell`) at a cell coordinate. */
 export function queuedCellOpAt(
-  s: WorkspaceState,
+  s: Pick<WorkspaceState, "draft">,
   table: number,
   row: number,
   col: number,

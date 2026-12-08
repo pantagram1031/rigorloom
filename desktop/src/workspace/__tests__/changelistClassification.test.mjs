@@ -86,7 +86,7 @@ function loadModules() {
   const pageSheet = loadCjs(
     "../../components/PageSheet.tsx",
     {
-      react: {},
+      react: { memo: (c) => c },
       "react/jsx-runtime": {},
       "../actions": {},
       "../i18n/vocabulary": vocabulary,

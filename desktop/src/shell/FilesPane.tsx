@@ -35,7 +35,9 @@ export function FilesPane(_props: SlotProps) {
   const active = useShell((s) => s.activeTab);
   const corpus = useWorkspace((s) => s.corpusFiles);
   const capabilities = useWorkspace((s) => s.capabilities);
-  const workspace = useWorkspace((s) => s);
+  const sessions = useWorkspace((s) => s.sessions);
+  const openedPaths = useWorkspace((s) => s.openedPaths);
+  const docTitleSlice = { sessions, openedPaths, corpusFiles: corpus, language: lang };
   const samples = useMemo(() => filterCorpusEntries(corpus, isHwpBackendAvailable(capabilities)), [corpus, capabilities]);
   const [listing, setListing] = useState<WorkspaceListing | null>(null);
 
@@ -59,7 +61,7 @@ export function FilesPane(_props: SlotProps) {
           t.kind === "doc" ? (
             <li key={t.id} role="treeitem" aria-selected={t.id === active}>
               <button type="button" className="sh-tree-row" data-selected={t.id === active || undefined} onClick={() => activateTab(t.id)}>
-                <FileName name={docTitle(workspace, t.sessionId)} />
+                <FileName name={docTitle(docTitleSlice, t.sessionId)} />
               </button>
             </li>
           ) : null,

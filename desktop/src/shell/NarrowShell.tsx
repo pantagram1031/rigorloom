@@ -167,7 +167,10 @@ function Drawer({ sessionId }: { sessionId: string | null }) {
   const tabs = useShell((s) => s.tabs);
   const active = useShell((s) => s.activeTab);
   const pane = docLayout.use(sessionId, (l) => l.leftPane);
-  const workspace = useWorkspace((s) => s);
+  const sessions = useWorkspace((s) => s.sessions);
+  const openedPaths = useWorkspace((s) => s.openedPaths);
+  const corpusFiles = useWorkspace((s) => s.corpusFiles);
+  const docTitleSlice = { sessions, openedPaths, corpusFiles, language: lang };
   return (
     <div className="sh-scrim" onMouseDown={(e) => e.target === e.currentTarget && setShell({ narrowDrawerOpen: false })}>
       <aside className="sh-drawer" data-testid="narrow-drawer">
@@ -178,7 +181,7 @@ function Drawer({ sessionId }: { sessionId: string | null }) {
         </div>
         <div className="sh-drawer-section">
           {tabs.map((t) => {
-            const name = t.kind === "start" ? S.t("shell_tab_start", lang) : t.kind === "doc" ? docTitle(workspace, t.sessionId) : t.name;
+            const name = t.kind === "start" ? S.t("shell_tab_start", lang) : t.kind === "doc" ? docTitle(docTitleSlice, t.sessionId) : t.name;
             return (
               <div key={t.id} className="sh-drawer-tab">
                 <button

@@ -210,7 +210,7 @@ export function ApprovalDialog() {
   const requiresMockAck = proposerKind === "mock";
   const revisionOf = (runId: string) =>
     revisionNumberFor(
-      { candidates: candidatesBySession, applied: appliedNow } as Parameters<typeof revisionNumberFor>[0],
+      { candidates: candidatesBySession, applied: appliedNow },
       sessionId,
       runId,
     );

@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -362,7 +363,7 @@ interface PageSheetProps {
   sourceTexts?: readonly RegionText[];
 }
 
-export function PageSheet({
+export const PageSheet = memo(function PageSheet({
   sessionId,
   inspect,
   texts,
@@ -1396,4 +1397,4 @@ export function PageSheet({
       </div>
     </section>
   );
-}
+});

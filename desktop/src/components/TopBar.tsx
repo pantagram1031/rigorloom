@@ -36,7 +36,9 @@ export function TopBar() {
   const printViewEnabled = useWorkspace((s) => s.printViewEnabled);
   const capabilities = useWorkspace((s) => s.capabilities);
   const render = useWorkspace((s) => s.render);
-  const workspaceState = useWorkspace((s) => s);
+  const sessionCandidates = useWorkspace((s) =>
+    s.activeSessionId ? s.candidates[s.activeSessionId] : undefined,
+  );
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -71,7 +73,10 @@ export function TopBar() {
         ? (head?.runId ?? null)
         : null;
   const canExport = Boolean(session && exportRunId);
-  const exportRevNum = revisionNumberFor(workspaceState, session?.sessionId, exportRunId);
+  const candidates = session?.sessionId
+    ? { [session.sessionId]: sessionCandidates ?? [] }
+    : {};
+  const exportRevNum = revisionNumberFor({ candidates, applied }, session?.sessionId, exportRunId);
   const exportLabel = exportRevNum
     ? t("action_export_revision", language, [exportRevNum])
     : t("action_export", language);

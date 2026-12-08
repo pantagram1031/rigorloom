@@ -4920,7 +4920,7 @@ export function navigateScreen(screen: ScreenId): void {
 
 /** 1-based chronological revision number for an applied candidate run in a session. */
 export function revisionNumberFor(
-  state: WorkspaceState,
+  state: Pick<WorkspaceState, "candidates" | "applied">,
   sessionId: string | null | undefined,
   runId: string | null | undefined,
 ): number | null {

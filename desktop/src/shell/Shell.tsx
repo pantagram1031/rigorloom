@@ -339,15 +339,19 @@ function TabItem({ tab, active, index }: { tab: Tab; active: boolean; index: num
 function TabListMenu() {
   const tabs = useShell((s) => s.tabs);
   const active = useShell((s) => s.activeTab);
-  const workspace = useWorkspace((s) => s);
+  const sessions = useWorkspace((s) => s.sessions);
+  const openedPaths = useWorkspace((s) => s.openedPaths);
+  const corpusFiles = useWorkspace((s) => s.corpusFiles);
+  const language = useWorkspace((s) => s.language);
+  const docTitleSlice = { sessions, openedPaths, corpusFiles, language };
   return (
     <div className="sh-menu" role="menu" data-testid="tab-list-menu">
       {tabs.map((tab) => {
         const title =
           tab.kind === "start"
-            ? S.t("shell_tab_start", workspace.language)
+            ? S.t("shell_tab_start", language)
             : tab.kind === "doc"
-              ? docTitle(workspace, tab.sessionId)
+              ? docTitle(docTitleSlice, tab.sessionId)
               : tab.name;
         return (
           <button
