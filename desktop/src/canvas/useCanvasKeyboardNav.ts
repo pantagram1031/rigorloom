@@ -334,8 +334,7 @@ export interface CanvasKeyboardNavController {
 }
 
 /**
- * Shared roving-tabindex focus controller for the document canvas (`<article className="rl-paper">`
- * and legacy `<article className="page-sheet">`).
+ * Shared roving-tabindex focus controller for the v2 document canvas (`<article className="rl-paper">`).
  *
  * Maintains a single Tab stop (`tabIndex={0}`) on the active canvas target while all other
  * interactive targets receive `tabIndex={-1}`, and routes Arrow / Home / End navigation across

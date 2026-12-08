@@ -992,7 +992,7 @@ export function PageSheet({
       },
       onKeyDown: (e) => {
         if (isImeComposing(e)) return;
-        if (e.key === "Enter" || e.key === " ") {
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
           e.stopPropagation();
           e.nativeEvent?.stopPropagation?.();
@@ -1452,7 +1452,13 @@ export function PageSheet({
                           if (isSpacerCell || isEditing || event.target !== event.currentTarget) return;
                           if (isImeComposing(event)) return;
                           if (nav.handleKeyDown(cellTargetId, event)) return;
-                          if (event.key === "Enter" || event.key === " " || event.key === "F2") {
+                          if (
+                            !event.ctrlKey &&
+                            !event.metaKey &&
+                            !event.altKey &&
+                            !event.shiftKey &&
+                            (event.key === "Enter" || event.key === " " || event.key === "F2")
+                          ) {
                             event.preventDefault();
                             event.stopPropagation();
                             event.nativeEvent?.stopPropagation?.();
@@ -1525,7 +1531,13 @@ export function PageSheet({
                 if (event.target !== event.currentTarget) return;
                 if (isImeComposing(event)) return;
                 if (nav.handleKeyDown(paraTargetId, event)) return;
-                if (event.key === "Enter" || event.key === " " || event.key === "F2") {
+                if (
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.altKey &&
+                  !event.shiftKey &&
+                  (event.key === "Enter" || event.key === " " || event.key === "F2")
+                ) {
                   event.preventDefault();
                   event.stopPropagation();
                   event.nativeEvent?.stopPropagation?.();

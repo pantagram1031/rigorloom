@@ -400,9 +400,8 @@ test("SeatEditor restores focus on unmount after Enter, Escape, and blur-to-body
   }
 });
 
-test("static accessibility contract: v2 PageSheet, legacy v1 PageSheet, and canvas.css expose required ARIA and focus-visible rules", () => {
+test("static accessibility contract: v2 PageSheet and canvas.css expose required ARIA, modifier guards, and focus-visible rules", () => {
   const v2PageSheet = readFileSync(path.join(DESKTOP_ROOT, "src/canvas/PageSheet.tsx"), "utf8");
-  const v1PageSheet = readFileSync(path.join(DESKTOP_ROOT, "src/components/PageSheet.tsx"), "utf8");
   const canvasCss = readFileSync(path.join(DESKTOP_ROOT, "src/canvas/canvas.css"), "utf8");
 
   assert.match(v2PageSheet, /role="grid"/);
@@ -411,11 +410,7 @@ test("static accessibility contract: v2 PageSheet, legacy v1 PageSheet, and canv
   assert.match(v2PageSheet, /aria-pressed=\{isSelected\}/);
   assert.match(v2PageSheet, /isImeComposing/);
   assert.match(v2PageSheet, /beginParagraphByAtPara/);
-
-  assert.match(v1PageSheet, /role="grid"/);
-  assert.match(v1PageSheet, /role=\{isSpacerCell \? "presentation" : "gridcell"\}/);
-  assert.match(v1PageSheet, /isImeComposing/);
-  assert.match(v1PageSheet, /useCanvasKeyboardNav/);
+  assert.match(v2PageSheet, /!event\.ctrlKey &&[\s\S]*!event\.metaKey &&[\s\S]*!event\.altKey &&[\s\S]*!event\.shiftKey/);
 
   assert.doesNotMatch(canvasCss, /\.rl-paper\[data-raster\]\s+\.rl-mark\s*\{[^}]*outline:\s*0/);
   assert.match(canvasCss, /\.rl-cell--typable:focus-visible/);
