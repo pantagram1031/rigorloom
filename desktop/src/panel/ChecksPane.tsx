@@ -5,6 +5,7 @@ import { isChangedFact, needsLook, type ChangeItem, type ChangeSetView } from ".
 import { keymapChord } from "../shell/keymap";
 import { useWorkspace } from "../store";
 import { buttonTitle } from "../ui/Button";
+import { LiveRegion } from "../ui";
 import { runStyleCheck, select, setTab } from "./actions";
 import { tp } from "./i18n";
 import { panelSlice } from "./state";
@@ -59,7 +60,14 @@ export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | n
         {guardState === "unavailable" ? tp("wp4_sheet_guard_skipped", lang) : tp("wp4_sheet_guard_scope", lang)}
       </p>
       <div className="rp-scroll">
-        {guardState === "running" ? <p className="rp-pane-status">{tp("wp4_checks_guard_running", lang)}</p> : null}
+        <LiveRegion
+          as="p"
+          mode="status"
+          className={guardState === "running" ? "rp-pane-status" : "rl-sr-only"}
+          data-testid="checks-guard-status"
+        >
+          {guardState === "running" ? tp("wp4_checks_guard_running", lang) : ""}
+        </LiveRegion>
         {hard.length > 0 ? (
           <Group title={tp("wp4_checks_group_hard", lang)} count={hard.length} testId="checks-hard">
             <ul className="rp-check-list">
@@ -113,14 +121,26 @@ export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | n
             >
               {style.phase === "running" ? tp("wp4_checks_style_running", lang) : tp("wp4_checks_style_run", lang)}
             </button>
-            {style.phase === "ready" ? (
-              <span className="rp-pane-status">
-                {style.findings.length > 0
+            <LiveRegion
+              as="span"
+              mode="status"
+              className={style.phase === "ready" ? "rp-pane-status" : "rl-sr-only"}
+              data-testid="checks-style-status"
+            >
+              {style.phase === "ready"
+                ? style.findings.length > 0
                   ? tp("wp4_checks_style_result", lang, [style.findings.length])
-                  : tp("wp4_checks_style_none", lang)}
-              </span>
-            ) : null}
-            {style.phase === "failed" ? <span className="rp-pane-status rp-attn">{tp("wp4_checks_style_failed", lang)}</span> : null}
+                  : tp("wp4_checks_style_none", lang)
+                : ""}
+            </LiveRegion>
+            <LiveRegion
+              as="span"
+              mode="alert"
+              className={style.phase === "failed" ? "rp-pane-status rp-attn" : "rl-sr-only"}
+              data-testid="checks-style-error"
+            >
+              {style.phase === "failed" ? tp("wp4_checks_style_failed", lang) : ""}
+            </LiveRegion>
           </div>
           {style.findings.length > 0 ? (
             <ul className="rp-check-list" data-testid="style-findings">

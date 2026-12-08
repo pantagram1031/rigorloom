@@ -7,6 +7,7 @@ import { DetailDisclosure } from "./components/DetailDisclosure";
 import { Logo } from "./components/Logo";
 import { Splash } from "./components/Splash";
 import { Toast } from "./components/Toast";
+import { Announcer } from "./ui";
 import { deliverDocumentEvents, stopDocumentEvents } from "./documentEvents";
 import { errorCodeMessage, t } from "./i18n/vocabulary";
 import * as rt from "./runtime";
@@ -208,6 +209,7 @@ export default function App() {
       <Shell />
       <ApprovalDialog />
       <Toast />
+      <Announcer />
     </div>
   );
 }

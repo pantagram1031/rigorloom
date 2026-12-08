@@ -2,6 +2,7 @@ import type { UiLanguage } from "../i18n/vocabulary";
 import { shortHash, type ChangeSetView } from "../model/changes";
 import { useWorkspace } from "../store";
 import type { Turn } from "../types";
+import { LiveRegion } from "../ui";
 import { setTab } from "./actions";
 import { PlanHash } from "./bits";
 import { clockTime, revisionName, tp } from "./i18n";
@@ -65,7 +66,7 @@ export function ThreadPane({
       ) : null}
       <div className="rp-scroll">
         {mine.length === 0 && !view && !returned && !applied ? <p className="rp-empty">{tp("wp4_thread_empty", lang)}</p> : null}
-        <ol className="rp-thread">
+        <LiveRegion as="ol" mode="log" className="rp-thread">
           {mine.map((turn) => {
             const plan = turn.payload?.plan ?? null;
             const working = turn.phase === "starting" || turn.id === activeTurn;
@@ -86,9 +87,9 @@ export function ThreadPane({
                       {stepName(turn, lang)}
                     </p>
                   ) : turn.phase === "failed" ? (
-                    <p className="rp-msg-text rp-msg-text--attn">
+                    <LiveRegion as="p" mode="alert" className="rp-msg-text rp-msg-text--attn">
                       {turn.error?.code === "cancelled" ? tp("wp4_thread_cancelled", lang) : tp("wp4_thread_failed", lang)}
-                    </p>
+                    </LiveRegion>
                   ) : (
                     <>
                       {turn.payload?.closingText ? <p className="rp-msg-text">{turn.payload.closingText}</p> : null}
@@ -139,7 +140,7 @@ export function ThreadPane({
               </div>
             </li>
           ) : null}
-        </ol>
+        </LiveRegion>
       </div>
     </div>
   );

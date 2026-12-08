@@ -3,6 +3,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type KeyboardEvent,
 } from "react";
 
@@ -36,7 +37,10 @@ import {
   useCanvasSlice,
   usePublishedPageSource,
 } from "../canvas/controller";
+import { LiveRegion } from "../ui";
 import "./panes.css";
+
+export const FIND_LIVE_DEBOUNCE_MS = 250;
 
 export function FindPane() {
   const session = useWorkspace(activeSession);
@@ -50,6 +54,7 @@ export function FindPane() {
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const composingRef = useRef(false);
+  const [composing, setComposing] = useState(false);
 
   const textMap = useMemo(() => buildRegionTextMap(texts), [texts]);
 
@@ -246,6 +251,12 @@ export function FindPane() {
 
   const replaceableCount = matches.filter((m) => m.cellKey !== undefined).length;
   const trimmedQuery = slice.findQuery.trim();
+  const liveStatusMessage =
+    trimmedQuery.length === 0
+      ? ""
+      : matches.length === 0
+        ? wp3t("find_no_matches", language, [trimmedQuery])
+        : wp3t("find_match_pos", language, [safeIndex + 1, matches.length]);
 
   return (
     <section
@@ -266,9 +277,11 @@ export function FindPane() {
             aria-label={wp3t("find_input_placeholder", language)}
             onCompositionStart={() => {
               composingRef.current = true;
+              setComposing(true);
             }}
             onCompositionEnd={() => {
               composingRef.current = false;
+              setComposing(false);
             }}
             onChange={(e) =>
               setCanvasSlice({ findQuery: e.target.value, activeFindIndex: 0 })
@@ -285,6 +298,15 @@ export function FindPane() {
                 ? wp3t("find_match_pos", language, [safeIndex + 1, matches.length])
                 : wp3t("find_match_pos", language, [0, 0])}
           </span>
+          <LiveRegion
+            as="span"
+            mode="status"
+            visuallyHidden
+            debounceMs={FIND_LIVE_DEBOUNCE_MS}
+            composing={composing}
+            message={liveStatusMessage}
+            data-testid="find-live-status"
+          />
           <div className="rl-find-nav-btns">
             <button
               type="button"
