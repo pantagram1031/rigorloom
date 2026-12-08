@@ -306,6 +306,16 @@ test("Toast keeps its live-region container mounted when toast is null and omits
   const visibleHtml = renderToStaticMarkup(React.createElement(Toast));
   assert.match(visibleHtml, /data-testid="toast-live-region"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(visibleHtml, /<div class="toast" data-testid="toast">120%<\/div>/);
+
+  // LegacyApp (v1) passes persistent={false} to preserve exact PR #403 DOM/styles
+  const legacyVisibleHtml = renderToStaticMarkup(React.createElement(Toast, { persistent: false }));
+  assert.equal(
+    legacyVisibleHtml,
+    '<div class="toast" role="status" aria-live="polite" data-testid="toast">120%</div>',
+  );
+  currentToast = null;
+  const legacyEmptyHtml = renderToStaticMarkup(React.createElement(Toast, { persistent: false }));
+  assert.equal(legacyEmptyHtml, "");
 });
 
 test("ThreadPane exposes role=log on conversation list and role=alert on failed/cancelled turn notices", async () => {

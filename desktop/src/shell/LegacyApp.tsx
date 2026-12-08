@@ -218,7 +218,7 @@ export function LegacyApp() {
         </div>
       ) : null}
 
-      <Toast />
+      <Toast persistent={false} />
     </div>
   );
 }
