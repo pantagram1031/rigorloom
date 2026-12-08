@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useRef,
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
@@ -10,6 +11,7 @@ import type { UiLanguage } from "../i18n/vocabulary";
 import { keymapChord } from "../shell/keymap";
 import { isImeComposing, principleAttributes } from "./attributes";
 import { buttonTitle } from "./Button";
+import { useModalFocusTrap } from "./focusTrap";
 import { Icon } from "./icons";
 
 export type SheetPlacement = "right" | "bottom" | "dialog";
@@ -52,6 +54,12 @@ export function Sheet({
 }: SheetProps) {
   const isDocked = placement !== "dialog";
   const resolvedCloseLabel = closeLabel ?? tWp1b("sheet_close", lang);
+  const sheetRef = useRef<HTMLElement>(null);
+
+  useModalFocusTrap({
+    active: open && placement === "dialog",
+    containerRef: sheetRef,
+  });
 
   useEffect(() => {
     if (!open || !onClose || placement !== "dialog") return;
@@ -79,12 +87,14 @@ export function Sheet({
 
   const sheetSurface = (
     <section
+      ref={sheetRef}
       role={placement === "dialog" ? "dialog" : "region"}
       aria-modal={placement === "dialog" ? true : undefined}
       aria-label={typeof title === "string" ? title : resolvedCloseLabel}
       className={`rl-sheet rl-sheet--${placement} ${className}`.trim()}
       {...principleAttributes({ docked: isDocked, floating: !isDocked })}
       {...rest}
+      tabIndex={placement === "dialog" ? (rest.tabIndex ?? -1) : rest.tabIndex}
       onKeyDown={handleKeyDown}
     >
       <header className="rl-sheet-header">

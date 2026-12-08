@@ -6,6 +6,7 @@
 import { useEffect } from "react";
 
 import { composerBlocker, composerDraftOf, useWorkspace } from "../store";
+import { useRovingTablist } from "../ui/Tabs";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { approvalSheetKey } from "../model/changes";
 import { docLayout } from "../shell/shellState";
@@ -58,21 +59,28 @@ export function RightPanel({ sessionId }: { sessionId: string }) {
     ["checks", tp("wp4_panel_tab_checks", lang), checkCount > 0 ? checkCount : null],
   ];
 
+  const { getTablistProps, getTabProps, getPanelProps } = useRovingTablist<PanelTab>({
+    items: tabs.map(([id]) => ({ id })),
+    value: tab,
+    onChange: (next) => setTab(next),
+    orientation: "horizontal",
+    idPrefix: "rp",
+    panelId: "rp-panel",
+  });
+
   return (
     <aside className="rp" data-docked="" data-testid="right-panel" aria-label={tp("wp4_panel_aria", lang)}>
       {sheetOpen && view ? (
         <ApprovalSheet view={view} lang={lang} guardState={guard.state} />
       ) : (
         <>
-          <div className="rp-tabs" role="tablist">
-            {tabs.map(([id, label, n]) => (
+          <div className="rp-tabs" {...getTablistProps(tp("wp4_panel_aria", lang))}>
+            {tabs.map(([id, label, n], idx) => (
               <button
                 key={id}
                 type="button"
-                role="tab"
+                {...getTabProps(id, idx)}
                 className="rp-tab"
-                aria-selected={tab === id}
-                onClick={() => setTab(id)}
                 data-testid={`panel-tab-${id}`}
               >
                 {label}
@@ -80,7 +88,7 @@ export function RightPanel({ sessionId }: { sessionId: string }) {
               </button>
             ))}
           </div>
-          <div className="rp-body" role="tabpanel">
+          <div className="rp-body" {...getPanelProps(tab)}>
             {tab === "changes" ? (
               <ChangesPane view={view} lang={lang} guardState={guard.state} connected={connected} />
             ) : tab === "agent" ? (

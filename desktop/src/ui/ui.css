@@ -245,6 +245,14 @@
   background: var(--panel);
 }
 
+.rl-tabs[aria-orientation="vertical"] {
+  flex-direction: column;
+  height: auto;
+  padding: var(--s-8);
+  border-bottom: 0;
+  border-right: var(--border-hair);
+}
+
 .rl-tab {
   position: relative;
   display: inline-flex;

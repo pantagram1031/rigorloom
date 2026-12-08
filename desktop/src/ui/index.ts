@@ -41,9 +41,22 @@ export {
 } from "./Sheet";
 export {
   Tabs,
+  tabElementId,
+  tabPanelId,
+  useRovingTablist,
+  type RovingTabItem,
   type TabItem,
+  type TabOrientation,
   type TabsProps,
+  type UseRovingTablistOptions,
 } from "./Tabs";
+export {
+  getFocusableElements,
+  restoreFocusWithFallback,
+  trapTabKeyDown,
+  useModalFocusTrap,
+  type UseModalFocusTrapOptions,
+} from "./focusTrap";
 export {
   Tag,
   type TagProps,

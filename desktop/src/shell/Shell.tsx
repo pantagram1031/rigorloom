@@ -12,6 +12,8 @@ import { errorCodeMessage } from "../i18n/vocabulary";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
 import { useWorkspace } from "../store";
+import { isImeComposing } from "../ui/attributes";
+import { tabElementId, useRovingTablist } from "../ui/Tabs";
 import { installShellBindings, openPalette, showRightTab, toggleLeft, toggleRight } from "./bindings";
 import { AppMenu } from "./AppMenu";
 import { docTitle, engineLabel, engineState, agentStatus, pendingCount } from "./docInfo";
@@ -133,15 +135,22 @@ export function Shell() {
       <TitleBar docked={docked} sessionId={sessionId} />
       <div className="sh-body">
         {isDoc && docked.left ? <LeftPane sessionId={sessionId} overlay={overlay} /> : null}
-        <main className="sh-center" data-testid={TID.canvasHost}>
-          {tab?.kind === "start" ? <StartTab /> : null}
-          {tab?.kind === "opening" ? <OpeningCanvas name={tab.name} /> : null}
-          {tab?.kind === "failed" ? <FailedCanvas tab={tab} /> : null}
-          {tab?.kind === "doc" ? (
-            <div className="sh-canvas">
-              <Slot name="canvas" sessionId={tab.sessionId} fallback={<div className="sh-desk" data-slot-empty="canvas" />} />
-            </div>
-          ) : null}
+        <main className="sh-center" tabIndex={-1} data-testid={TID.canvasHost}>
+          <div
+            className="sh-tabpanel"
+            id="sh-doc-tabpanel"
+            role="tabpanel"
+            aria-labelledby={tab ? tabElementId("sh-doc", tab.id) : undefined}
+          >
+            {tab?.kind === "start" ? <StartTab /> : null}
+            {tab?.kind === "opening" ? <OpeningCanvas name={tab.name} /> : null}
+            {tab?.kind === "failed" ? <FailedCanvas tab={tab} /> : null}
+            {tab?.kind === "doc" ? (
+              <div className="sh-canvas">
+                <Slot name="canvas" sessionId={tab.sessionId} fallback={<div className="sh-desk" data-slot-empty="canvas" />} />
+              </div>
+            ) : null}
+          </div>
         </main>
         {isDoc ? <RightPanel sessionId={sessionId} overlay={overlay} visible={docked.right} /> : null}
       </div>
@@ -166,8 +175,41 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
   const rightOpen = docked.right;
   const lang = useWorkspace((s) => s.language);
   const stripRef = useRef<HTMLDivElement>(null);
+  const pendingFocusIndexRef = useRef<number | null>(null);
   const [overflow, setOverflow] = useState(false);
   const tauri = rt.isTauri();
+
+  const {
+    focusedId,
+    setFocusedId,
+    focusTabByIndex,
+    resetFocusToActive,
+    getTablistProps,
+    getTabProps,
+  } = useRovingTablist({
+    items: tabs,
+    value: active,
+    onChange: activateTab,
+    orientation: "horizontal",
+    idPrefix: "sh-doc",
+    panelId: "sh-doc-tabpanel",
+    activateOnFocus: false,
+  });
+
+  useEffect(() => {
+    const idx = pendingFocusIndexRef.current;
+    if (idx === null) return;
+    pendingFocusIndexRef.current = null;
+    if (tabs.length === 0) return;
+    focusTabByIndex(Math.max(0, Math.min(idx, tabs.length - 1)));
+  }, [tabs, focusTabByIndex]);
+
+  const handleCloseTab = (id: string, index: number, keepFocusInTabbar: boolean) => {
+    if (keepFocusInTabbar) {
+      pendingFocusIndexRef.current = Math.max(0, Math.min(index, tabs.length - 2));
+    }
+    closeTab(id);
+  };
 
   useLayoutEffect(() => {
     const el = stripRef.current;
@@ -201,9 +243,28 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
         </button>
         {appMenuOpen ? <AppMenu /> : null}
       </div>
-      <div className="sh-tabs" role="tablist" aria-label={S.t("shell_tab_list", lang)} data-testid={TID.tabbar} ref={stripRef}>
+      <div
+        className="sh-tabs"
+        {...getTablistProps(S.t("shell_tab_list", lang))}
+        data-testid={TID.tabbar}
+        ref={stripRef}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            resetFocusToActive();
+          }
+        }}
+      >
         {tabs.map((tab, i) => (
-          <TabItem key={tab.id} tab={tab} active={tab.id === active} index={i} />
+          <TabItem
+            key={tab.id}
+            tab={tab}
+            active={tab.id === active}
+            focused={focusedId === tab.id}
+            index={i}
+            tabProps={getTabProps(tab.id, i)}
+            onFocusTab={() => setFocusedId(tab.id)}
+            onCloseTab={handleCloseTab}
+          />
         ))}
       </div>
       <button
@@ -275,7 +336,25 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
   );
 }
 
-function TabItem({ tab, active, index }: { tab: Tab; active: boolean; index: number }) {
+type RovingTabProps = ReturnType<ReturnType<typeof useRovingTablist<string>>["getTabProps"]>;
+
+function TabItem({
+  tab,
+  active,
+  focused,
+  index,
+  tabProps,
+  onFocusTab,
+  onCloseTab,
+}: {
+  tab: Tab;
+  active: boolean;
+  focused: boolean;
+  index: number;
+  tabProps: RovingTabProps;
+  onFocusTab: () => void;
+  onCloseTab: (id: string, index: number, keepFocusInTabbar: boolean) => void;
+}) {
   const lang = useWorkspace((s) => s.language);
   const title = useWorkspace((s) => {
     if (tab.kind === "start") return S.t("shell_tab_start", s.language);
@@ -286,52 +365,58 @@ function TabItem({ tab, active, index }: { tab: Tab; active: boolean; index: num
   const lone = useShell((s) => s.tabs.length === 1);
   const sample = useWorkspace((s) => (tab.kind === "doc" ? title !== s.sessions.find((x) => x.sessionId === tab.sessionId)?.source.name : false));
   const testId = tab.kind === "start" ? TID.tabStart : tab.kind === "doc" ? `tab-${tab.sessionId}` : `tab-${tab.id.replace(":", "-")}`;
+  const canClose = !(tab.kind === "start" && lone);
   return (
     <div
       className="sh-tab"
-      role="tab"
-      aria-selected={active}
+      role="presentation"
       data-active={active || undefined}
       data-kind={tab.kind}
       data-preview={tab.kind === "doc" && tab.preview ? "true" : undefined}
       data-tab-id={tab.id}
-      data-testid={testId}
       data-index={index}
-      tabIndex={active ? 0 : -1}
-      onClick={() => activateTab(tab.id)}
       onDoubleClick={() => pinTab(tab.id)}
       onAuxClick={(e) => {
-        if (e.button === 1) closeTab(tab.id);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          activateTab(tab.id);
-        }
+        if (e.button === 1 && canClose) onCloseTab(tab.id, index, false);
       }}
     >
-      <span className="sh-tab-title">{sample || tab.kind !== "doc" ? title : <FileName name={title} />}</span>
-      {tab.kind === "failed" ? <span className="sh-tab-state" data-attn>{S.t("shell_tab_failed", lang)}</span> : null}
-      {count > 0 ? (
-        <span className="sh-tab-count" data-accent aria-label={S.t("shell_tab_changes_count", lang, [count])}>
-          {count}
-        </span>
-      ) : null}
-      {tab.kind === "start" && lone ? null : (
       <button
         type="button"
-        className="sh-tab-close"
-        aria-label={S.t("shell_tab_close", lang, [title])}
-        data-testid={tab.kind === "doc" ? tabCloseTid(tab.sessionId) : `tab-close-${tab.id.replace(":", "-")}`}
-        tabIndex={-1}
-        onClick={(e) => {
-          e.stopPropagation();
-          closeTab(tab.id);
+        className="sh-tab-btn"
+        data-testid={testId}
+        {...tabProps}
+        onKeyDown={(e) => {
+          tabProps.onKeyDown(e);
+          if (e.defaultPrevented || isImeComposing(e)) return;
+          if (e.key === "Delete" && canClose) {
+            e.preventDefault();
+            onCloseTab(tab.id, index, true);
+          }
         }}
       >
-        <Icon name="close" />
+        <span className="sh-tab-title">{sample || tab.kind !== "doc" ? title : <FileName name={title} />}</span>
+        {tab.kind === "failed" ? <span className="sh-tab-state" data-attn>{S.t("shell_tab_failed", lang)}</span> : null}
+        {count > 0 ? (
+          <span className="sh-tab-count" data-accent aria-label={S.t("shell_tab_changes_count", lang, [count])}>
+            {count}
+          </span>
+        ) : null}
       </button>
-      )}
+      {canClose ? (
+        <button
+          type="button"
+          className="sh-tab-close"
+          aria-label={S.t("shell_tab_close", lang, [title])}
+          data-testid={tab.kind === "doc" ? tabCloseTid(tab.sessionId) : `tab-close-${tab.id.replace(":", "-")}`}
+          tabIndex={active || focused ? 0 : -1}
+          onFocus={onFocusTab}
+          onClick={(e) => {
+            onCloseTab(tab.id, index, e.detail === 0);
+          }}
+        >
+          <Icon name="close" />
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -404,6 +489,14 @@ const PANE_LABEL: Record<LeftPaneId, Parameters<typeof S.t>[0]> = {
 function LeftPane({ sessionId, overlay }: { sessionId: string; overlay: boolean }) {
   const pane = docLayout.use(sessionId, (l) => l.leftPane);
   const lang = useWorkspace((s) => s.language);
+  const { getTablistProps, getTabProps, getPanelProps } = useRovingTablist<LeftPaneId>({
+    items: LEFT_PANES.map((id) => ({ id })),
+    value: pane,
+    onChange: (id) => docLayout.patch(sessionId, { leftPane: id, landed: true }),
+    orientation: "horizontal",
+    idPrefix: "sh-left-pane",
+    panelId: "sh-left-pane-panel",
+  });
   return (
     <aside
       className="sh-left"
@@ -412,22 +505,20 @@ function LeftPane({ sessionId, overlay }: { sessionId: string; overlay: boolean 
       data-overlay={overlay || undefined}
       aria-label={S.t("shell_panes_label", lang)}
     >
-      <div className="sh-pane-tabs" role="tablist" data-testid={TID.paneTabs}>
-        {LEFT_PANES.map((id) => (
+      <div className="sh-pane-tabs" {...getTablistProps(S.t("shell_panes_label", lang))} data-testid={TID.paneTabs}>
+        {LEFT_PANES.map((id, idx) => (
           <button
             type="button"
             key={id}
-            role="tab"
-            aria-selected={pane === id}
+            {...getTabProps(id, idx)}
             className="sh-pane-tab"
             data-testid={paneTabTid(id)}
-            onClick={() => docLayout.patch(sessionId, { leftPane: id, landed: true })}
           >
             {S.t(PANE_LABEL[id], lang)}
           </button>
         ))}
       </div>
-      <div className="sh-pane-body" role="tabpanel">
+      <div className="sh-pane-body" {...getPanelProps(pane)}>
         <Slot name={`pane:${pane}`} sessionId={sessionId} />
       </div>
     </aside>
