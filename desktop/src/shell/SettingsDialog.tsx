@@ -54,6 +54,15 @@ function SettingsBody() {
       ref.current?.querySelector<HTMLElement>('[data-settings-nav] button[aria-selected="true"]') ?? null,
   });
 
+  // When an already-open dialog switches section (e.g. Ctrl+, while on Agent),
+  // move focus to the newly selected nav tab.
+  const prevSectionRef = useRef(section);
+  useEffect(() => {
+    if (prevSectionRef.current === section) return;
+    prevSectionRef.current = section;
+    ref.current?.querySelector<HTMLElement>('[data-settings-nav] button[aria-selected="true"]')?.focus();
+  }, [section]);
+
   const { getTablistProps, getTabProps, getPanelProps } = useRovingTablist({
     items: sections,
     value: section,

@@ -325,14 +325,16 @@ test("Shell, NarrowShell, RightPanel, DocumentStrip, and SettingsDialog adopt sh
   }
 
   // TabItem renders wrapper with sibling role="tab" button and sibling .sh-tab-close button
-  assert.match(shellSrc, /className="sh-tab-btn"/);
+  assert.match(shellSrc, /className="sh-tab-btn"[\s\S]*?data-kind=\{tab\.kind\}[\s\S]*?data-tab-id=\{tab\.id\}[\s\S]*?\{\.\.\.tabProps\}/);
   assert.match(shellSrc, /tabIndex=\{active \|\| focused \? 0 : -1\}/);
   assert.match(shellSrc, /id="sh-doc-tabpanel"/);
   assert.match(canvasSrc, /id="canvas-view-panel"/);
 
   // SettingsDialog removed its local Tab trap and uses useModalFocusTrap + vertical orientation
+  // while still focusing the active nav tab when section changes on an already-open dialog.
   assert.match(settingsSrc, /useModalFocusTrap/);
   assert.match(settingsSrc, /orientation:\s*"vertical"/);
+  assert.match(settingsSrc, /\[section\]/);
   assert.doesNotMatch(settingsSrc, /if \(e\.key !== "Tab"\) return;/);
 
   // Palette uses useModalFocusTrap

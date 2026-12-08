@@ -224,7 +224,7 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
   // Keep the active tab in view when it changes.
   useEffect(() => {
     const el = stripRef.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(active)}"]`);
-    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    (el?.closest<HTMLElement>(".sh-tab") ?? el)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
 
   return (
@@ -371,9 +371,7 @@ function TabItem({
       className="sh-tab"
       role="presentation"
       data-active={active || undefined}
-      data-kind={tab.kind}
       data-preview={tab.kind === "doc" && tab.preview ? "true" : undefined}
-      data-tab-id={tab.id}
       data-index={index}
       onDoubleClick={() => pinTab(tab.id)}
       onAuxClick={(e) => {
@@ -383,6 +381,8 @@ function TabItem({
       <button
         type="button"
         className="sh-tab-btn"
+        data-kind={tab.kind}
+        data-tab-id={tab.id}
         data-testid={testId}
         {...tabProps}
         onKeyDown={(e) => {
