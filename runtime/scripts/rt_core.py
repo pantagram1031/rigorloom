@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import threading
 import uuid
 from pathlib import Path
 
@@ -191,9 +192,11 @@ class RuntimeCore:
         self.store = SessionStore(Path(root))
         self.tools = EngineTools(engine_root)
         self._render_probe: dict | None = None
+        self._render_probe_lock = threading.Lock()
         # Extractions keyed on the PDF hash and page, so re-opening a
         # page does not re-read every glyph position.
         self._geometry_cache: dict = {}
+        self._geometry_cache_lock = threading.Lock()
 
     # -- capabilities -------------------------------------------------------
     def capability_snapshot(self, *, methods: list[str]) -> dict:
@@ -239,10 +242,12 @@ class RuntimeCore:
     def capability_snapshot_probed(self, *, methods: list[str]) -> dict:
         """The snapshot plus this machine's renderer inventory. Cached, slow."""
         snapshot = self.capability_snapshot(methods=methods)
-        if self._render_probe is None:
-            self._render_probe = self.tools.render_probe()
+        with self._render_probe_lock:
+            if self._render_probe is None:
+                self._render_probe = self.tools.render_probe()
+            probe = self._render_probe
         snapshot["render"] = dict(snapshot["render"])
-        snapshot["render"]["machineProbe"] = self._render_probe
+        snapshot["render"]["machineProbe"] = probe
         return snapshot
 
     def capabilities(self, *, entry: str, methods: list[str],
@@ -727,14 +732,17 @@ class RuntimeCore:
     def plan_validate(self, plan_id) -> dict:
         plan = self.plan(plan_id)
         report = self.validated(plan)
+        session = self.store.get(plan.payload["sessionId"])
         # An applied plan stays applied: validation is a read, and the state
         # field is what supersession and replay consult.
-        if plan.state != "applied":
-            plan.state = "validated" if report["ok"] else "invalid"
-            self.save_plan(plan)
-        append_event(self.store.get(plan.payload["sessionId"]), "plan.validated",
-                     planId=plan.id, verdict=report["verdict"], ok=report["ok"],
-                     hard=[row["code"] for row in report["hard"]])
+        with session_lock(self.store.root, session.id):
+            plan = self.plan(plan_id)
+            if plan.state != "applied":
+                plan.state = "validated" if report["ok"] else "invalid"
+                self.save_plan(plan)
+            append_event(session, "plan.validated",
+                         planId=plan.id, verdict=report["verdict"], ok=report["ok"],
+                         hard=[row["code"] for row in report["hard"]])
         return {"validation": report}
 
     def plan_get(self, plan_id) -> dict:
@@ -1043,9 +1051,10 @@ class RuntimeCore:
             # the scanner can read. A genuine profile failure costs the
             # mapping, not the geometry, and page_geometry says which.
             profile = None
-        result = page_geometry(session, page=page, run_id=run_id,
-                               profile=profile, cache=self._geometry_cache,
-                               tools=self.tools)
+        with self._geometry_cache_lock:
+            result = page_geometry(session, page=page, run_id=run_id,
+                                   profile=profile, cache=self._geometry_cache,
+                                   tools=self.tools)
         if isinstance(result, dict):
             result["subject"] = subject_facts
         return result

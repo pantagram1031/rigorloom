@@ -219,3 +219,8 @@ class RpcError(Exception):
         if self.data:
             payload["data"] = self.data
         return payload
+
+
+class Cancelled(Exception):
+    """Raised when a client cancels a request via checkpoint or child kill."""
+

@@ -42,6 +42,7 @@ import importlib.util
 import io
 import os
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -72,6 +73,12 @@ MIN_CONVERT_TIMEOUT = 30.0
 MAX_CONVERT_TIMEOUT = 900.0
 
 TASKLIST_TIMEOUT_SECONDS = 30.0
+
+#: Process-wide COM guard: concurrent ``document/renderPrepare`` calls on the
+#: slow-lane worker pool must never launch two Hancom instances at the same
+#: time. Non-blocking acquire refuses the second caller with ``com_busy``
+#: rather than queueing or killing (rule 2).
+_COM_LOCK = threading.Lock()
 
 
 def hancom_facts() -> dict:
@@ -233,48 +240,57 @@ def prepare_pdf(session, tools, *, timeout: float | None = None,
                        hancom=hancom, runId=run_id,
                        capability=prepare_capability())
 
-    busy = running_hancom_processes()
-    if busy["state"] != "no":
-        # Refuse. Do not queue, do not kill. See rule 2 in the module docstring.
+    if not _COM_LOCK.acquire(blocking=False):
         raise RpcError("com_busy",
-                       "a Hancom instance is already running on this machine; "
-                       "close it and try again — the Runtime will not "
-                       "terminate somebody else's session",
-                       processes=busy["processes"], state=busy["state"],
-                       runId=run_id, reason=busy["reason"])
+                       "another Hancom conversion is already running in this "
+                       "Runtime; wait for it to finish and try again",
+                       processes=[], state="yes", runId=run_id,
+                       reason="in_process_com_lock")
+    try:
+        busy = running_hancom_processes()
+        if busy["state"] != "no":
+            # Refuse. Do not queue, do not kill. See rule 2 in the module docstring.
+            raise RpcError("com_busy",
+                           "a Hancom instance is already running on this machine; "
+                           "close it and try again — the Runtime will not "
+                           "terminate somebody else's session",
+                           processes=busy["processes"], state=busy["state"],
+                           runId=run_id, reason=busy["reason"])
 
-    derived = session.dir / DERIVED_DIRNAME
-    derived.mkdir(parents=True, exist_ok=True)
-    name = DERIVED_PDF_NAME if run_id is None else f"candidate-{run_id}.pdf"
-    target = derived / name
-    outcome = run_convert(tools, source, target, timeout=float(timeout))
+        derived = session.dir / DERIVED_DIRNAME
+        derived.mkdir(parents=True, exist_ok=True)
+        name = DERIVED_PDF_NAME if run_id is None else f"candidate-{run_id}.pdf"
+        target = derived / name
+        outcome = run_convert(tools, source, target, timeout=float(timeout))
 
-    if outcome["timedOut"]:
-        raise RpcError("convert_failed",
-                       f"the conversion did not finish within {timeout}s",
-                       timedOut=True, timeoutSeconds=timeout, runId=run_id,
-                       **_tail(outcome))
-    if outcome["exitCode"] != 0 or not target.is_file():
-        raise RpcError("convert_failed",
-                       f"the converter exited {outcome['exitCode']} and left no "
-                       "usable PDF", timedOut=False, runId=run_id,
-                       **_tail(outcome))
+        if outcome["timedOut"]:
+            raise RpcError("convert_failed",
+                           f"the conversion did not finish within {timeout}s",
+                           timedOut=True, timeoutSeconds=timeout, runId=run_id,
+                           **_tail(outcome))
+        if outcome["exitCode"] != 0 or not target.is_file():
+            raise RpcError("convert_failed",
+                           f"the converter exited {outcome['exitCode']} and left no "
+                           "usable PDF", timedOut=False, runId=run_id,
+                           **_tail(outcome))
 
-    digest, size = sha256_file(target)
-    record = {
-        "path": f"{DERIVED_DIRNAME}/{name}",
-        "sha256": digest,
-        "bytes": size,
-        "producedBy": "engine/scripts/com_backend.py convert",
-        "producedUtc": now_utc(),
-        # Bound to the bytes it came from, so a derived PDF can never be served
-        # for a document it does not describe — source or candidate.
-        "sourceSha256": subject_sha,
-        "runId": run_id,
-    }
-    _write_meta(session, record, run_id=run_id)
-    return {"sessionId": session.id, "prepared": True, "pdf": record,
-            "runId": run_id, "convert": {"exitCode": outcome["exitCode"]}}
+        digest, size = sha256_file(target)
+        record = {
+            "path": f"{DERIVED_DIRNAME}/{name}",
+            "sha256": digest,
+            "bytes": size,
+            "producedBy": "engine/scripts/com_backend.py convert",
+            "producedUtc": now_utc(),
+            # Bound to the bytes it came from, so a derived PDF can never be served
+            # for a document it does not describe — source or candidate.
+            "sourceSha256": subject_sha,
+            "runId": run_id,
+        }
+        _write_meta(session, record, run_id=run_id)
+        return {"sessionId": session.id, "prepared": True, "pdf": record,
+                "runId": run_id, "convert": {"exitCode": outcome["exitCode"]}}
+    finally:
+        _COM_LOCK.release()
 
 
 def _tail(outcome: dict) -> dict:
