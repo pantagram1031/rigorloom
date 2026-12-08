@@ -4,6 +4,8 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
+  type KeyboardEvent,
   type MouseEvent,
   type MutableRefObject,
   type ReactNode,
@@ -27,7 +29,8 @@ import {
   type PageSource,
   type PageViewMode,
 } from "../model/page";
-import { cellKey, useWorkspace } from "../store";
+import { cellKey, setState, useWorkspace } from "../store";
+import { isImeComposing } from "../ui/attributes";
 import { deriveBlankCellLabel } from "../workspace/fieldLabels";
 import type {
   GraphCell,
@@ -45,12 +48,26 @@ import {
   stepCanvasZoom,
   toggleNarrowReadZoom,
 } from "./actions";
+import { registerParagraphEditLauncher } from "./controller";
 import { PageCropMarks } from "./PageGuides";
 import { ReviewMark } from "./ReviewMark";
 import type { MarkToolbarAnchor } from "./MarkToolbar";
 import type { ScrollMapTick } from "./ScrollMap";
 import { useEngineEditOverlay } from "./EngineEditOverlay";
 import { SeatEditor } from "./SeatEditor";
+import {
+  buildCellAriaLabel,
+  buildMarkAriaLabel,
+  buildParagraphAriaLabel,
+  canvasCellTargetId,
+  canvasMarkTargetId,
+  canvasParaTargetId,
+  cellTargetSelector,
+  markTargetSelector,
+  paraTargetSelector,
+  useCanvasKeyboardNav,
+  type CanvasNavTarget,
+} from "./useCanvasKeyboardNav";
 
 export function groupCellRunsIntoParagraphs<R extends { text: string }>(
   runs: readonly R[],
@@ -263,6 +280,13 @@ export function resolveMarkVisualState(ch: CanvasChangeRef): MarkVisualState {
   return "pending";
 }
 
+interface InlineMarkA11yProps {
+  tabIndex: 0 | -1;
+  ariaLabel: string;
+  onFocus: (e: FocusEvent<HTMLSpanElement>) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLSpanElement>) => void;
+}
+
 function renderInlineMarkDiff(
   ch: CanvasChangeRef,
   view: PageViewMode,
@@ -270,6 +294,7 @@ function renderInlineMarkDiff(
   onClickMark: (e: MouseEvent, item: CanvasChangeRef) => void,
   findQuery: string,
   activeFindMatch = false,
+  a11y?: InlineMarkA11yProps,
 ): ReactNode {
   const state = resolveMarkVisualState(ch);
   const sourceAttr = ch.source;
@@ -287,6 +312,10 @@ function renderInlineMarkDiff(
   if (ch.decision === "rejected") {
     return (
       <span
+        role="button"
+        tabIndex={a11y?.tabIndex ?? -1}
+        aria-pressed={isSelected}
+        aria-label={a11y?.ariaLabel}
         className={`rl-mark rl-mark--rejected${isSelected ? " rl-mark--selected" : ""}`}
         data-testid={`page-mark-${ch.id}`}
         data-mark-item={ch.id}
@@ -296,6 +325,8 @@ function renderInlineMarkDiff(
         data-selected={isSelected ? "true" : undefined}
         data-selected-anchor={isSelected ? "true" : undefined}
         onClick={(e) => onClickMark(e, ch)}
+        onFocus={a11y?.onFocus}
+        onKeyDown={a11y?.onKeyDown}
       >
         {renderTextWithNowrapTokens(ch.before, findQuery, activeFindMatch)}
       </span>
@@ -303,6 +334,10 @@ function renderInlineMarkDiff(
   }
 
   const wrapperProps = {
+    role: "button" as const,
+    tabIndex: a11y?.tabIndex ?? -1,
+    "aria-pressed": isSelected,
+    "aria-label": a11y?.ariaLabel,
     className: `rl-mark rl-mark--${state}${isSelected ? " rl-mark--selected" : ""}`,
     "data-testid": `page-mark-${ch.id}`,
     "data-mark-item": ch.id,
@@ -313,6 +348,8 @@ function renderInlineMarkDiff(
     "data-selected": isSelected ? "true" : undefined,
     "data-selected-anchor": isSelected ? "true" : undefined,
     onClick: (e: MouseEvent) => onClickMark(e, ch),
+    onFocus: a11y?.onFocus,
+    onKeyDown: a11y?.onKeyDown,
   };
 
   const before = ch.before;
@@ -843,10 +880,9 @@ export function PageSheet({
     return map;
   }, [inspect.regions.regions, baselineFace]);
 
-  const handleMarkClick = (e: MouseEvent, item: CanvasChangeRef) => {
-    e.stopPropagation();
+  const activateMark = (item: CanvasChangeRef) => {
     if (selectedChangeId === item.id && item.cellKey && item.opKind !== "delete_guides") {
-      // Second click on already-selected cell mark opens inline editor
+      // Second activation on already-selected cell mark opens inline editor
       const match = /^c:(\d+):(\d+):(\d+)$/.exec(item.cellKey);
       if (match) {
         beginCellEditV2(Number(match[1]), Number(match[2]), Number(match[3]), {
@@ -857,6 +893,115 @@ export function PageSheet({
       }
     }
     onSelectChange(item.id, { fromCanvas: true });
+  };
+
+  const handleMarkClick = (e: MouseEvent, item: CanvasChangeRef) => {
+    e.stopPropagation();
+    activateMark(item);
+  };
+
+  const navTargets = useMemo<CanvasNavTarget[]>(() => {
+    const list: CanvasNavTarget[] = [];
+    const seenMarks = new Set<string>();
+    const pushMark = (ch: CanvasChangeRef) => {
+      if (view !== "marks" || seenMarks.has(ch.id)) return;
+      seenMarks.add(ch.id);
+      list.push({
+        id: canvasMarkTargetId(ch.id),
+        kind: "mark",
+        selector: markTargetSelector(ch.id),
+        changeId: ch.id,
+      });
+    };
+
+    for (const table of tables) {
+      for (const row of table.rows) {
+        for (const { cell, colSpan } of row.spans) {
+          const key = legacyCellKey(table.index, cell.addr.row, cell.addr.col);
+          const address = formatCellAddress(table.index, cell.addr.row, cell.addr.col);
+          if (hasEngineGeometry && !positioned.get(address)) continue;
+          if (cell.classification === "spacer") continue;
+          list.push({
+            id: canvasCellTargetId(key),
+            kind: "cell",
+            selector: cellTargetSelector(key),
+            table: table.index,
+            row: cell.addr.row,
+            col: cell.addr.col,
+            colSpan,
+          });
+          if (view === "marks") {
+            const cellChanges = changesByCell.get(key) ?? [];
+            const wholeCellChange = [...cellChanges]
+              .reverse()
+              .find(
+                (ch) =>
+                  ch.opKind === "fill_cell" ||
+                  (ch.opKind === "replace_at_cell" && ch.run === undefined),
+              );
+            if (wholeCellChange) {
+              pushMark(wholeCellChange);
+            } else {
+              for (const ch of cellChanges) {
+                if (ch.opKind === "replace_at_cell" && ch.run !== undefined) {
+                  pushMark(ch);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    for (const para of looseParagraphs) {
+      if (hasEngineGeometry && !positioned.get(`p${para.at_para}`)) continue;
+      list.push({
+        id: canvasParaTargetId(para.at_para),
+        kind: "para",
+        selector: paraTargetSelector(para.at_para),
+        atPara: para.at_para,
+      });
+      if (view === "marks") {
+        const paraChanges = changesByPara.get(para.at_para) ?? [];
+        for (const ch of paraChanges) {
+          if (ch.run !== undefined) pushMark(ch);
+        }
+      }
+    }
+
+    if (view === "marks") {
+      for (const ch of guideChanges) {
+        pushMark(ch);
+      }
+    }
+
+    return list;
+  }, [tables, looseParagraphs, guideChanges, changesByCell, changesByPara, hasEngineGeometry, positioned, view]);
+
+  const nav = useCanvasKeyboardNav(sheetRef, navTargets);
+
+  const makeMarkA11y = (ch: CanvasChangeRef): InlineMarkA11yProps => {
+    const markId = canvasMarkTargetId(ch.id);
+    const state = resolveMarkVisualState(ch);
+    return {
+      tabIndex: nav.tabIndexFor(markId),
+      ariaLabel: buildMarkAriaLabel({ change: ch, state, language }),
+      onFocus: (e) => {
+        e.stopPropagation();
+        nav.onTargetFocus(markId);
+      },
+      onKeyDown: (e) => {
+        if (isImeComposing(e)) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          e.nativeEvent?.stopPropagation?.();
+          activateMark(ch);
+          return;
+        }
+        nav.handleKeyDown(markId, e);
+      },
+    };
   };
 
   const cycleCell = (
@@ -883,7 +1028,24 @@ export function PageSheet({
   const engineOverlay = useEngineEditOverlay({
     sessionId, geometry: engineGeometry, editable: engineEditable, isNarrow, settled: previewSettled,
     displayedEdits, inspect, hit: engineHit?.page === page ? engineHit : null, onCycleCell: cycleCell,
+    onRestoreFocus: () => nav.restoreFocus(),
   });
+
+  const beginParaByAtParaRef = useRef(engineOverlay.beginParagraphByAtPara);
+  beginParaByAtParaRef.current = engineOverlay.beginParagraphByAtPara;
+  const engineEditableRef = useRef(engineEditable);
+  engineEditableRef.current = engineEditable;
+
+  useEffect(() => {
+    registerParagraphEditLauncher((atPara) => {
+      if (!engineEditableRef.current) return false;
+      void beginParaByAtParaRef.current(atPara).then((started) => {
+        if (started === false) notifyParagraphNotEditable(language);
+      });
+      return true;
+    });
+    return () => registerParagraphEditLauncher(null);
+  }, [language]);
 
   const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 2) {
@@ -975,6 +1137,7 @@ export function PageSheet({
             void commitCellEditV2(next, { inspect });
           }}
           onCancel={cancelEdit}
+          onRestoreFocus={() => nav.restoreFocus()}
         />
       );
     }
@@ -1011,6 +1174,7 @@ export function PageSheet({
               handleMarkClick,
               findQuery,
               activeFindCellKey === key,
+              makeMarkA11y(wholeCellChange),
             )}
           </div>
         </div>
@@ -1061,6 +1225,7 @@ export function PageSheet({
                       handleMarkClick,
                       findQuery,
                       activeFindCellKey === key,
+                      makeMarkA11y(hit),
                     )}
                   </span>
                 );
@@ -1156,6 +1321,7 @@ export function PageSheet({
         {tables.map((table) => (
           <table
             key={table.index}
+            role="grid"
             className="rl-doc-table"
             data-testid={`page-table-${table.index}`}
           >
@@ -1163,7 +1329,7 @@ export function PageSheet({
               {table.rows.map((row) => (
                 <tr key={row.row}>
                   {row.lead > 0 ? (
-                    <td className="rl-cell-spacer" colSpan={row.lead} />
+                    <td className="rl-cell-spacer" colSpan={row.lead} role="presentation" aria-hidden="true" />
                   ) : null}
                   {row.spans.map(({ cell, colSpan }) => {
                     const key = legacyCellKey(table.index, cell.addr.row, cell.addr.col);
@@ -1217,10 +1383,42 @@ export function PageSheet({
                       .filter(Boolean)
                       .join(" ");
 
+                    const cellTargetId = canvasCellTargetId(key);
+                    const cellLabel = !isSpacerCell
+                      ? deriveBlankCellLabel(
+                          inspect,
+                          textMap,
+                          table.index,
+                          cell.addr.row,
+                          cell.addr.col,
+                          language,
+                        )
+                      : null;
+                    const cellLocation = !isSpacerCell
+                      ? formatSeatLocation(
+                          hasEngineGeometry ? page : null,
+                          table.index,
+                          cell.addr.row,
+                          cell.addr.col,
+                          language,
+                        )
+                      : "";
+                    const cellAriaLabel = !isSpacerCell
+                      ? buildCellAriaLabel({
+                          label: cellLabel,
+                          location: cellLocation,
+                          textPreview: baseText,
+                        })
+                      : undefined;
+
                     return (
                       <td
                         key={key}
                         colSpan={colSpan}
+                        role={isSpacerCell ? "presentation" : "gridcell"}
+                        aria-hidden={isSpacerCell ? "true" : undefined}
+                        tabIndex={isSpacerCell ? undefined : nav.tabIndexFor(cellTargetId)}
+                        aria-label={cellAriaLabel}
                         className={cls}
                         style={{ fontFamily: cellFontFamily, ...(rect ? rectStyle(rect) : undefined) }}
                         data-cell-key={key}
@@ -1228,25 +1426,40 @@ export function PageSheet({
                         data-testid={`page-cell-${table.index}-${cell.addr.row}-${cell.addr.col}`}
                         onMouseEnter={() => {
                           if (!isSpacerCell) {
-                            const label = deriveBlankCellLabel(
-                              inspect,
-                              textMap,
-                              table.index,
-                              cell.addr.row,
-                              cell.addr.col,
-                              language,
-                            );
-                            const location = formatSeatLocation(
-                              hasEngineGeometry ? page : null,
-                              table.index,
-                              cell.addr.row,
-                              cell.addr.col,
-                              language,
-                            );
                             onSelectSeat(
                               key,
-                              label ? `${label} · ${location}` : location,
+                              cellLabel ? `${cellLabel} · ${cellLocation}` : cellLocation,
                             );
+                          }
+                        }}
+                        onFocus={(event) => {
+                          if (isSpacerCell || event.target !== event.currentTarget) return;
+                          nav.onTargetFocus(cellTargetId);
+                          onSelectSeat(
+                            key,
+                            cellLabel ? `${cellLabel} · ${cellLocation}` : cellLocation,
+                          );
+                          setState({
+                            selection: {
+                              kind: "cell",
+                              table: table.index,
+                              row: cell.addr.row,
+                              col: cell.addr.col,
+                            },
+                          });
+                        }}
+                        onKeyDown={(event) => {
+                          if (isSpacerCell || isEditing || event.target !== event.currentTarget) return;
+                          if (isImeComposing(event)) return;
+                          if (nav.handleKeyDown(cellTargetId, event)) return;
+                          if (event.key === "Enter" || event.key === " " || event.key === "F2") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            event.nativeEvent?.stopPropagation?.();
+                            beginCellEditV2(table.index, cell.addr.row, cell.addr.col, {
+                              inspect,
+                              texts: [...texts],
+                            });
                           }
                         }}
                         onClick={() => {
@@ -1285,13 +1498,46 @@ export function PageSheet({
             if (ch.run !== undefined) runMap.set(ch.run, ch);
           }
 
+          const paraTargetId = canvasParaTargetId(para.at_para);
+          const paraAriaLabel = buildParagraphAriaLabel({
+            atPara: para.at_para,
+            textPreview: region?.text ?? para.text,
+            language,
+          });
+
           return (
             <div
               key={`p:${para.at_para}`}
+              role="button"
+              tabIndex={nav.tabIndexFor(paraTargetId)}
+              aria-label={paraAriaLabel}
               className="rl-para"
               style={rect ? rectStyle(rect) : undefined}
               data-para-key={`p:${para.at_para}`}
               data-testid={`page-para-${para.at_para}`}
+              onFocus={(event) => {
+                if (event.target !== event.currentTarget) return;
+                nav.onTargetFocus(paraTargetId);
+                onSelectSeat(null, null);
+                setState({ selection: { kind: "paragraph", atPara: para.at_para } });
+              }}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return;
+                if (isImeComposing(event)) return;
+                if (nav.handleKeyDown(paraTargetId, event)) return;
+                if (event.key === "Enter" || event.key === " " || event.key === "F2") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.nativeEvent?.stopPropagation?.();
+                  if (engineEditable) {
+                    void engineOverlay.beginParagraphByAtPara(para.at_para).then((started) => {
+                      if (started === false) notifyParagraphNotEditable(language);
+                    });
+                  } else {
+                    notifyParagraphNotEditable(language);
+                  }
+                }
+              }}
               onClick={(event) => {
                 if (paraChanges.length > 0) {
                   onSelectChange(paraChanges[0].id, { fromCanvas: true });
@@ -1328,6 +1574,7 @@ export function PageSheet({
                           handleMarkClick,
                           findQuery,
                           activeFindCellKey === `p:${para.at_para}`,
+                          makeMarkA11y(hit),
                         )}
                       </span>
                     );
@@ -1356,6 +1603,8 @@ export function PageSheet({
                   ch.id === selectedChangeId,
                   handleMarkClick,
                   findQuery,
+                  false,
+                  makeMarkA11y(ch),
                 )}
               </div>
             ))}

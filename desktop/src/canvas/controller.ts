@@ -9,7 +9,7 @@ import type {
 } from "../model/page";
 import { recordDecision, type DecisionRecord } from "../model/changes";
 import type { RasterSource } from "../model/enginePage";
-import { defineDocSlice } from "../store";
+import { defineDocSlice, getState } from "../store";
 
 export interface DecisionUndoEntry {
   itemId: string;
@@ -140,6 +140,23 @@ let activeKnownPagesRev: string | null = null;
 let activeKnownPages = new Map<string, number>();
 let scrollRequestNonce = 0;
 let lastSelectOrigin: "canvas" | "external" = "external";
+type ParagraphEditLauncher = (atPara: number) => Promise<boolean | undefined> | boolean;
+let activeParagraphEditLauncher: ParagraphEditLauncher | null = null;
+
+export function registerParagraphEditLauncher(launcher: ParagraphEditLauncher | null): void {
+  activeParagraphEditLauncher = launcher;
+}
+
+export function triggerParagraphEdit(atPara: number): boolean {
+  if (!activeParagraphEditLauncher) return false;
+  const result = activeParagraphEditLauncher(atPara);
+  return result !== false;
+}
+
+export function getSelectedParagraphAtPara(): number | null {
+  const selection = getState().selection;
+  return selection?.kind === "paragraph" ? selection.atPara : null;
+}
 
 function subscribeCanvasContext(cb: () => void): () => void {
   contextListeners.add(cb);

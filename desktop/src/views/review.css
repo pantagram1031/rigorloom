@@ -352,6 +352,12 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+.page-cell[role="gridcell"]:focus-visible {
+  outline: var(--focus-width, 2px) solid var(--focus, var(--focus-ring));
+  outline-offset: var(--focus-offset, 1px);
+  z-index: 2;
+}
+
 .page-cell-inner {
   display: flex;
   flex-direction: column;

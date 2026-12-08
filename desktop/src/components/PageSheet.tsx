@@ -28,6 +28,16 @@ import {
   renderGradeLabel,
   t,
 } from "../i18n/vocabulary";
+import { formatSeatLocation } from "../model/page";
+import { isImeComposing } from "../ui/attributes";
+import { deriveBlankCellLabel } from "../workspace/fieldLabels";
+import {
+  buildCellAriaLabel,
+  canvasCellTargetId,
+  cellTargetSelector,
+  useCanvasKeyboardNav,
+  type CanvasNavTarget,
+} from "../canvas/useCanvasKeyboardNav";
 import {
   cellKey,
   fitScale,
@@ -737,6 +747,30 @@ export function PageSheet({
     [inspect],
   );
 
+  const legacyNavTargets = useMemo<CanvasNavTarget[]>(() => {
+    const list: CanvasNavTarget[] = [];
+    for (const table of tables) {
+      for (const row of table.rows) {
+        for (const { cell, colSpan } of row.spans) {
+          if (cell.classification === "spacer") continue;
+          const key = cellKey(table.index, cell.addr.row, cell.addr.col);
+          list.push({
+            id: canvasCellTargetId(key),
+            kind: "cell",
+            selector: cellTargetSelector(key),
+            table: table.index,
+            row: cell.addr.row,
+            col: cell.addr.col,
+            colSpan,
+          });
+        }
+      }
+    }
+    return list;
+  }, [tables]);
+
+  const legacyNav = useCanvasKeyboardNav(sheetRef, legacyNavTargets);
+
   // Exclude cell paragraph strings from loose body paragraphs.
   const coveredCellStrings = useMemo(() => {
     const set = new Set<string>();
@@ -1216,6 +1250,7 @@ export function PageSheet({
               {tables.map((table) => (
                 <table
                   key={table.index}
+                  role="grid"
                   className="page-doc-table"
                   data-testid={`page-table-${table.index}`}
                 >
@@ -1223,7 +1258,7 @@ export function PageSheet({
                     {table.rows.map((row) => (
                       <tr key={row.row}>
                         {row.lead > 0 ? (
-                          <td className="page-cell-spacer" colSpan={row.lead} />
+                          <td className="page-cell-spacer" colSpan={row.lead} role="presentation" aria-hidden="true" />
                         ) : null}
                         {row.spans.map(({ cell, colSpan }) => {
                           const key = cellKey(table.index, cell.addr.row, cell.addr.col);
@@ -1290,10 +1325,72 @@ export function PageSheet({
                             .filter(Boolean)
                             .join(" ");
 
+                          const cellTargetId = canvasCellTargetId(key);
+                          const cellLabel = !isSpacerCell
+                            ? (blankFieldLabels?.[key] ??
+                                deriveBlankCellLabel(
+                                  inspect,
+                                  textMap,
+                                  table.index,
+                                  cell.addr.row,
+                                  cell.addr.col,
+                                  language,
+                                ))
+                            : null;
+                          const cellLocation = !isSpacerCell
+                            ? formatSeatLocation(
+                                null,
+                                table.index,
+                                cell.addr.row,
+                                cell.addr.col,
+                                language,
+                              )
+                            : "";
+                          const cellAriaLabel = !isSpacerCell
+                            ? buildCellAriaLabel({
+                                label: cellLabel,
+                                location: cellLocation,
+                                textPreview: region?.text ?? cell.textPreview ?? "",
+                              })
+                            : undefined;
+
+                          const activateCell = () => {
+                            if (isFillMode) {
+                              if (isSpacerCell || isEditing) return;
+                              if (isFillTarget) {
+                                if (onSelectBlankCell) {
+                                  onSelectBlankCell(table.index, cell.addr.row, cell.addr.col);
+                                } else {
+                                  beginEdit(table.index, cell.addr.row, cell.addr.col);
+                                }
+                                return;
+                              }
+                              if (cellChanges.some((ch) => ch.op.kind === "replace_at_cell")) {
+                                onSelectStaticCell?.(cell, table.index);
+                                beginStaticCellEdit(table.index, cell.addr.row, cell.addr.col);
+                                return;
+                              }
+                              onSelectStaticCell?.(cell, table.index);
+                              return;
+                            }
+                            if (isFillTarget && !isEditing) {
+                              if (cellChanges.length > 0) {
+                                selectFromSheet(cellChanges[0].opId);
+                              }
+                              beginEdit(table.index, cell.addr.row, cell.addr.col);
+                            } else if (cellChanges.length > 0) {
+                              selectFromSheet(cellChanges[0].opId);
+                            }
+                          };
+
                           return (
                             <td
                               key={key}
                               colSpan={colSpan}
+                              role={isSpacerCell ? "presentation" : "gridcell"}
+                              aria-hidden={isSpacerCell ? "true" : undefined}
+                              tabIndex={isSpacerCell ? undefined : legacyNav.tabIndexFor(cellTargetId)}
+                              aria-label={cellAriaLabel}
                               className={cls}
                               data-cell-key={key}
                               data-testid={`page-cell-${table.index}-${cell.addr.row}-${cell.addr.col}`}
@@ -1303,34 +1400,22 @@ export function PageSheet({
                                   ? "true"
                                   : undefined
                               }
-                              onClick={() => {
-                                if (isFillMode) {
-                                  if (isSpacerCell || isEditing) return;
-                                  if (isFillTarget) {
-                                    if (onSelectBlankCell) {
-                                      onSelectBlankCell(table.index, cell.addr.row, cell.addr.col);
-                                    } else {
-                                      beginEdit(table.index, cell.addr.row, cell.addr.col);
-                                    }
-                                    return;
-                                  }
-                                  if (cellChanges.some((ch) => ch.op.kind === "replace_at_cell")) {
-                                    onSelectStaticCell?.(cell, table.index);
-                                    beginStaticCellEdit(table.index, cell.addr.row, cell.addr.col);
-                                    return;
-                                  }
-                                  onSelectStaticCell?.(cell, table.index);
-                                  return;
-                                }
-                                if (isFillTarget && !isEditing) {
-                                  if (cellChanges.length > 0) {
-                                    selectFromSheet(cellChanges[0].opId);
-                                  }
-                                  beginEdit(table.index, cell.addr.row, cell.addr.col);
-                                } else if (cellChanges.length > 0) {
-                                  selectFromSheet(cellChanges[0].opId);
+                              onFocus={(event) => {
+                                if (isSpacerCell || event.target !== event.currentTarget) return;
+                                legacyNav.onTargetFocus(cellTargetId);
+                              }}
+                              onKeyDown={(event) => {
+                                if (isSpacerCell || isEditing || event.target !== event.currentTarget) return;
+                                if (isImeComposing(event)) return;
+                                if (legacyNav.handleKeyDown(cellTargetId, event)) return;
+                                if (event.key === "Enter" || event.key === " " || event.key === "F2") {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  event.nativeEvent?.stopPropagation?.();
+                                  activateCell();
                                 }
                               }}
+                              onClick={activateCell}
                             >
                               {renderCellContent(cell, key, cellChanges, region)}
                             </td>

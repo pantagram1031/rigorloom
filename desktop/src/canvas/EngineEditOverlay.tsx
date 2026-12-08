@@ -69,7 +69,7 @@ function lineStyle({ line, sizePt }: Pick<Placement, "line" | "sizePt">): CSSPro
 }
 
 export function useEngineEditOverlay({
-  sessionId, geometry, editable, isNarrow, settled, displayedEdits, inspect, hit, onCycleCell,
+  sessionId, geometry, editable, isNarrow, settled, displayedEdits, inspect, hit, onCycleCell, onRestoreFocus,
 }: {
   sessionId: string;
   geometry: EngineGeometry | null;
@@ -80,6 +80,7 @@ export function useEngineEditOverlay({
   inspect: InspectResult;
   hit: PageHitResult | null;
   onCycleCell: (table: number, row: number, col: number, dir: 1 | -1) => void;
+  onRestoreFocus?: () => boolean | void;
 }) {
   const edit = useWorkspace((s) => s.inlineEdit);
   const [paragraph, setParagraph] = useState<Placement | null>(null);
@@ -211,9 +212,8 @@ export function useEngineEditOverlay({
     setPending((items) => items.filter((item) => item.page !== geometry.page));
   }, [activeId, geometry, pending, settled]);
 
-  async function beginParagraph(point: PageHitResult) {
-    if (!editable || !geometry || !point.lineAddress) return false;
-    const line = geometry.boxes.find((box) => box.at === point.lineAddress && box.kind === "line");
+  async function beginParagraphLine(line: EngineBox | undefined, lineOffset: number) {
+    if (!editable || !geometry) return false;
     const match = (line?.queueAddress ?? line?.at)?.match(/^p(\d+)#L(\d+)$/);
     if (!line?.text || !match) return false;
     const atPara = Number(match[1]);
@@ -235,7 +235,7 @@ export function useEngineEditOverlay({
         ...run,
         text: displayedEdits.find((op) => op.at === `p${atPara}` && op.run === run.index)?.text ?? run.text,
       }));
-      const caret = utf16(line.text, point.lineOffset ?? 0);
+      const caret = utf16(line.text, lineOffset);
       const located = locateSpanInRuns(line.text, runs, caret);
       if (located.kind === "refused") {
         notifyParagraphNotEditable();
@@ -269,6 +269,22 @@ export function useEngineEditOverlay({
       if (stillCurrent()) notifyParagraphNotEditable();
     }
     return true;
+  }
+
+  async function beginParagraph(point: PageHitResult) {
+    if (!editable || !geometry || !point.lineAddress) return false;
+    const line = geometry.boxes.find((box) => box.at === point.lineAddress && box.kind === "line");
+    return beginParagraphLine(line, point.lineOffset ?? 0);
+  }
+
+  async function beginParagraphByAtPara(atPara: number) {
+    if (!editable || !geometry) return false;
+    const line = geometry.boxes.find((box) => {
+      if (box.kind !== "line" || !box.text) return false;
+      const match = (box.queueAddress ?? box.at)?.match(/^p(\d+)#L(\d+)$/);
+      return Boolean(match && Number(match[1]) === atPara);
+    });
+    return beginParagraphLine(line, 0);
   }
 
   const submit = (value: string, keepOpen: boolean) => {
@@ -319,12 +335,14 @@ export function useEngineEditOverlay({
         return true;
       } : undefined}
       onCancel={cancelEdit}
+      onRestoreFocus={onRestoreFocus}
     />
   ) : null;
 
   return {
     editor,
     beginParagraph,
+    beginParagraphByAtPara,
     pending: pending.filter((item) => !settled && item.page === geometry?.page && item.id !== activeId)
       .map((item) => (
         <span className="rl-seat-input rl-engine-edit rl-engine-edit-pending" data-testid="engine-edit-pending"

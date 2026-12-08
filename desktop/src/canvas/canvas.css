@@ -255,7 +255,6 @@
 }
 
 .rl-paper[data-raster] .rl-mark {
-  outline: 0;
   background: none;
 }
 
@@ -422,6 +421,18 @@
 .rl-cell--seat-selected {
   outline: 1.5px solid var(--focus-paper);
   outline-offset: -1.5px;
+}
+
+.rl-cell--typable:focus-visible,
+.rl-para:focus-visible,
+.rl-mark:focus-visible,
+.rl-paper[data-raster] .rl-mark:focus-visible {
+  outline: var(--focus-width) solid var(--focus-paper);
+  outline-offset: var(--focus-offset);
+}
+
+.rl-cell--typable:focus-visible {
+  z-index: 2;
 }
 
 .rl-blank-seat-fill {

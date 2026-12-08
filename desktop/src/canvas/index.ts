@@ -7,3 +7,4 @@ export * from "./PageSheet";
 export { registerCanvasModule, unregisterCanvasModule } from "./register";
 export * from "./ScrollMap";
 export * from "./SeatEditor";
+export * from "./useCanvasKeyboardNav";
