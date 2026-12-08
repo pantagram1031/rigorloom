@@ -28,7 +28,9 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import threading
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -85,9 +87,11 @@ from rt_session import (  # noqa: E402
     document_graph,
     document_summary,
     editable_regions,
+    ensure_cached_profile_file,
     forbidden_inventory,
     full_text_spec,
     load_profile,
+    load_regions_cached,
     now_utc,
     region_runs_with_faces,
     sha256_file,
@@ -194,6 +198,11 @@ class RuntimeCore:
         # Extractions keyed on the PDF hash and page, so re-opening a
         # page does not re-read every glyph position.
         self._geometry_cache: dict = {}
+        # Content-hashed base profiles and fast-path region runs, bounded by
+        # explicit LRU caps in rt_session.
+        self._profile_cache: OrderedDict[str, dict] = OrderedDict()
+        self._region_cache: OrderedDict[str, dict] = OrderedDict()
+        self._cache_lock = threading.Lock()
 
     # -- capabilities -------------------------------------------------------
     def capability_snapshot(self, *, methods: list[str]) -> dict:
@@ -273,7 +282,9 @@ class RuntimeCore:
             raise RpcError("invalid_params",
                            f"include must be a subset of {list(INCLUDE_SECTIONS)}",
                            offered=include)
-        profile = load_profile(self.tools, session, tag="base")
+        profile = load_profile(self.tools, session, tag="base",
+                               cache=self._profile_cache,
+                               cache_lock=self._cache_lock)
         out: dict = {"sessionId": session.id,
                      "documentHash": profile.get("form_hash")}
         if "summary" in include:
@@ -320,14 +331,16 @@ class RuntimeCore:
         subject = None
         subject_facts = {"kind": "session_source",
                          "sha256": session.meta["sourceSha256"]}
-        tag = f"region-{len(specs)}"
+        cache_digest = None
         if run_id is not None:
             subject, receipt = candidate_artifact(session, self._bare_run_id(run_id))
             subject_facts = {"kind": "candidate", "runId": run_id,
                              "sha256": receipt["candidate"]["sha256"]}
-            tag = f"region-{run_id[:12]}-{len(specs)}"
-        profile = load_profile(self.tools, session, tag=tag,
-                               full_text=specs, subject=subject)
+            cache_digest = receipt["candidate"]["sha256"]
+        profile = load_regions_cached(
+            self.tools, session, specs, subject=subject, digest=cache_digest,
+            cache=self._region_cache, cache_lock=self._cache_lock,
+        )
         return bound_region_result({
             "sessionId": session.id,
             "documentHash": profile.get("form_hash"),
@@ -372,7 +385,9 @@ class RuntimeCore:
         not a guess. Only loaded when a plan actually declares a keep list, so
         an ordinary propose still costs no extra profile read.
         """
-        profile = load_profile(self.tools, session, tag="base")
+        profile = load_profile(self.tools, session, tag="base",
+                               cache=self._profile_cache,
+                               cache_lock=self._cache_lock)
         inventory = forbidden_inventory(profile, session)
         keepable = {" ".join(str(entry["text"]).split())
                     for entry in inventory["anchors"] + inventory["placeholders"]
@@ -582,14 +597,19 @@ class RuntimeCore:
             subject, current = snapshot.path, snapshot.sha256
         tag = ("base" if not plan.payload.get("base")
                else f"cand-{plan.payload['base']['runId'][:12]}")
-        base = load_profile(self.tools, session, tag=tag, subject=subject)
+        base = load_profile(self.tools, session, tag=tag, subject=subject,
+                            cache=self._profile_cache, digest=current,
+                            cache_lock=self._cache_lock)
         profile = base
         specs = safe_full_text_specs(wanted_full_text(plan), base)
         if specs:
             try:
-                profile = load_profile(self.tools, session,
-                                       tag=f"plan-{plan.id[:12]}", full_text=specs,
-                                       subject=subject)
+                region_view = load_regions_cached(
+                    self.tools, session, specs, subject=subject,
+                    digest=current, cache=self._region_cache,
+                    cache_lock=self._cache_lock,
+                )
+                profile = dict(base, full_text=region_view["full_text"])
             except RpcError:
                 # A paragraph address out of range makes form_inspect exit 2.
                 # Degrade to the base profile; the validator then reports
@@ -913,16 +933,20 @@ class RuntimeCore:
                 tempfile.TemporaryDirectory(prefix="rigorloom-plan-preview-") as tmp:
             origin, current = snapshot.path, snapshot.sha256
             tmp_dir = Path(tmp)
-            base_profile_path = tmp_dir / "profile-base.json"
-            self.tools.profile(origin, base_profile_path)
-            base = json.loads(base_profile_path.read_text(encoding="utf-8"))
+            base = load_profile(self.tools, session,
+                                tag=f"preview-{plan.id[:12]}", subject=origin,
+                                cache=self._profile_cache, digest=current,
+                                cache_lock=self._cache_lock, persist=False)
             profile = base
             specs = safe_full_text_specs(wanted_full_text(plan), base)
             if specs:
                 try:
-                    ft_profile_path = tmp_dir / "profile-ft.json"
-                    self.tools.profile(origin, ft_profile_path, full_text=specs)
-                    profile = json.loads(ft_profile_path.read_text(encoding="utf-8"))
+                    region_view = load_regions_cached(
+                        self.tools, session, specs, subject=origin,
+                        digest=current, cache=self._region_cache,
+                        cache_lock=self._cache_lock,
+                    )
+                    profile = dict(base, full_text=region_view["full_text"])
                 except RpcError:
                     profile = base
 
@@ -1036,8 +1060,11 @@ class RuntimeCore:
                              "sha256": receipt["candidate"]["sha256"]}
         try:
             tag = "base" if run_id is None else f"geom-{run_id[:12]}"
+            cache_digest = None if run_id is None else subject_facts["sha256"]
             profile = load_profile(self.tools, session, tag=tag,
-                                   subject=subject)
+                                   subject=subject, cache=self._profile_cache,
+                                   digest=cache_digest,
+                                   cache_lock=self._cache_lock)
         except RpcError:
             # The positions are real whether or not this revision is a form
             # the scanner can read. A genuine profile failure costs the
@@ -1154,12 +1181,18 @@ class RuntimeCore:
         rows: list[dict] = []
         if regions is not None:
             specs = self._region_specs(regions)
-            left = load_profile(self.tools, session,
-                                tag=f"cmp-l-{run_id[:12]}", full_text=specs,
-                                subject=left_path)
-            right = load_profile(self.tools, session,
-                                 tag=f"cmp-r-{run_id[:12]}", full_text=specs,
-                                 subject=right_path)
+            left = load_regions_cached(
+                self.tools, session, specs, subject=left_path,
+                digest=left_facts["sha256"], cache=self._region_cache,
+                cache_lock=self._cache_lock,
+            )
+            right_digest = (right_facts["sha256"]
+                            if right_path is not None else None)
+            right = load_regions_cached(
+                self.tools, session, specs, subject=right_path,
+                digest=right_digest, cache=self._region_cache,
+                cache_lock=self._cache_lock,
+            )
             left_text = _text_by_spec(left)
             right_text = _text_by_spec(right)
             for spec in specs:
@@ -1211,8 +1244,10 @@ class RuntimeCore:
         session = self.store.get(session_id)
         receipt = read_receipt(session, run_id)
         artifact = session.candidates_dir / run_id / receipt["candidate"]["path"]
-        profile = session.profile_dir / f"verify-{run_id}-recheck.json"
-        self.tools.profile(session.source, profile)
+        profile = ensure_cached_profile_file(
+            self.tools, session, cache=self._profile_cache,
+            cache_lock=self._cache_lock,
+        )
         # The declaration comes from the RECEIPT, never from this call. A
         # candidate that passed under a declared keep list must be re-checkable
         # under the same one, and letting a re-check supply its own policy would

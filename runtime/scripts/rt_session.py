@@ -27,9 +27,11 @@ import os
 import re
 import shutil
 import stat
+import tempfile
 import threading
 import uuid
 import zipfile
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
@@ -524,13 +526,71 @@ class SessionStore:
 
 # --- derived views ----------------------------------------------------------
 
+#: Explicit LRU caps for in-memory document caches keyed by verified SHA-256.
+MAX_PROFILE_CACHE_ENTRIES = 32
+MAX_REGION_CACHE_ENTRIES = 32
+
+
+def _lru_get(cache: OrderedDict | None, key: str,
+             lock: threading.Lock | None = None):
+    if cache is None:
+        return None
+    if lock is not None:
+        with lock:
+            val = cache.get(key)
+            if val is not None:
+                cache.move_to_end(key)
+            return val
+    val = cache.get(key)
+    if val is not None:
+        cache.move_to_end(key)
+    return val
+
+
+def _lru_put(cache: OrderedDict | None, key: str, value, max_entries: int,
+             lock: threading.Lock | None = None) -> None:
+    if cache is None:
+        return
+    if lock is not None:
+        with lock:
+            cache[key] = value
+            cache.move_to_end(key)
+            while len(cache) > max_entries:
+                cache.popitem(last=False)
+        return
+    cache[key] = value
+    cache.move_to_end(key)
+    while len(cache) > max_entries:
+        cache.popitem(last=False)
+
+
 def _profile_path(session: Session, tag: str) -> Path:
     return session.profile_dir / f"profile-{tag}.json"
 
 
+def _cached_profile_path(session: Session, digest: str) -> Path:
+    return session.profile_dir / f"profile-sha256-{digest}.json"
+
+
+def _region_spec_key(entry: dict) -> str | None:
+    if not isinstance(entry, dict):
+        return None
+    try:
+        if "at_para" in entry:
+            return f"PARA:{int(entry['at_para'])}"
+        addr = entry.get("addr") or {}
+        return f"{int(entry.get('table', 0))}:{int(addr['row'])},{int(addr['col'])}"
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
 def load_profile(tools, session: Session, *, tag: str = "base",
                  full_text: list[str] | None = None,
-                 subject: Path | None = None) -> dict:
+                 subject: Path | None = None,
+                 cache: OrderedDict | None = None,
+                 digest: str | None = None,
+                 cache_lock: threading.Lock | None = None,
+                 persist: bool = True) -> dict:
     """Run form_inspect against a document of this session; return the profile.
 
     ``subject`` defaults to the session copy. The only other legal subject is a
@@ -540,15 +600,195 @@ def load_profile(tools, session: Session, *, tag: str = "base",
     anything profiled them — or the apply path's private snapshot of either
     (``rt_apply.input_snapshot``), already hashed against the plan's binding.
     No path from a client ever reaches this argument.
+
+    Base profiles (``full_text is None``) are cached in memory (bounded LRU)
+    and on disk under ``profile/profile-sha256-<digest>.json`` keyed by the
+    verified SHA-256 of the target bytes.
     """
-    out = _profile_path(session, tag)
-    tools.profile(session.source if subject is None else subject, out,
-                  full_text=full_text)
+    target = session.source if subject is None else subject
+    if full_text is not None:
+        out = _profile_path(session, tag)
+        tools.profile(target, out, full_text=full_text)
+        try:
+            return json.loads(out.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise RpcError("backend_refused", "form_inspect wrote an unreadable profile",
+                           tool="form_inspect", detail=str(exc)) from exc
+
+    doc_digest = digest if digest is not None else sha256_file(target)[0]
+    cached = _lru_get(cache, doc_digest, cache_lock)
+    if cached is not None:
+        return cached
+
+    disk_path = _cached_profile_path(session, doc_digest)
+    if disk_path.is_file():
+        try:
+            payload = json.loads(disk_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = None
+        if (isinstance(payload, dict) and payload.get("ok") is True
+                and payload.get("form_hash") == doc_digest
+                and "full_text" not in payload):
+            _lru_put(cache, doc_digest, payload, MAX_PROFILE_CACHE_ENTRIES, cache_lock)
+            return payload
+
+    if not persist:
+        with tempfile.TemporaryDirectory(prefix="rigorloom-profile-") as tmp:
+            tmp_out = Path(tmp) / f"profile-{tag}.json"
+            tools.profile(target, tmp_out)
+            try:
+                payload = json.loads(tmp_out.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise RpcError("backend_refused", "form_inspect wrote an unreadable profile",
+                               tool="form_inspect", detail=str(exc)) from exc
+            if isinstance(payload, dict) and payload.get("form_hash") == doc_digest:
+                _lru_put(cache, doc_digest, payload, MAX_PROFILE_CACHE_ENTRIES, cache_lock)
+            return payload
+
+    session.profile_dir.mkdir(parents=True, exist_ok=True)
+    tmp_out = session.profile_dir / f"profile-{tag}-{uuid.uuid4().hex[:8]}.tmp"
     try:
-        return json.loads(out.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise RpcError("backend_refused", "form_inspect wrote an unreadable profile",
-                       tool="form_inspect", detail=str(exc)) from exc
+        tools.profile(target, tmp_out)
+        try:
+            payload = json.loads(tmp_out.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise RpcError("backend_refused", "form_inspect wrote an unreadable profile",
+                           tool="form_inspect", detail=str(exc)) from exc
+        if isinstance(payload, dict) and payload.get("form_hash") == doc_digest:
+            try:
+                os.replace(tmp_out, disk_path)
+            except OSError:
+                pass
+            _lru_put(cache, doc_digest, payload, MAX_PROFILE_CACHE_ENTRIES, cache_lock)
+        else:
+            try:
+                os.replace(tmp_out, _profile_path(session, tag))
+            except OSError:
+                pass
+        return payload
+    finally:
+        if tmp_out.exists():
+            try:
+                tmp_out.unlink()
+            except OSError:
+                pass
+
+
+def ensure_cached_profile_file(tools, session: Session, *,
+                               subject: Path | None = None,
+                               cache: OrderedDict | None = None,
+                               digest: str | None = None,
+                               cache_lock: threading.Lock | None = None) -> Path:
+    """Ensure the content-hashed base profile exists on disk and return its path."""
+    target = session.source if subject is None else subject
+    doc_digest = digest if digest is not None else sha256_file(target)[0]
+    profile = load_profile(tools, session, tag="base", subject=subject,
+                           cache=cache, digest=doc_digest, cache_lock=cache_lock)
+    disk_path = _cached_profile_path(session, doc_digest)
+    if not disk_path.is_file():
+        session.profile_dir.mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(
+            disk_path,
+            json.dumps(profile, ensure_ascii=False, indent=2).encode("utf-8"),
+        )
+    return disk_path
+
+
+def load_regions_cached(tools, session: Session, specs: list[str], *,
+                        subject: Path | None = None,
+                        digest: str | None = None,
+                        cache: OrderedDict | None = None,
+                        cache_lock: threading.Lock | None = None) -> dict:
+    """Extract requested regions via fast-path ``form_inspect --regions-only``,
+    caching all cell runs and header charPr maps in memory by verified SHA-256.
+
+    Returns a dict with ``form_hash``, ``charpr_faces``, ``charpr_heights``,
+    ``charpr_colors``, and ``full_text`` ordered identically to ``specs``.
+    """
+    target = session.source if subject is None else subject
+    doc_digest = digest if digest is not None else sha256_file(target)[0]
+
+    def _run_regions(*, all_cells: bool = False,
+                     full_text: list[str] | None = None) -> dict:
+        with tempfile.TemporaryDirectory(prefix="rigorloom-regions-") as tmp:
+            tmp_out = Path(tmp) / "regions.json"
+            tools.regions(target, tmp_out, full_text=full_text,
+                          all_cells=all_cells)
+            try:
+                return json.loads(tmp_out.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise RpcError(
+                    "backend_refused",
+                    "form_inspect wrote an unreadable region payload",
+                    tool="form_inspect", detail=str(exc),
+                ) from exc
+
+    def _merge(existing: dict | None, payload: dict, *,
+               mark_all_cells: bool) -> dict:
+        regions_map = dict(existing["regions"]) if existing else {}
+        for item in payload.get("full_text", []) or []:
+            key = _region_spec_key(item)
+            if key is not None:
+                regions_map[key] = item
+        return {
+            "form_hash": payload.get("form_hash") or (existing or {}).get("form_hash"),
+            "charpr_faces": (payload.get("charpr_faces")
+                             if isinstance(payload.get("charpr_faces"), dict)
+                             else (existing or {}).get("charpr_faces", {})),
+            "charpr_heights": (payload.get("charpr_heights")
+                               if isinstance(payload.get("charpr_heights"), dict)
+                               else (existing or {}).get("charpr_heights", {})),
+            "charpr_colors": (payload.get("charpr_colors")
+                              if isinstance(payload.get("charpr_colors"), dict)
+                              else (existing or {}).get("charpr_colors", {})),
+            "all_cells_loaded": bool(
+                mark_all_cells or (existing and existing.get("all_cells_loaded"))
+            ),
+            "regions": regions_map,
+        }
+
+    entry = _lru_get(cache, doc_digest, cache_lock)
+    cell_specs = [s for s in specs if not s.upper().startswith("PARA:")]
+    para_specs = [s for s in specs if s.upper().startswith("PARA:")]
+
+    existing_regions = entry["regions"] if entry else {}
+    all_cells_loaded = bool(entry and entry.get("all_cells_loaded"))
+    missing_cells = [s for s in cell_specs if s not in existing_regions]
+    missing_paras = [s for s in para_specs if s not in existing_regions]
+
+    if missing_cells and not all_cells_loaded:
+        payload = _run_regions(all_cells=True,
+                               full_text=missing_paras or None)
+        entry = _merge(entry, payload, mark_all_cells=True)
+        if entry.get("form_hash") == doc_digest:
+            _lru_put(cache, doc_digest, entry, MAX_REGION_CACHE_ENTRIES, cache_lock)
+        missing_cells = [s for s in cell_specs if s not in entry["regions"]]
+        missing_paras = [s for s in para_specs if s not in entry["regions"]]
+
+    if missing_paras:
+        payload = _run_regions(all_cells=False, full_text=missing_paras)
+        entry = _merge(entry, payload, mark_all_cells=False)
+        if entry.get("form_hash") == doc_digest:
+            _lru_put(cache, doc_digest, entry, MAX_REGION_CACHE_ENTRIES, cache_lock)
+        missing_paras = [s for s in para_specs if s not in entry["regions"]]
+
+    if missing_cells:
+        # All valid table cells are already loaded; delegate the missing
+        # coordinates to form_inspect so invalid addresses produce the exact
+        # existing backend_refused error contract.
+        payload = _run_regions(all_cells=False, full_text=missing_cells)
+        entry = _merge(entry, payload, mark_all_cells=False)
+        if entry.get("form_hash") == doc_digest:
+            _lru_put(cache, doc_digest, entry, MAX_REGION_CACHE_ENTRIES, cache_lock)
+
+    assert entry is not None
+    return {
+        "form_hash": entry["form_hash"],
+        "charpr_faces": entry["charpr_faces"],
+        "charpr_heights": entry["charpr_heights"],
+        "charpr_colors": entry["charpr_colors"],
+        "full_text": [entry["regions"][s] for s in specs if s in entry["regions"]],
+    }
 
 
 def charpr_faces(profile: dict) -> dict:

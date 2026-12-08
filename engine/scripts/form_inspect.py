@@ -1444,6 +1444,70 @@ def _full_text(section_names, z, wanted, defs=None):
     return out
 
 
+def _all_cells_full_text(section_names, z, defs=None):
+    """Extract full text and runs for every unique (row, col) cell across all tables.
+
+    Uses the exact same table scan, first-match cell semantics as ``find_cell``,
+    and ``_run_record`` enrichment as ``_full_text``.
+    """
+    out = []
+    t = 0
+    for sname in section_names:
+        xml = z.read(sname).decode("utf-8")
+        for tbl in scan_tables(xml):
+            seen = set()
+            for cell in tbl["cells"]:
+                addr = cell.get("addr")
+                if not addr or addr in seen:
+                    continue
+                seen.add(addr)
+                row, col = addr
+                runs = cell_text_runs(xml[cell["body_start"]:cell["body_end"]])
+                text = "".join(r["text"] for r in runs)
+                out.append({
+                    "table": t,
+                    "addr": {"row": row, "col": col},
+                    "text": text,
+                    "truncated_preview": len(text) > 30,
+                    "runs": [_run_record(r, defs) for r in runs],
+                })
+            t += 1
+    return out
+
+
+def extract_regions(path, *, full_text=None, all_cells=False):
+    """Fast-path region extractor: hash + header charPr maps + requested regions.
+
+    Skips full document profiling (body weights, table classification, anchors,
+    guide text, page metrics, break audit) while emitting byte-identical
+    ``form_hash``, ``charpr_*``, and ``full_text`` records.
+    """
+    data = Path(path).read_bytes()
+    form_hash = hashlib.sha256(data).hexdigest()
+
+    with zipfile.ZipFile(path) as z:
+        header_xml = z.read("Contents/header.xml").decode("utf-8")
+        defs = _charpr_defs(header_xml)
+        fontref_map = _fontfaces(header_xml)
+        section_names = sorted(n for n in z.namelist()
+                                if re.match(r"Contents/section\d+\.xml", n))
+        entries = []
+        if all_cells:
+            entries.extend(_all_cells_full_text(section_names, z, defs))
+        if full_text:
+            entries.extend(_full_text(section_names, z, full_text, defs))
+
+    return {
+        "ok": True,
+        "file": str(path),
+        "form_hash": form_hash,
+        "charpr_faces": charpr_faces(defs, fontref_map),
+        "charpr_heights": charpr_heights(defs),
+        "charpr_colors": charpr_colors(defs),
+        "full_text": entries,
+    }
+
+
 def _iter_document_paragraphs(xml):
     """Backward-compatible p_xml-only view of the shared depth-first walk."""
     for _start, _end, p_xml in _iter_document_paragraphs_with_offsets(xml):
@@ -1974,10 +2038,21 @@ def main():
                          " 정확한 텍스트/런을 emit (PARA는 preedit at_para;"
                          " 반복 가능, opt-in;"
                          " 요청하지 않은 본문 전체는 뽑지 않음)")
+    ap.add_argument("--regions-only", action="store_true",
+                    help="전체 문서 프로파일 분석을 건너뛰고 form_hash, header"
+                         " charPr 맵, 요청한 full_text 영역만 빠르게 추출")
+    ap.add_argument("--all-cells", action="store_true",
+                    help="--regions-only와 함께 사용: 모든 표 셀의 텍스트/런을"
+                         " 단일 패스로 추출")
     args = ap.parse_args()
 
     if not Path(args.form).exists():
         die(f"파일 없음: {args.form}")
+
+    if args.all_cells and not args.regions_only:
+        die("--all-cells requires --regions-only")
+    if args.regions_only and args.baseline:
+        die("--regions-only cannot be combined with --baseline")
 
     wanted = []
     for spec in args.full_text:
@@ -1993,11 +2068,19 @@ def main():
         wanted.append((None if m.group(1) is None else int(m.group(1)),
                        int(m.group(2)), int(m.group(3))))
 
+    if args.regions_only and not wanted and not args.all_cells:
+        die("--regions-only requires --full-text or --all-cells")
+
     try:
-        profile, baseline = analyze(
-            args.form, want_baseline=bool(args.baseline),
-            base_pt=args.base_pt, line_spacing_pct=args.line_spacing,
-            full_text=wanted)
+        if args.regions_only:
+            profile = extract_regions(
+                args.form, full_text=wanted, all_cells=args.all_cells)
+            baseline = None
+        else:
+            profile, baseline = analyze(
+                args.form, want_baseline=bool(args.baseline),
+                base_pt=args.base_pt, line_spacing_pct=args.line_spacing,
+                full_text=wanted)
     except KeyError as e:
         die(f"hwpx 구조 이상(필수 엔트리 없음): {e}")
     except zipfile.BadZipFile:
@@ -2025,14 +2108,17 @@ def main():
     text = json.dumps(profile, ensure_ascii=False, indent=2)
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
-        print(f"wrote {args.out}: anchors={len(profile['anchors'])} "
-              f"guide_text={len(profile['guide_text'])} "
-              f"constraints={profile['constraints']} "
-              f"body_baseline_charpr={profile['body_baseline_charpr']['id']} "
-              f"script_anomaly_targets="
-              f"{len(profile['script_anomaly_targets'])} "
-              f"fill_target={profile['fill_target_count']} "
-              f"spacer={len(profile['spacer_cells'])}")
+        if args.regions_only:
+            print(f"wrote {args.out}: regions={len(profile['full_text'])}")
+        else:
+            print(f"wrote {args.out}: anchors={len(profile['anchors'])} "
+                  f"guide_text={len(profile['guide_text'])} "
+                  f"constraints={profile['constraints']} "
+                  f"body_baseline_charpr={profile['body_baseline_charpr']['id']} "
+                  f"script_anomaly_targets="
+                  f"{len(profile['script_anomaly_targets'])} "
+                  f"fill_target={profile['fill_target_count']} "
+                  f"spacer={len(profile['spacer_cells'])}")
     else:
         sys.stdout.buffer.write(text.encode("utf-8"))
 
