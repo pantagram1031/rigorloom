@@ -14,7 +14,7 @@ import {
   useWorkspace,
 } from "../store";
 import { buildRegionTextMap } from "../workspace/externalPlan";
-import { stepCanvasChange } from "./actions";
+import { redoCanvasHistory, stepCanvasChange, undoCanvasHistory } from "./actions";
 import { useCanvasChanges } from "./changes";
 import { canvas, useCanvasSlice } from "./controller";
 
@@ -67,7 +67,9 @@ export function DocumentStrip({ sessionId }: SlotProps) {
   const texts = useWorkspace(activeDisplayText);
   const textMap = useMemo(() => buildRegionTextMap(texts), [texts]);
   const changes = useCanvasChanges(sessionId, textMap);
-  const { view, selectedChangeId } = useCanvasSlice(sessionId);
+  const { view, selectedChangeId, historyUndoStack, historyRedoStack } = useCanvasSlice(sessionId);
+  const canUndo = historyUndoStack.length > 0;
+  const canRedo = historyRedoStack.length > 0;
   const baseName = useCanvasBaseName();
   const selectedIdx = changes.findIndex((c) => c.id === selectedChangeId);
   const currentPos = Math.max(1, selectedIdx + 1);
@@ -79,10 +81,65 @@ export function DocumentStrip({ sessionId }: SlotProps) {
     if (exportError) showToast(errorCodeMessage(exportError.code, lang), 3200);
   };
 
-  if (changes.length === 0 && !exportRunId) return null;
+  if (!sessionId) return null;
+
+  const hasRightControls = changes.length > 0 || Boolean(exportRunId);
 
   return (
     <div className="rl-strip-right">
+      <div className="rl-history-group" data-testid="canvas-history-controls">
+        <button
+          type="button"
+          className="rl-step-btn"
+          data-testid="strip-undo"
+          aria-label={wp3t("cmd_undo", language)}
+          title={wp3t("canvas_undo_tooltip", language)}
+          disabled={!canUndo}
+          onClick={() => void undoCanvasHistory()}
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M5.5 4.5 2.5 7.5l3 3"
+              stroke="currentColor"
+              strokeWidth="1.35"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M3 7.5h6.5a3.5 3.5 0 1 1 0 7H7"
+              stroke="currentColor"
+              strokeWidth="1.35"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="rl-step-btn"
+          data-testid="strip-redo"
+          aria-label={wp3t("cmd_redo", language)}
+          title={wp3t("canvas_redo_tooltip", language)}
+          disabled={!canRedo}
+          onClick={() => void redoCanvasHistory()}
+        >
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M10.5 4.5 13.5 7.5l-3 3"
+              stroke="currentColor"
+              strokeWidth="1.35"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M13 7.5H6.5a3.5 3.5 0 1 0 0 7H9"
+              stroke="currentColor"
+              strokeWidth="1.35"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      </div>
+      {hasRightControls ? <span className="rl-strip-divider" aria-hidden="true" /> : null}
       {changes.length > 0 ? (
         <>
           <div

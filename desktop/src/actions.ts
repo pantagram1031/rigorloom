@@ -1253,6 +1253,16 @@ export async function removeOp(opId: string): Promise<void> {
   );
 }
 
+/** Replace the draft queue in one atomic update (used by canvas history undo/redo). */
+export async function replaceQueueOps(
+  ops: QueuedOp[],
+  options: { rewritten?: boolean } = {},
+): Promise<void> {
+  const userOps = ops.filter((op) => op.origin === "user");
+  if (userOps.length > 0) clearReturned(userOps);
+  await setQueue(ops, options);
+}
+
 /** Re-propose a reviewed subset in one queue update. */
 export async function removeReviewOps(source: Draft, ids: ReadonlySet<string>): Promise<boolean> {
   const state = getState();

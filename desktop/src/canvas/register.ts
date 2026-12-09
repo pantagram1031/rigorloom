@@ -10,13 +10,16 @@ import { activeTabSessionId, getShell } from "../shell/shellState";
 import { registerSlot } from "../shell/slots";
 import {
   beginCellEditV2,
+  canRedoCanvasHistory,
+  canUndoCanvasHistory,
   cycleCanvasView,
   decideCanvasItem,
   fitCanvasPage,
   fitCanvasWidth,
+  redoCanvasHistory,
   stepCanvasChange,
   stepCanvasZoom,
-  undoCanvasDecision,
+  undoCanvasHistory,
 } from "./actions";
 import { CanvasPane, CanvasStatusLeft, CanvasStatusRight } from "./CanvasPane";
 import { getCanvasSlice, getPublishedChanges, setCanvasSlice, type CanvasDocSlice } from "./controller";
@@ -34,6 +37,10 @@ function documentReady(): boolean {
 function canFind(): boolean {
   const { paletteOpen, settingsOpen } = getShell();
   return activeTabSessionId() !== null && !paletteOpen && !settingsOpen && !isContextActive("sheet");
+}
+
+function canUndoRedo(): boolean {
+  return documentReady() && !overlayOpen() && !isContextActive("sheet");
 }
 
 function reviewCanvas(): boolean {
@@ -86,7 +93,16 @@ export function registerCanvasModule(): () => void {
   bind("canvas.findNext", () => focusFind(1), canFind);
   bind("canvas.findPrev", () => focusFind(-1), canFind);
   bind("canvas.edit", editSelection);
-  bind("canvas.undo", undoCanvasDecision, reviewCanvas);
+  bind("canvas.undo", () => {
+    if (!canUndoCanvasHistory()) return false;
+    void undoCanvasHistory();
+    return true;
+  }, canUndoRedo);
+  bind("canvas.redo", () => {
+    if (!canRedoCanvasHistory()) return false;
+    void redoCanvasHistory();
+    return true;
+  }, canUndoRedo);
 
   const reviewKey = (id: string, chords: string[], run: KeyBinding["run"]) =>
     bindings.push(keys.register({ id, chords, run, when: reviewCanvas }));
@@ -102,9 +118,11 @@ export function registerCanvasModule(): () => void {
     key: Parameters<typeof wp3t>[0],
     group: CommandGroup,
     run: () => void,
+    enabled?: () => boolean,
   ) => bindings.push(registerCommand({
     id, title: (lang) => wp3t(key, lang), group, run,
     when: () => activeTabSessionId() !== null,
+    ...(enabled ? { enabled } : {}),
   }));
 
   command("canvas.cycleView", "cmd_cycle_view", "view", cycleCanvasView);
@@ -114,6 +132,8 @@ export function registerCanvasModule(): () => void {
   command("canvas.fitPage", "cmd_fit_page", "view", fitCanvasPage);
   command("canvas.find", "cmd_find", "edit", () => focusFind("find"));
   command("canvas.replace", "cmd_replace", "edit", () => focusFind("replace"));
+  command("canvas.undo", "cmd_undo", "edit", () => { void undoCanvasHistory(); }, canUndoCanvasHistory);
+  command("canvas.redo", "cmd_redo", "edit", () => { void redoCanvasHistory(); }, canRedoCanvasHistory);
 
   cleanup = () => {
     for (const off of bindings.reverse()) off();

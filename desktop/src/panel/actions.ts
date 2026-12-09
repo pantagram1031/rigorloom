@@ -329,7 +329,7 @@ export async function confirmApproval(): Promise<boolean> {
     const outcome = after.applyOutcomes?.[d];
     if (outcome?.applied?.planId === confirmed.planId) {
       const revision = revisionNumberFor(after, d, outcome.applied.runId) ?? 1;
-      setCanvasSlice({ decisions: {}, decisionUndoStack: [] }, d);
+      setCanvasSlice({ decisions: {}, historyUndoStack: [], historyRedoStack: [] }, d);
       panelSlice.set(d, {
         confirmPhase: "idle",
         sheetOpen: false,
