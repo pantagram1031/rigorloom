@@ -291,6 +291,20 @@ def input_snapshot(session, plan, label: str, *, when: str = "approved"):
         yield snapshot
 
 
+#: Supported plan op kinds mapped to their preedit subcommand names.
+_BATCH_SUBCOMMAND_FOR_KIND = {
+    "fill_cell": "fill-cells",
+    "replace_at_cell": "replace",
+    "set_run": "set-runs",
+    "delete_guides": "delete-guides",
+}
+
+#: Default ops per batch subprocess when cooperative cancellation (`checkpoint`)
+#: is active. Large enough that typical form-fill plans (<=32 ops) execute in a
+#: single child process, while large plans still yield to cancellation checks.
+BATCH_CHUNK_SIZE = 32
+
+
 def _execute_preedit_steps(
     tools,
     ops: list[dict],
@@ -299,34 +313,79 @@ def _execute_preedit_steps(
     suffix: str,
     *,
     checkpoint=None,
+    chunk_size: int | None = None,
 ) -> tuple[Path, list[dict]]:
-    """Run validated preedit steps sequentially in `work_dir`."""
+    """Run validated preedit steps via ``preedit.py batch`` in `work_dir`."""
     def tick():
         if checkpoint is not None:
             checkpoint()
 
+    for op in ops:
+        kind = op.get("kind")
+        if kind not in _BATCH_SUBCOMMAND_FOR_KIND:
+            raise RpcError("unknown_op_kind", f"no preedit mapping for {kind!r}",
+                           kind=kind)
+
     steps: list[dict] = []
-    current = origin
-    for index, op in enumerate(ops):
+    if not ops:
         tick()
-        target = work_dir / f"step{index + 1}{suffix}"
-        argv = _argv_for(op["kind"], op["params"], current, target)
+        return origin, steps
+
+    if chunk_size is not None:
+        effective_chunk = max(1, int(chunk_size))
+    elif checkpoint is not None:
+        effective_chunk = BATCH_CHUNK_SIZE
+    else:
+        effective_chunk = len(ops)
+
+    current = origin
+    for chunk_idx, start in enumerate(range(0, len(ops), effective_chunk), start=1):
+        tick()
+        chunk = ops[start:start + effective_chunk]
+        manifest_path = work_dir / f"ops{chunk_idx}.json"
+        manifest = {
+            "ops": [
+                {
+                    "opId": op["opId"],
+                    "kind": op["kind"],
+                    "params": op["params"],
+                }
+                for op in chunk
+            ]
+        }
+        manifest_path.write_text(
+            json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        target = work_dir / f"batch{chunk_idx}{suffix}"
+        argv = ["batch", str(current), "--out", str(target),
+                "--ops", str(manifest_path)]
         code, parsed, raw = tools.preedit_run(argv)
-        step = {"opId": op["opId"], "kind": op["kind"],
-                "subcommand": argv[0], "exitCode": code}
         if code != 0:
-            # Pass the engine's refusal through VERBATIM. It already carries
-            # the escape hatch (engine/scripts/preedit.py:2694-2717); a
-            # flattened message is what makes a caller open section.xml.
+            # Pass the engine's refusal through VERBATIM, tagged with the
+            # failing op's opId/kind/exitCode from the batch response.
+            has_op = isinstance(parsed, dict) and parsed.get("opId") is not None
+            failing_op_id = parsed["opId"] if has_op else chunk[0]["opId"]
+            failing_kind = (parsed.get("kind") if has_op
+                            else chunk[0]["kind"])
+            failing_code = (parsed.get("exitCode", code)
+                            if isinstance(parsed, dict) else code)
+            subcmd = ((parsed.get("subcommand") if isinstance(parsed, dict) else None)
+                      or _BATCH_SUBCOMMAND_FOR_KIND.get(failing_kind, "batch"))
             raise RpcError(
                 "backend_refused",
                 (parsed or {}).get("error")
-                or f"preedit {argv[0]} refused this op (exit {code})",
-                opId=op["opId"], kind=op["kind"], exitCode=code,
+                or f"preedit {subcmd} refused this op (exit {failing_code})",
+                opId=failing_op_id, kind=failing_kind, exitCode=failing_code,
                 backend="preedit", refusal=parsed,
                 raw=None if parsed else raw[:4000])
-        step["result"] = parsed
-        steps.append(step)
+        batch_steps = parsed.get("steps") if isinstance(parsed, dict) else None
+        if not isinstance(batch_steps, list) or len(batch_steps) != len(chunk):
+            raise RpcError(
+                "backend_refused",
+                "preedit batch returned an invalid response payload",
+                opId=chunk[0]["opId"], kind=chunk[0]["kind"], exitCode=code,
+                backend="preedit", refusal=parsed,
+                raw=None if parsed else raw[:4000])
+        steps.extend(batch_steps)
         current = target
     tick()
     return current, steps

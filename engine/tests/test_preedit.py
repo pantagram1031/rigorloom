@@ -2366,3 +2366,196 @@ class TestFillCellsBelowLabel:
         assert payload["cells"][0]["action"] == "filled_below_label"
         assert _cell_texts(out, (8, 1)) == [
             LABEL_8_1, "서울시 중구", "세종대로 110"]
+
+
+# ---------------------------------------------------------------------------
+# batch — 단일 프로세스 메모리 내 ZIP 버퍼 다중 op 실행
+# ---------------------------------------------------------------------------
+
+class TestBatch:
+    def _make_heterogeneous_fixture(self, tmp_path):
+        """2 tables + guide paragraph + set_run target + multi-run cell + script-anomaly cell."""
+        cp_sup = ('<hh:charPr id="8" height="1000" textColor="#000000">'
+                  '<hh:supscript/></hh:charPr>')
+        header = make_header([CP_BLACK, CP_BLUE, CP_NAVY, CP_CELL, cp_sup])
+        empty_p = '<hp:p paraPrIDRef="34"><hp:run charPrIDRef="7"/></hp:p>'
+        sup_empty_p = '<hp:p paraPrIDRef="34"><hp:run charPrIDRef="8"/></hp:p>'
+        tbl0 = TBL([
+            TC(0, 0, empty_p),
+            TC(0, 1, P(R(0, "자리표")) + P(R(0, "보조"))),
+            TC(1, 0, P(R(0, " http://"))),
+            TC(1, 1, sup_empty_p),
+        ], tid="10", rows=2, cols=2)
+        tbl1 = TBL([
+            TC(0, 0, empty_p),
+            TC(0, 1, P(R(0, "기존값"))),
+        ], tid="11", rows=1, cols=2)
+        # Top-level paragraphs:
+        #   0: normal title with 2 runs (set_run target)
+        #   1: blue guide paragraph (delete_guides target)
+        #   2: table 0
+        #   3: table 1
+        body_pad = P(R(0, "본문 " * 40))  # ensure charPr 0 is body baseline
+        sec = SEC(
+            P(R(0, "제목: "), R(0, "미입력")),
+            P(R(5, "작성요령 안내문")),
+            body_pad,
+            TBL_WRAP(tbl0),
+            TBL_WRAP(tbl1),
+        )
+        return make_hwpx(tmp_path, header, sec, name="hetero.hwpx")
+
+    def test_heterogeneous_batch_matches_sequential_fingerprint(self, tmp_path):
+        src = self._make_heterogeneous_fixture(tmp_path)
+        ops = [
+            {"opId": "op-fill-0", "kind": "fill_cell",
+             "params": {"table": 0, "row": 0, "col": 0, "text": "첫번째값"}},
+            {"opId": "op-fill-1", "kind": "fill_cell",
+             "params": {"table": 1, "row": 0, "col": 0, "lines": ["1줄", "2줄"]}},
+            {"opId": "op-rep-append", "kind": "replace_at_cell",
+             "params": {"table": 0, "row": 1, "col": 0, "mode": "append",
+                        "expect": "http://", "text": "example.com"}},
+            {"opId": "op-rep-tbl1", "kind": "replace_at_cell",
+             "params": {"table": 1, "row": 0, "col": 1,
+                        "expect": "기존값", "text": "새값"}},
+            {"opId": "op-set-run", "kind": "set_run",
+             "params": {"atPara": 0, "run": 1, "text": "완료"}},
+            {"opId": "op-del-guides", "kind": "delete_guides",
+             "params": {"color": "blue"}},
+        ]
+        # Sequential reference via individual CLI calls
+        seq_steps = [
+            ("fill-cells", "--table", "0", "--cell", "0,0=첫번째값"),
+            ("fill-cells", "--table", "1", "--cell-line", "0,0=1줄", "--cell-line", "0,0=2줄"),
+            ("replace", "--table", "0", "--at-cell-append", "1,0=example.com",
+             "--at-cell-expect", "1,0=http://"),
+            ("replace", "--table", "1", "--at-cell", "0,1=새값",
+             "--at-cell-expect", "0,1=기존값"),
+            ("set-runs", "--run", "0,1=완료"),
+            ("delete-guides", "--color", "blue"),
+        ]
+        cur = src
+        for idx, (subcmd, *flags) in enumerate(seq_steps):
+            nxt = tmp_path / f"seq_{idx}.hwpx"
+            p = _cli(subcmd, cur, "--out", nxt, *flags)
+            assert p.returncode == 0, (subcmd, p.stdout, p.stderr)
+            cur = nxt
+        seq_fp = content_fingerprint(cur)
+
+        # Single-process batch invocation
+        manifest = tmp_path / "ops.json"
+        manifest.write_text(json.dumps({"ops": ops}, ensure_ascii=False), encoding="utf-8")
+        batch_out = tmp_path / "batch.hwpx"
+        proc = _cli("batch", src, "--out", batch_out, "--ops", manifest)
+        assert proc.returncode == 0, (proc.stdout, proc.stderr)
+        payload = json.loads(proc.stdout)
+        assert payload["ok"] is True
+        assert [s["opId"] for s in payload["steps"]] == [o["opId"] for o in ops]
+        assert [s["kind"] for s in payload["steps"]] == [o["kind"] for o in ops]
+        assert [s["subcommand"] for s in payload["steps"]] == [
+            "fill-cells", "fill-cells", "replace", "replace", "set-runs", "delete-guides",
+        ]
+        assert all(s["exitCode"] == 0 and s["result"]["ok"] is True for s in payload["steps"])
+        assert content_fingerprint(batch_out) == seq_fp
+
+    def test_mid_batch_refusal_writes_no_output_and_reports_failing_op(self, tmp_path):
+        src = self._make_heterogeneous_fixture(tmp_path)
+
+        # 1) Duplicate fill_cell without overwrite -> PreeditError (exit 1)
+        ops_dup = [
+            {"opId": "first", "kind": "fill_cell",
+             "params": {"table": 0, "row": 0, "col": 0, "text": "처음"}},
+            {"opId": "collide", "kind": "fill_cell",
+             "params": {"table": 0, "row": 0, "col": 0, "text": "두번째"}},
+        ]
+        m1 = tmp_path / "m_dup.json"
+        m1.write_text(json.dumps({"ops": ops_dup}, ensure_ascii=False), encoding="utf-8")
+        out1 = tmp_path / "out_dup.hwpx"
+        p1 = _cli("batch", src, "--out", out1, "--ops", m1)
+        assert p1.returncode == 1
+        assert not out1.exists()
+        r1 = json.loads(p1.stdout)
+        assert r1["ok"] is False
+        assert r1["opId"] == "collide"
+        assert r1["kind"] == "fill_cell"
+        assert r1["exitCode"] == 1
+        assert "--overwrite" in r1["error"]
+
+        # 2) AmbiguousCellRunError (exit 2)
+        ops_amb = [
+            {"opId": "ok-1", "kind": "fill_cell",
+             "params": {"table": 0, "row": 0, "col": 0, "text": "처음"}},
+            {"opId": "amb-2", "kind": "replace_at_cell",
+             "params": {"table": 0, "row": 0, "col": 1, "text": "교체"}},
+        ]
+        m2 = tmp_path / "m_amb.json"
+        m2.write_text(json.dumps({"ops": ops_amb}, ensure_ascii=False), encoding="utf-8")
+        out2 = tmp_path / "out_amb.hwpx"
+        p2 = _cli("batch", src, "--out", out2, "--ops", m2)
+        assert p2.returncode == 2
+        assert not out2.exists()
+        r2 = json.loads(p2.stdout)
+        assert r2["ok"] is False
+        assert r2["opId"] == "amb-2"
+        assert r2["kind"] == "replace_at_cell"
+        assert r2["exitCode"] == 2
+        assert r2["code_name"] == "at_cell_run_ambiguous"
+        assert len(r2["runs"]) == 2
+        assert r2["suggested_flags"]
+
+        # 3) ScriptAnomalyError (exit 3) on coalesced fill_cell group
+        ops_t30 = [
+            {"opId": "ok-1", "kind": "fill_cell",
+             "params": {"table": 0, "row": 0, "col": 0, "text": "처음"}},
+            {"opId": "t30-2", "kind": "fill_cell",
+             "params": {"table": 0, "row": 1, "col": 1, "text": "이상셀"}},
+        ]
+        m3 = tmp_path / "m_t30.json"
+        m3.write_text(json.dumps({"ops": ops_t30}, ensure_ascii=False), encoding="utf-8")
+        out3 = tmp_path / "out_t30.hwpx"
+        p3 = _cli("batch", src, "--out", out3, "--ops", m3)
+        assert p3.returncode == 3
+        assert not out3.exists()
+        r3 = json.loads(p3.stdout)
+        assert r3["ok"] is False
+        assert r3["opId"] == "t30-2"
+        assert r3["kind"] == "fill_cell"
+        assert r3["exitCode"] == 3
+        assert r3["code_name"] == "fill_charpr_script_anomaly"
+        assert r3["anomalies"]
+        assert r3["suggested_flags"]
+
+    def test_batch_dangling_charpr_refused_with_op_id(self, tmp_path):
+        src = self._make_heterogeneous_fixture(tmp_path)
+        ops = [
+            {"opId": "ok-1", "kind": "fill_cell",
+             "params": {"table": 0, "row": 0, "col": 0, "text": "처음"}},
+            {"opId": "bad-cpr", "kind": "fill_cell",
+             "params": {"table": 1, "row": 0, "col": 0, "text": "값", "charPr": "9999"}},
+        ]
+        m = tmp_path / "m_cpr.json"
+        m.write_text(json.dumps({"ops": ops}, ensure_ascii=False), encoding="utf-8")
+        out = tmp_path / "out_cpr.hwpx"
+        p = _cli("batch", src, "--out", out, "--ops", m)
+        assert p.returncode == 1
+        assert not out.exists()
+        r = json.loads(p.stdout)
+        assert r["ok"] is False
+        assert r["opId"] == "bad-cpr"
+        assert "9999" in r["error"]
+
+    def test_batch_empty_ops_and_invalid_manifest(self, tmp_path):
+        src = self._make_heterogeneous_fixture(tmp_path)
+        m_empty = tmp_path / "empty.json"
+        m_empty.write_text("[]", encoding="utf-8")
+        out = tmp_path / "out_empty.hwpx"
+        p = _cli("batch", src, "--out", out, "--ops", m_empty)
+        assert p.returncode == 0, p.stdout
+        assert json.loads(p.stdout) == {"ok": True, "steps": []}
+        assert content_fingerprint(out) == content_fingerprint(src)
+
+        p_missing = _cli("batch", src, "--out", tmp_path / "o2.hwpx",
+                         "--ops", tmp_path / "missing.json")
+        assert p_missing.returncode == 2
+        assert json.loads(p_missing.stdout)["ok"] is False
+

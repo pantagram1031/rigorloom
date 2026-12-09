@@ -28,10 +28,17 @@ _CELLADDR_RE = re.compile(r'<' + NS + r':cellAddr\b([^>]*?)/?>')
 _CELLSPAN_RE = re.compile(r'<' + NS + r':cellSpan\b([^>]*?)/?>')
 
 
+_ATTR_RE_CACHE = {}
+
+
 def attr(tag_attrs, name):
     """태그 속성 문자열에서 name="..." / name='...' 값 추출(속성 순서 무관)."""
-    m = re.search(r'\b' + re.escape(name) + r'\s*=\s*(' + Q + r')(.*?)\1',
-                  tag_attrs, re.S)
+    pat = _ATTR_RE_CACHE.get(name)
+    if pat is None:
+        pat = re.compile(
+            r'\b' + re.escape(name) + r'\s*=\s*(' + Q + r')(.*?)\1', re.S)
+        _ATTR_RE_CACHE[name] = pat
+    m = pat.search(tag_attrs)
     return m.group(2) if m else None
 
 

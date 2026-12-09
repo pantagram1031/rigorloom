@@ -1049,30 +1049,8 @@ def _strip_own_linesegarray(p_xml):
     return p_xml[:open_m.end()] + "".join(out) + p_xml[close_idx:]
 
 
-def set_runs(hwpx_in, hwpx_out, sets):
-    """런 텍스트를 (at_para, run index) 주소로 직접 쓴다.
-
-    sets: [(at_para, run_index, value), ...]
-
-    계약:
-      - 런 오프너는 손대지 않는다 → charPrIDRef 보존이 곧 이 오퍼레이션의
-        요점이다(괘선 런에 써야 괘선이 값 아래로 간다).
-      - 런의 첫 ``<hp:t>``에 값을 쓰고 나머지 ``<hp:t>``는 비운다. 한 런이
-        여러 조각으로 쪼개져 있어도 결과 텍스트는 정확히 값 하나다.
-      - ``<hp:t>``가 아예 없는 런(빈 셀의 자기닫힘 런)은 거부한다 — 그것은
-        fill_cells의 영역이고, 여기서 <hp:t>를 만들면 두 오퍼레이션이 같은
-        구조를 서로 다르게 다루게 된다.
-      - 범위를 벗어난 at_para/run index는 거부(문서가 가진 수를 함께 보고).
-      - 같은 주소를 두 번 지정하면 거부(조용한 마지막-승리 금지).
-      - 텍스트가 바뀐 문단의 ``<hp:linesegarray>``는 제거(T24) — 바뀌지 않은
-        문단의 것은 바이트 그대로 보존.
-      - 쓰기 전 수정 멤버 well-formed 검증(실패 시 아무것도 쓰지 않는다).
-
-    멱등성: 같은 값으로 재실행하면 content-identical.
-
-    반환: {"ok": True, "written": n, "runs": [{"at_para": N, "run": i,
-           "charpr": "19"|None, "previous": "…"}, ...]}
-    """
+def _set_runs_mem(infos, contents, sets, *, verify=True):
+    """In-memory core of ``set_runs`` operating on ``(infos, contents)``."""
     wanted = {}
     for at_para, run_index, value in sets:
         at_para, run_index = int(at_para), int(run_index)
@@ -1086,8 +1064,7 @@ def set_runs(hwpx_in, hwpx_out, sets):
     if not wanted:
         raise ValueError("쓸 런이 하나도 없음")
 
-    infos, contents = _read_zip(hwpx_in)
-    written, modified, para_total = [], [], 0
+    written, modified, para_total = [], set(), 0
     for sname in _section_names(contents):
         xml = contents[sname].decode("utf-8")
         edits = []           # (absolute_start, absolute_end, replacement)
@@ -1132,7 +1109,7 @@ def set_runs(hwpx_in, hwpx_out, sets):
                 last = end
             out.append(xml[last:])
             contents[sname] = "".join(out).encode("utf-8")
-            modified.append(sname)
+            modified.add(sname)
 
     unresolved = sorted(k for k in wanted
                         if not any(w["at_para"] == k[0] and w["run"] == k[1]
@@ -1140,9 +1117,39 @@ def set_runs(hwpx_in, hwpx_out, sets):
     if unresolved:
         raise PreeditError(
             f"문서에 없는 문단 주소: {unresolved} — 문단 {para_total}개")
-    _assert_members_well_formed(contents, modified)
+    if verify:
+        _assert_members_well_formed(contents, modified)
+    return {"ok": True, "written": len(written), "runs": written}, modified
+
+
+def set_runs(hwpx_in, hwpx_out, sets):
+    """런 텍스트를 (at_para, run index) 주소로 직접 쓴다.
+
+    sets: [(at_para, run_index, value), ...]
+
+    계약:
+      - 런 오프너는 손대지 않는다 → charPrIDRef 보존이 곧 이 오퍼레이션의
+        요점이다(괘선 런에 써야 괘선이 값 아래로 간다).
+      - 런의 첫 ``<hp:t>``에 값을 쓰고 나머지 ``<hp:t>``는 비운다. 한 런이
+        여러 조각으로 쪼개져 있어도 결과 텍스트는 정확히 값 하나다.
+      - ``<hp:t>``가 아예 없는 런(빈 셀의 자기닫힘 런)은 거부한다 — 그것은
+        fill_cells의 영역이고, 여기서 <hp:t>를 만들면 두 오퍼레이션이 같은
+        구조를 서로 다르게 다루게 된다.
+      - 범위를 벗어난 at_para/run index는 거부(문서가 가진 수를 함께 보고).
+      - 같은 주소를 두 번 지정하면 거부(조용한 마지막-승리 금지).
+      - 텍스트가 바뀐 문단의 ``<hp:linesegarray>``는 제거(T24) — 바뀌지 않은
+        문단의 것은 바이트 그대로 보존.
+      - 쓰기 전 수정 멤버 well-formed 검증(실패 시 아무것도 쓰지 않는다).
+
+    멱등성: 같은 값으로 재실행하면 content-identical.
+
+    반환: {"ok": True, "written": n, "runs": [{"at_para": N, "run": i,
+           "charpr": "19"|None, "previous": "…"}, ...]}
+    """
+    infos, contents = _read_zip(hwpx_in)
+    result, _modified = _set_runs_mem(infos, contents, sets, verify=True)
     _write_zip(hwpx_out, infos, contents)
-    return {"ok": True, "written": len(written), "runs": written}
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -1275,14 +1282,15 @@ def _locate_table(contents, section_names, table):
     return sname, tbl, index, xml
 
 
-def _script_baseline(contents, section_names):
+def _script_baseline(contents, section_names, *, profiles=None):
     """(header의 charPr script 프로파일, 본문 baseline id, baseline 프로파일).
 
     T30 사전 점검의 재료. form_inspect(사전 점검 보고)·visual_verify(사후 검출)와
     **같은 모듈·같은 가중치**를 쓴다.
     """
-    header_xml = contents[_header_name(contents)].decode("utf-8")
-    profiles = charpr_script.profiles_from_header(header_xml)
+    if profiles is None:
+        header_xml = contents[_header_name(contents)].decode("utf-8")
+        profiles = charpr_script.profiles_from_header(header_xml)
     baseline_id = charpr_script.body_baseline_id(
         _body_charpr_weights(contents, section_names))
     return profiles, baseline_id, profiles.get(baseline_id)
@@ -1674,63 +1682,11 @@ def _fill_cell_below_label(body, lines, *, addr, label, previous=None,
     return new_body, current_value, stats
 
 
-def fill_cells(hwpx_in, hwpx_out, fills, *, table=0, overwrite=False,
-               charpr=None, charpr_per_cell=None, parapr_per_cell=None,
-               below_label=None, below_label_previous=None):
-    """표 셀을 cellAddr(row, col)로 직접 채운다 — 텍스트 키 없이(오프라인).
-
-    fills: [(row, col, value), ...] — row/col은 `<hp:cellAddr rowAddr colAddr>`
-    그대로, 즉 `form_inspect`의 `table_map[...]["cells"][...]["addr"]`가
-    보고하는 값이다. 병합 셀의 주소는 좌상단 격자 좌표이며, rowSpan/colSpan이
-    덮는 좌표에는 셀이 존재하지 않는다(주소는 연속이 아니다).
-
-    value는 문자열(개행이 문단 구분) 또는 문자열 리스트(원소 = 문단)다 —
-    `split_fill_lines`가 둘을 같은 문단 목록으로 만든다. 공문 본문은 규정상
-    `1.` / `가.` / `1)` / `가)`가 각각 자기 문단이므로 다문단이 정상이고
-    한 문단이 예외다(T39).
-
-    table: 문서 전체 표를 '여는 태그 문서 순서'로 센 색인(기본 0). 중첩 표도
-    자기 색인을 갖고, 바깥 표가 항상 먼저다(form_inspect table_map과 동일
-    규약 — 같은 스캐너를 쓴다).
-
-    charpr: **배치 전체**에 적용되는 charPrIDRef 재지정이다(모든 대상 셀이
-    같은 charPr을 공유할 때만 안전 — T32). 셀마다 다른 id가 필요하면
-    charpr_per_cell을 쓴다.
-
-    charpr_per_cell: {(row, col): id} — 그 셀에만 적용되는 재지정. charpr보다
-    우선한다.
-
-    parapr_per_cell: {(row, col): id} — 그 셀에 **쓰는 문단들**의 paraPrIDRef
-    재지정(들여쓰기·정렬·줄간격). 배치 전체 형태는 일부러 두지 않는다(T32의
-    교훈: 서식 플래그는 셀 단위여야 한다). 쓰지 않은 문단은 그대로 둔다.
-
-    계약:
-      - 대상 셀이 비어 있지 않으면 거부(PreeditError). --overwrite에서만 덮어씀.
-      - 빈 셀의 표준형 자기닫힘 런 <hp:run charPrIDRef="7"/> 안에 <hp:t>를
-        만든다. 런의 charPr은 보존(charpr/charpr_per_cell을 주면 그 id로 덮어씀).
-      - **다문단(T39)**: 값이 여러 줄이면 양식이 그 셀에 예약해 둔 연속 빈
-        문단부터 채우고, 모자란 만큼만 target 문단을 복제한다(paraPr·charPr
-        = 양식 자신의 설계). 재지정 id는 그 셀의 **모든** 문단에 똑같이
-        적용된다.
-      - **T30 사전 점검**: 재지정 id가 주어지지 않은 대상 셀에서 **쓰게 될
-        문단 전부**의 런이 script_anomaly(본문 baseline과
-        supscript/subscript/ratio/relSz/offset이 다름)를 지고 있으면
-        ScriptAnomalyError로 거부한다 — '보존'이 6.35pt 올려찍힘을 뜻하는
-        셀을 조용히 채우는 것이 T30 사고 그 자체였다.
-      - 텍스트가 바뀐 문단의 <hp:linesegarray>는 제거(T24). 새로 만든 문단은
-        아예 갖지 않는다.
-      - 쓰기 전 수정 멤버 well-formed 검증(실패 시 아무것도 쓰지 않음),
-        charPr 재지정 시 T22 dangling-charPr 사후검사.
-      - 같은 주소를 두 번 지정하면 오류(조용한 마지막-승리 금지).
-
-    멱등성: 같은 값으로 --overwrite 재실행하면 content-identical(2회차는
-    1회차가 만든 문단을 '예약된 자리'로 그대로 다시 쓴다).
-
-    반환: {"ok": True, "table": n, "filled": n, "cells":
-           [{"addr": [r, c], "hits": 1, "action": "filled"|"overwritten",
-             "previous": "…", "charpr": "9"|None, "paragraphs": n,
-             "paragraphs_reused": n, "paragraphs_created": n}, ...]}
-    """
+def _fill_cells_mem(infos, contents, fills, *, table=0, overwrite=False,
+                    charpr=None, charpr_per_cell=None, parapr_per_cell=None,
+                    below_label=None, below_label_previous=None, verify=True,
+                    header_profiles=None):
+    """In-memory core of ``fill_cells`` operating on ``(infos, contents)``."""
     raw_fills = list(fills)
     if not raw_fills:
         raise ValueError("채울 셀이 하나도 없음")
@@ -1786,7 +1742,6 @@ def fill_cells(hwpx_in, hwpx_out, fills, *, table=0, overwrite=False,
         err.exit_code = 2
         raise err
 
-    infos, contents = _read_zip(hwpx_in)
     section_names = _section_names(contents)
 
     target_section, target_table, total, xml = _locate_table(
@@ -1797,7 +1752,7 @@ def fill_cells(hwpx_in, hwpx_out, fills, *, table=0, overwrite=False,
     # 대상 셀을 하나도 손대기 전에 전부 모아서 한 번에 판정한다(부분 편집 후
     # 중간에 터지는 일이 없게).
     script_profiles, baseline_id, baseline_profile = _script_baseline(
-        contents, section_names)
+        contents, section_names, profiles=header_profiles)
 
     resolved, anomalies, seen_anomaly = {}, [], set()
     for row, col, lines in fills:
@@ -1869,18 +1824,85 @@ def fill_cells(hwpx_in, hwpx_out, fills, *, table=0, overwrite=False,
         contents[target_section] = data
         modified.add(target_section)
 
-    _assert_members_well_formed(contents, modified)
-    if any(v is not None for v in resolved.values()) or para_per_cell:
-        header = contents[_header_name(contents)].decode("utf-8")
-        for sname in section_names:
-            sec = contents[sname].decode("utf-8")
-            guards.assert_no_dangling_charpr(sec, header)
-            if para_per_cell:
-                guards.assert_no_dangling_parapr(sec, header)
+    if verify:
+        _assert_members_well_formed(contents, modified)
+        if any(v is not None for v in resolved.values()) or para_per_cell:
+            header = contents[_header_name(contents)].decode("utf-8")
+            for sname in section_names:
+                sec = contents[sname].decode("utf-8")
+                guards.assert_no_dangling_charpr(sec, header)
+                if para_per_cell:
+                    guards.assert_no_dangling_parapr(sec, header)
+    return ({"ok": True, "table": table, "tables_total": total,
+             "filled": sum(c["hits"] for c in report), "cells": report,
+             "body_baseline_charpr_id": baseline_id}, modified)
+
+
+def fill_cells(hwpx_in, hwpx_out, fills, *, table=0, overwrite=False,
+               charpr=None, charpr_per_cell=None, parapr_per_cell=None,
+               below_label=None, below_label_previous=None):
+    """표 셀을 cellAddr(row, col)로 직접 채운다 — 텍스트 키 없이(오프라인).
+
+    fills: [(row, col, value), ...] — row/col은 `<hp:cellAddr rowAddr colAddr>`
+    그대로, 즉 `form_inspect`의 `table_map[...]["cells"][...]["addr"]`가
+    보고하는 값이다. 병합 셀의 주소는 좌상단 격자 좌표이며, rowSpan/colSpan이
+    덮는 좌표에는 셀이 존재하지 않는다(주소는 연속이 아니다).
+
+    value는 문자열(개행이 문단 구분) 또는 문자열 리스트(원소 = 문단)다 —
+    `split_fill_lines`가 둘을 같은 문단 목록으로 만든다. 공문 본문은 규정상
+    `1.` / `가.` / `1)` / `가)`가 각각 자기 문단이므로 다문단이 정상이고
+    한 문단이 예외다(T39).
+
+    table: 문서 전체 표를 '여는 태그 문서 순서'로 센 색인(기본 0). 중첩 표도
+    자기 색인을 갖고, 바깥 표가 항상 먼저다(form_inspect table_map과 동일
+    규약 — 같은 스캐너를 쓴다).
+
+    charpr: **배치 전체**에 적용되는 charPrIDRef 재지정이다(모든 대상 셀이
+    같은 charPr을 공유할 때만 안전 — T32). 셀마다 다른 id가 필요하면
+    charpr_per_cell을 쓴다.
+
+    charpr_per_cell: {(row, col): id} — 그 셀에만 적용되는 재지정. charpr보다
+    우선한다.
+
+    parapr_per_cell: {(row, col): id} — 그 셀에 **쓰는 문단들**의 paraPrIDRef
+    재지정(들여쓰기·정렬·줄간격). 배치 전체 형태는 일부러 두지 않는다(T32의
+    교훈: 서식 플래그는 셀 단위여야 한다). 쓰지 않은 문단은 그대로 둔다.
+
+    계약:
+      - 대상 셀이 비어 있지 않으면 거부(PreeditError). --overwrite에서만 덮어씀.
+      - 빈 셀의 표준형 자기닫힘 런 <hp:run charPrIDRef="7"/> 안에 <hp:t>를
+        만든다. 런의 charPr은 보존(charpr/charpr_per_cell을 주면 그 id로 덮어씀).
+      - **다문단(T39)**: 값이 여러 줄이면 양식이 그 셀에 예약해 둔 연속 빈
+        문단부터 채우고, 모자란 만큼만 target 문단을 복제한다(paraPr·charPr
+        = 양식 자신의 설계). 재지정 id는 그 셀의 **모든** 문단에 똑같이
+        적용된다.
+      - **T30 사전 점검**: 재지정 id가 주어지지 않은 대상 셀에서 **쓰게 될
+        문단 전부**의 런이 script_anomaly(본문 baseline과
+        supscript/subscript/ratio/relSz/offset이 다름)를 지고 있으면
+        ScriptAnomalyError로 거부한다 — '보존'이 6.35pt 올려찍힘을 뜻하는
+        셀을 조용히 채우는 것이 T30 사고 그 자체였다.
+      - 텍스트가 바뀐 문단의 <hp:linesegarray>는 제거(T24). 새로 만든 문단은
+        아예 갖지 않는다.
+      - 쓰기 전 수정 멤버 well-formed 검증(실패 시 아무것도 쓰지 않음),
+        charPr 재지정 시 T22 dangling-charPr 사후검사.
+      - 같은 주소를 두 번 지정하면 오류(조용한 마지막-승리 금지).
+
+    멱등성: 같은 값으로 --overwrite 재실행하면 content-identical(2회차는
+    1회차가 만든 문단을 '예약된 자리'로 그대로 다시 쓴다).
+
+    반환: {"ok": True, "table": n, "filled": n, "cells":
+           [{"addr": [r, c], "hits": 1, "action": "filled"|"overwritten",
+             "previous": "…", "charpr": "9"|None, "paragraphs": n,
+             "paragraphs_reused": n, "paragraphs_created": n}, ...]}
+    """
+    infos, contents = _read_zip(hwpx_in)
+    result, _modified = _fill_cells_mem(
+        infos, contents, fills, table=table, overwrite=overwrite,
+        charpr=charpr, charpr_per_cell=charpr_per_cell,
+        parapr_per_cell=parapr_per_cell, below_label=below_label,
+        below_label_previous=below_label_previous, verify=True)
     _write_zip(hwpx_out, infos, contents)
-    return {"ok": True, "table": table, "tables_total": total,
-            "filled": sum(c["hits"] for c in report), "cells": report,
-            "body_baseline_charpr_id": baseline_id}
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -2115,55 +2137,10 @@ def _edit_cell_runs(body, items):
     return out
 
 
-def replace_at_cells(hwpx_in, hwpx_out, edits, *, table=0, expects=None,
-                     charpr_at_cell=None):
-    """표 셀 **주소**로 대상 런을 잡는 치환 — 정확한 문자열 키가 필요 없다(T34).
-
-    edits: [(row, col, run_index|None, text, mode), ...]
-      · row/col — `<hp:cellAddr>` 그대로, 즉 `form_inspect` table_map의
-        `addr`. fill-cells와 같은 스캐너·같은 색인(`--table N` 동일 규약).
-      · run_index — 셀 안 텍스트 런의 0-기반 색인(cell_text_runs 순서 =
-        `form_inspect --full-text`의 `runs[].index`). None이면 '셀에 텍스트
-        런이 정확히 하나'일 때만 그 런으로 해석하고, 둘 이상이면
-        AmbiguousCellRunError로 거부한다(조용히 첫 런을 고르지 않는다).
-      · mode — "replace": 그 런의 텍스트 **전체**를 text로 교체.
-                "append": 그 런의 텍스트를 **접두로 남기고** 뒤에 text를
-                이어붙인다(" http://" → " http://host" — 라벨 필드의 정상
-                형태, T31). 둘 중 무엇인지는 항상 명시된다 — 추측하지 않는다.
-
-    다중 hp:t 런(탭 등을 사이에 둔 분할 런): replace는 첫 hp:t에 값을 쓰고
-    나머지 hp:t를 비운다(사이 요소는 보존), append는 마지막 hp:t 뒤에 붙인다.
-
-    expects: {(row, col, run_index): 부분문자열} — 편집 전 사전조건. 그 런의
-      현재 텍스트가 (양쪽 공백 전부 제거 후) 부분문자열을 포함하지 않으면
-      아무것도 쓰지 않고 거부한다. 키는 edits의 대상 표기와 **같은 형태**여야
-      한다(edits에 없는 대상을 지정하면 사용법 오류).
-
-    charpr_at_cell: {(row, col, run_index): id} — 그 런의 charPrIDRef 재지정.
-      T30 사전 점검을 통과하는 유일한 경로이기도 하다(아래).
-
-    계약(fill-cells와 공유):
-      - 대상 셀에 텍스트 런이 없으면(= 진짜 빈 셀) 거부 — fill-cells를 쓸 것(T27).
-      - **T30 사전 점검**: 재지정 id 없이 대상 런의 charPr이 본문 baseline과
-        supscript/subscript/ratio/relSz/offset에서 다르면 ScriptAnomalyError로
-        거부한다(exit 3). 자리표를 고쳐 넣은 값은 사후 게이트
-        (visual_verify fill_charpr_script_mismatch)가 같은 다섯 속성으로 보므로,
-        사전 점검이 통과시킨 것을 게이트가 막으면 최악이다.
-      - 텍스트가 바뀐 문단의 <hp:linesegarray> 제거(T24), 쓰기 전 수정 멤버
-        well-formed 검증(실패 시 아무것도 쓰지 않음), charPr 재지정 시 T22
-        dangling-charPr 사후검사.
-      - 같은 (셀, 런)을 두 번 지정하면 오류(조용한 마지막-승리 금지).
-
-    멱등성: 이미 최종값인 런은 no-op이다 — replace는 텍스트가 이미 같으면,
-    append는 이미 그 접미로 끝나면 손대지 않는다(hits 0). 그래서 재실행이
-    content-identical이고, append가 값을 두 번 이어붙이지 않는다(T26과 같은 원리).
-
-    반환: {"ok": True, "mode": "at-cell", "table": n, "tables_total": n,
-           "replaced": n, "body_baseline_charpr_id": id,
-           "cells": [{"addr": [r, c], "run": i, "mode": "replace"|"append",
-                      "hits": 0|1, "action": "replaced"|"appended"|"noop",
-                      "before": "…", "after": "…", "charpr": id|None}]}
-    """
+def _replace_at_cells_mem(infos, contents, edits, *, table=0, expects=None,
+                          charpr_at_cell=None, verify=True,
+                          header_profiles=None):
+    """In-memory core of ``replace_at_cells`` operating on ``(infos, contents)``."""
     norm = []
     for row, col, run_index, text, mode in edits:
         if mode not in ("replace", "append"):
@@ -2185,13 +2162,12 @@ def replace_at_cells(hwpx_in, hwpx_out, edits, *, table=0, expects=None,
     charpr_at_cell = {tuple(k): str(v)
                       for k, v in (charpr_at_cell or {}).items()}
 
-    infos, contents = _read_zip(hwpx_in)
     section_names = _section_names(contents)
     target_section, target_table, total, xml = _locate_table(
         contents, section_names, table)
     known = sorted(c["addr"] for c in target_table["cells"] if c["addr"])
     _profiles, baseline_id, baseline_profile = _script_baseline(
-        contents, section_names)
+        contents, section_names, profiles=header_profiles)
 
     # 1패스: 대상 런 해석 + 사전조건 + T30 판정. 아무것도 쓰기 전에 전부 본다
     # (부분 편집 후 중간에 터지는 일이 없게 — fill-cells와 동일 정책).
@@ -2300,17 +2276,74 @@ def replace_at_cells(hwpx_in, hwpx_out, edits, *, table=0, expects=None,
         contents[target_section] = data
         modified.add(target_section)
 
-    _assert_members_well_formed(contents, modified)
-    if charpr_at_cell:
-        header = contents[_header_name(contents)].decode("utf-8")
-        for sname in section_names:
-            guards.assert_no_dangling_charpr(
-                contents[sname].decode("utf-8"), header)
+    if verify:
+        _assert_members_well_formed(contents, modified)
+        if charpr_at_cell:
+            header = contents[_header_name(contents)].decode("utf-8")
+            for sname in section_names:
+                guards.assert_no_dangling_charpr(
+                    contents[sname].decode("utf-8"), header)
+    return ({"ok": True, "mode": "at-cell", "table": table,
+             "tables_total": total,
+             "replaced": sum(c["hits"] for c in report), "cells": report,
+             "body_baseline_charpr_id": baseline_id}, modified)
+
+
+def replace_at_cells(hwpx_in, hwpx_out, edits, *, table=0, expects=None,
+                     charpr_at_cell=None):
+    """표 셀 **주소**로 대상 런을 잡는 치환 — 정확한 문자열 키가 필요 없다(T34).
+
+    edits: [(row, col, run_index|None, text, mode), ...]
+      · row/col — `<hp:cellAddr>` 그대로, 즉 `form_inspect` table_map의
+        `addr`. fill-cells와 같은 스캐너·같은 색인(`--table N` 동일 규약).
+      · run_index — 셀 안 텍스트 런의 0-기반 색인(cell_text_runs 순서 =
+        `form_inspect --full-text`의 `runs[].index`). None이면 '셀에 텍스트
+        런이 정확히 하나'일 때만 그 런으로 해석하고, 둘 이상이면
+        AmbiguousCellRunError로 거부한다(조용히 첫 런을 고르지 않는다).
+      · mode — "replace": 그 런의 텍스트 **전체**를 text로 교체.
+                "append": 그 런의 텍스트를 **접두로 남기고** 뒤에 text를
+                이어붙인다(" http://" → " http://host" — 라벨 필드의 정상
+                형태, T31). 둘 중 무엇인지는 항상 명시된다 — 추측하지 않는다.
+
+    다중 hp:t 런(탭 등을 사이에 둔 분할 런): replace는 첫 hp:t에 값을 쓰고
+    나머지 hp:t를 비운다(사이 요소는 보존), append는 마지막 hp:t 뒤에 붙인다.
+
+    expects: {(row, col, run_index): 부분문자열} — 편집 전 사전조건. 그 런의
+      현재 텍스트가 (양쪽 공백 전부 제거 후) 부분문자열을 포함하지 않으면
+      아무것도 쓰지 않고 거부한다. 키는 edits의 대상 표기와 **같은 형태**여야
+      한다(edits에 없는 대상을 지정하면 사용법 오류).
+
+    charpr_at_cell: {(row, col, run_index): id} — 그 런의 charPrIDRef 재지정.
+      T30 사전 점검을 통과하는 유일한 경로이기도 하다(아래).
+
+    계약(fill-cells와 공유):
+      - 대상 셀에 텍스트 런이 없으면(= 진짜 빈 셀) 거부 — fill-cells를 쓸 것(T27).
+      - **T30 사전 점검**: 재지정 id 없이 대상 런의 charPr이 본문 baseline과
+        supscript/subscript/ratio/relSz/offset에서 다르면 ScriptAnomalyError로
+        거부한다(exit 3). 자리표를 고쳐 넣은 값은 사후 게이트
+        (visual_verify fill_charpr_script_mismatch)가 같은 다섯 속성으로 보므로,
+        사전 점검이 통과시킨 것을 게이트가 막으면 최악이다.
+      - 텍스트가 바뀐 문단의 <hp:linesegarray> 제거(T24), 쓰기 전 수정 멤버
+        well-formed 검증(실패 시 아무것도 쓰지 않음), charPr 재지정 시 T22
+        dangling-charPr 사후검사.
+      - 같은 (셀, 런)을 두 번 지정하면 오류(조용한 마지막-승리 금지).
+
+    멱등성: 이미 최종값인 런은 no-op이다 — replace는 텍스트가 이미 같으면,
+    append는 이미 그 접미로 끝나면 손대지 않는다(hits 0). 그래서 재실행이
+    content-identical이고, append가 값을 두 번 이어붙이지 않는다(T26과 같은 원리).
+
+    반환: {"ok": True, "mode": "at-cell", "table": n, "tables_total": n,
+           "replaced": n, "body_baseline_charpr_id": id,
+           "cells": [{"addr": [r, c], "run": i, "mode": "replace"|"append",
+                      "hits": 0|1, "action": "replaced"|"appended"|"noop",
+                      "before": "…", "after": "…", "charpr": id|None}]}
+    """
+    infos, contents = _read_zip(hwpx_in)
+    result, _modified = _replace_at_cells_mem(
+        infos, contents, edits, table=table, expects=expects,
+        charpr_at_cell=charpr_at_cell, verify=True)
     _write_zip(hwpx_out, infos, contents)
-    return {"ok": True, "mode": "at-cell", "table": table,
-            "tables_total": total,
-            "replaced": sum(c["hits"] for c in report), "cells": report,
-            "body_baseline_charpr_id": baseline_id}
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -2362,35 +2395,12 @@ def _para_runs(p_xml):
     return out
 
 
-def delete_guide_paragraphs(hwpx_in, hwpx_out, *, color=None, charpr_ids=None):
-    """가이드 charPr을 참조하는 top-level 문단을 삭제(전부 가이드), 혼합 문단은
-    가이드 런만 제거. 보호 문단(T18: guards.is_protected_para — 표/secPr/ctrl,
-    추가로 그림 등 개체 문단)은 절대 건드리지 않고 protected_skipped로 센다.
-
-    whitespace 규약(결함 클래스 수정): 공백뿐인 런은 텍스트 런으로 치지
-    않는다 — 가이드 문단에 공백만 담은 비가이드 런이 섞여 있어도 '혼합'으로
-    오판해 삭제를 놓치지 않는다.
-
-    표 셀 내부 문단은 top-level이 아니므로 구조적으로 후보에서 제외
-    (초록 표 등 양식 구조 보존 — sim의 in_tbl 배제와 동등).
-
-    이 함수는 <hp:t>를 재작성하지 않는다 — 런 전체 스팬만 제거하므로
-    자기닫힘 <hp:t/>를 새로 만들지 않는다(양식 원본에 이미 있는 <hp:t/>는
-    유효한 XML이며 그대로 통과). 사후 불변식: 수정된 XML 멤버는 쓰기 전
-    well-formed 검증 통과(실패 시 PreeditError, 출력 미작성).
-
-    stale-lineseg(P0): 혼합 문단에서 가이드 런을 걷어내면 문단 텍스트가
-    바뀌므로 그 문단의 <hp:linesegarray>도 제거한다(한컴이 열 때 재계산).
-    통째로 삭제되는 문단은 lineseg째 사라지니 해당 없음. 건드리지 않은
-    문단의 linesegarray는 바이트 그대로.
-
-    반환: {"ok": True, "deleted": n, "protected_skipped": n,
-           "mixed_runs_removed": n, "guide_charpr_ids": [...]}
-    """
+def _delete_guide_paragraphs_mem(infos, contents, *, color=None,
+                                 charpr_ids=None, verify=True):
+    """In-memory core of ``delete_guide_paragraphs`` operating on ``(infos, contents)``."""
     if color is None and not charpr_ids:
         raise ValueError("color 또는 charpr_ids 중 최소 하나 필요")
 
-    infos, contents = _read_zip(hwpx_in)
     header_xml = contents[_header_name(contents)].decode("utf-8")
     guide = _guide_charpr_ids(header_xml, color=color, charpr_ids=charpr_ids)
 
@@ -2439,12 +2449,44 @@ def delete_guide_paragraphs(hwpx_in, hwpx_out, *, color=None, charpr_ids=None):
             contents[sname] = data
             modified.add(sname)
 
-    _assert_members_well_formed(contents, modified)
+    if verify:
+        _assert_members_well_formed(contents, modified)
+    return ({"ok": True, "deleted": deleted,
+             "protected_skipped": protected_skipped,
+             "mixed_runs_removed": mixed_runs_removed,
+             "guide_charpr_ids": sorted(guide, key=int)}, modified)
+
+
+def delete_guide_paragraphs(hwpx_in, hwpx_out, *, color=None, charpr_ids=None):
+    """가이드 charPr을 참조하는 top-level 문단을 삭제(전부 가이드), 혼합 문단은
+    가이드 런만 제거. 보호 문단(T18: guards.is_protected_para — 표/secPr/ctrl,
+    추가로 그림 등 개체 문단)은 절대 건드리지 않고 protected_skipped로 센다.
+
+    whitespace 규약(결함 클래스 수정): 공백뿐인 런은 텍스트 런으로 치지
+    않는다 — 가이드 문단에 공백만 담은 비가이드 런이 섞여 있어도 '혼합'으로
+    오판해 삭제를 놓치지 않는다.
+
+    표 셀 내부 문단은 top-level이 아니므로 구조적으로 후보에서 제외
+    (초록 표 등 양식 구조 보존 — sim의 in_tbl 배제와 동등).
+
+    이 함수는 <hp:t>를 재작성하지 않는다 — 런 전체 스팬만 제거하므로
+    자기닫힘 <hp:t/>를 새로 만들지 않는다(양식 원본에 이미 있는 <hp:t/>는
+    유효한 XML이며 그대로 통과). 사후 불변식: 수정된 XML 멤버는 쓰기 전
+    well-formed 검증 통과(실패 시 PreeditError, 출력 미작성).
+
+    stale-lineseg(P0): 혼합 문단에서 가이드 런을 걷어내면 문단 텍스트가
+    바뀌므로 그 문단의 <hp:linesegarray>도 제거한다(한컴이 열 때 재계산).
+    통째로 삭제되는 문단은 lineseg째 사라지니 해당 없음. 건드리지 않은
+    문단의 linesegarray는 바이트 그대로.
+
+    반환: {"ok": True, "deleted": n, "protected_skipped": n,
+           "mixed_runs_removed": n, "guide_charpr_ids": [...]}
+    """
+    infos, contents = _read_zip(hwpx_in)
+    result, _modified = _delete_guide_paragraphs_mem(
+        infos, contents, color=color, charpr_ids=charpr_ids, verify=True)
     _write_zip(hwpx_out, infos, contents)
-    return {"ok": True, "deleted": deleted,
-            "protected_skipped": protected_skipped,
-            "mixed_runs_removed": mixed_runs_removed,
-            "guide_charpr_ids": sorted(guide, key=int)}
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -2772,6 +2814,412 @@ def normalize_clones(hwpx_in, hwpx_out, clones=None, *, clone_attrs=None,
 # CLI — 얇은 래퍼 (원본 비파괴 원칙: --out 필수)
 # ---------------------------------------------------------------------------
 
+def _error_payload_and_code(exc):
+    """Map a preedit exception to ``(exit_code, extra_refusal_fields)``."""
+    if isinstance(exc, AmbiguousCellRunError):
+        return exc.exit_code, {
+            "code_name": "at_cell_run_ambiguous",
+            "addr": exc.addr,
+            "runs": exc.runs,
+            "suggested_flags": exc.suggested_flags,
+        }
+    if isinstance(exc, AmbiguousReplaceKeyError):
+        return exc.exit_code, {
+            "code_name": "replace_key_ambiguous",
+            "keys": exc.keys,
+            "suggested_map": exc.suggested_map,
+        }
+    if isinstance(exc, ScriptAnomalyError):
+        return exc.exit_code, {
+            "code_name": "fill_charpr_script_anomaly",
+            "anomalies": exc.anomalies,
+            "suggested_flags": exc.suggested_flags,
+        }
+    return getattr(exc, "exit_code", 1), {}
+
+
+_BATCH_SUBCOMMAND_FOR_KIND = {
+    "fill_cell": "fill-cells",
+    "replace_at_cell": "replace",
+    "set_run": "set-runs",
+    "delete_guides": "delete-guides",
+}
+
+
+def _parse_batch_fill_op(params):
+    """Parse one ``fill_cell`` batch op into structured components."""
+    table = int(params.get("table", 0))
+    row, col = int(params["row"]), int(params["col"])
+    if isinstance(params.get("lines"), list):
+        if not params["lines"]:
+            err = PreeditError("--cell / --cell-line / --map 중 최소 하나 필요")
+            err.exit_code = 2
+            raise err
+        lines_val = []
+        for line in params["lines"]:
+            lines_val.extend(split_fill_lines(line))
+        value = lines_val
+    else:
+        value = params["text"]
+    cpr = None
+    if params.get("charPr"):
+        cpr = str(params["charPr"]).strip()
+        if not cpr:
+            err = PreeditError(f"--charpr-per-cell 값이 빔: {row},{col}")
+            err.exit_code = 2
+            raise err
+    ppr = None
+    if params.get("paraPr"):
+        ppr = str(params["paraPr"]).strip()
+        if not ppr:
+            err = PreeditError(f"--parapr-per-cell 값이 빔: {row},{col}")
+            err.exit_code = 2
+            raise err
+    below_lbl = None
+    below_prev = None
+    below = params.get("belowLabel")
+    if isinstance(below, dict):
+        lbl = below.get("label")
+        if lbl is None or not str(lbl).strip():
+            err = PreeditError(
+                f"--below-label 형식은 ROW,COL=LABEL: {row},{col}")
+            err.exit_code = 2
+            raise err
+        below_lbl = str(lbl)
+        if below.get("previous") is not None:
+            below_prev = str(below["previous"])
+    overwrite = bool(params.get("overwrite"))
+    return (table, row, col, value, overwrite, cpr, ppr, below_lbl, below_prev)
+
+
+def _parse_batch_replace_op(params):
+    """Parse one ``replace_at_cell`` batch op into structured components."""
+    table = int(params.get("table", 0))
+    row, col = int(params["row"]), int(params["col"])
+    run_idx = None if params.get("run") is None else int(params["run"])
+    mode = "append" if params.get("mode") == "append" else "replace"
+    text = params["text"]
+    key = (row, col, run_idx)
+    exp = None
+    if params.get("expect") is not None:
+        exp = str(params["expect"])
+        if not exp.strip():
+            err = PreeditError(
+                f"--at-cell-expect의 값이 빔: {_spec_text(*key)}")
+            err.exit_code = 2
+            raise err
+    cpr = None
+    if params.get("charPr"):
+        cpr = str(params["charPr"]).strip()
+        if not cpr:
+            err = PreeditError(
+                f"--at-cell-charpr의 값이 빔: {_spec_text(*key)}")
+            err.exit_code = 2
+            raise err
+    return (table, row, col, run_idx, text, mode, exp, cpr)
+
+
+def _apply_batch_op(infos, contents, kind, params, *, header_profiles=None,
+                    defined_charprs=None, defined_paraprs=None, header_xml=None):
+    """Apply a single batch op in memory; returns ``(result, modified)``."""
+    if kind == "fill_cell":
+        (table, row, col, value, overwrite,
+         cpr, ppr, below_lbl, below_prev) = _parse_batch_fill_op(params)
+        per_cell = {(row, col): cpr} if cpr is not None else {}
+        para_cell = {(row, col): ppr} if ppr is not None else {}
+        below_cell = {(row, col): below_lbl} if below_lbl is not None else {}
+        below_prev_map = {(row, col): below_prev} if below_prev is not None else {}
+        res, modified = _fill_cells_mem(
+            infos, contents, [(row, col, value)], table=table,
+            overwrite=overwrite, charpr_per_cell=per_cell,
+            parapr_per_cell=para_cell, below_label=below_cell,
+            below_label_previous=below_prev_map, verify=False,
+            header_profiles=header_profiles)
+        if cpr is not None and defined_charprs is not None and cpr not in defined_charprs:
+            hdr = header_xml or contents[_header_name(contents)].decode("utf-8")
+            for sname in _section_names(contents):
+                guards.assert_no_dangling_charpr(contents[sname].decode("utf-8"), hdr)
+        if ppr is not None and defined_paraprs is not None and ppr not in defined_paraprs:
+            hdr = header_xml or contents[_header_name(contents)].decode("utf-8")
+            for sname in _section_names(contents):
+                guards.assert_no_dangling_parapr(contents[sname].decode("utf-8"), hdr)
+        return res, modified
+
+    if kind == "replace_at_cell":
+        (table, row, col, run_idx, text, mode,
+         exp, cpr) = _parse_batch_replace_op(params)
+        key = (row, col, run_idx)
+        expects = {key: exp} if exp is not None else {}
+        charpr = {key: cpr} if cpr is not None else {}
+        res, modified = _replace_at_cells_mem(
+            infos, contents, [(row, col, run_idx, text, mode)], table=table,
+            expects=expects, charpr_at_cell=charpr, verify=False,
+            header_profiles=header_profiles)
+        if cpr is not None and defined_charprs is not None and cpr not in defined_charprs:
+            hdr = header_xml or contents[_header_name(contents)].decode("utf-8")
+            for sname in _section_names(contents):
+                guards.assert_no_dangling_charpr(contents[sname].decode("utf-8"), hdr)
+        return res, modified
+
+    if kind == "set_run":
+        sets = [(int(params["atPara"]), int(params["run"]), params["text"])]
+        return _set_runs_mem(infos, contents, sets, verify=False)
+
+    if kind == "delete_guides":
+        color = str(params["color"]) if params.get("color") else None
+        raw_ids = params.get("charPrIds")
+        ids = ([str(x).strip() for x in raw_ids if str(x).strip()]
+               if raw_ids else None)
+        return _delete_guide_paragraphs_mem(
+            infos, contents, color=color, charpr_ids=ids, verify=False)
+
+    err = PreeditError(f"알 수 없는 batch op kind: {kind!r}")
+    err.exit_code = 2
+    raise err
+
+
+def _make_batch_refusal(exc, op_id, kind, subcommand):
+    code, extra = _error_payload_and_code(exc)
+    payload = {
+        "ok": False,
+        "error": str(exc),
+        "opId": op_id,
+        "kind": kind,
+        "subcommand": subcommand,
+        "exitCode": code,
+    }
+    payload.update(extra)
+    return code, payload
+
+
+def run_batch(hwpx_in, hwpx_out, ops):
+    """Apply a sequence of preedit ops in memory and write the archive once.
+
+    Consecutive ``fill_cell`` or ``replace_at_cell`` ops targeting distinct
+    cells on the same table are coalesced into a single table scan for speed,
+    falling back to one-by-one execution on any refusal so the exact failing
+    ``opId`` and verbatim error payload are preserved.
+
+    Returns ``(exit_code, payload)``. On any op refusal, ``hwpx_out`` is not
+    written and ``payload`` contains ``ok: False``, ``opId``, ``kind``,
+    ``subcommand``, ``exitCode``, and the verbatim error fields.
+    """
+    infos, contents = _read_zip(hwpx_in)
+    header_xml = contents[_header_name(contents)].decode("utf-8")
+    header_profiles = charpr_script.profiles_from_header(header_xml)
+    defined_charprs = set(
+        re.findall(r'<' + NS + r':charPr\b[^>]*?\bid="(\d+)"', header_xml))
+    defined_paraprs = set(
+        re.findall(r'<' + NS + r':paraPr\b[^>]*?\bid="(\d+)"', header_xml))
+    all_modified = set()
+    touched_parapr = False
+    steps = []
+
+    def _run_one_by_one(group_items):
+        nonlocal touched_parapr
+        for op_id, kind, subcommand, params in group_items:
+            if kind == "fill_cell" and params.get("paraPr"):
+                touched_parapr = True
+            try:
+                res, modified = _apply_batch_op(
+                    infos, contents, kind, params,
+                    header_profiles=header_profiles,
+                    defined_charprs=defined_charprs,
+                    defined_paraprs=defined_paraprs,
+                    header_xml=header_xml)
+            except (PreeditError, ValueError, AssertionError, KeyError, TypeError) as exc:
+                return _make_batch_refusal(exc, op_id, kind, subcommand)
+            all_modified.update(modified)
+            steps.append({
+                "opId": op_id,
+                "kind": kind,
+                "subcommand": subcommand,
+                "exitCode": 0,
+                "result": res,
+            })
+        return None
+
+    # Normalize op entries first
+    normalized = []
+    for index, op in enumerate(ops):
+        if not isinstance(op, dict):
+            return 2, {
+                "ok": False,
+                "error": f"batch op[{index}]는 JSON 객체여야 함",
+                "opId": f"op-{index + 1}",
+                "kind": None,
+                "subcommand": None,
+                "exitCode": 2,
+            }
+        op_id = op.get("opId") or f"op-{index + 1}"
+        kind = op.get("kind")
+        subcommand = _BATCH_SUBCOMMAND_FOR_KIND.get(kind)
+        params = op.get("params") if isinstance(op.get("params"), dict) else op
+        normalized.append((op_id, kind, subcommand, params))
+
+    i = 0
+    n = len(normalized)
+    while i < n:
+        op_id, kind, subcommand, params = normalized[i]
+
+        # Try coalescing consecutive fill_cell ops on same table/overwrite/distinct cells
+        if kind == "fill_cell":
+            group = []
+            parsed_group = []
+            seen_addrs = set()
+            group_table = None
+            group_overwrite = None
+            has_below = False
+            j = i
+            while j < n and normalized[j][1] == "fill_cell":
+                try:
+                    p = _parse_batch_fill_op(normalized[j][3])
+                except (PreeditError, ValueError, AssertionError, KeyError, TypeError):
+                    break
+                tbl, r, c, _val, ow, cpr, ppr, blbl, _bprev = p
+                if group_table is None:
+                    group_table = tbl
+                    group_overwrite = ow
+                elif tbl != group_table or ow != group_overwrite:
+                    break
+                if (r, c) in seen_addrs:
+                    break
+                if ow and blbl is not None:
+                    break
+                if (cpr is not None and cpr not in defined_charprs) or (
+                        ppr is not None and ppr not in defined_paraprs):
+                    break
+                seen_addrs.add((r, c))
+                if blbl is not None:
+                    has_below = True
+                group.append(normalized[j])
+                parsed_group.append(p)
+                j += 1
+
+            if len(group) > 1:
+                snapshot = dict(contents)
+                fills = [(p[1], p[2], p[3]) for p in parsed_group]
+                per_cell = {(p[1], p[2]): p[5] for p in parsed_group if p[5] is not None}
+                para_cell = {(p[1], p[2]): p[6] for p in parsed_group if p[6] is not None}
+                below_cell = {(p[1], p[2]): p[7] for p in parsed_group if p[7] is not None}
+                below_prev = {(p[1], p[2]): p[8] for p in parsed_group if p[8] is not None}
+                if para_cell:
+                    touched_parapr = True
+                try:
+                    res, modified = _fill_cells_mem(
+                        infos, contents, fills, table=group_table,
+                        overwrite=group_overwrite, charpr_per_cell=per_cell,
+                        parapr_per_cell=para_cell, below_label=below_cell,
+                        below_label_previous=below_prev, verify=False,
+                        header_profiles=header_profiles)
+                except (PreeditError, ValueError, AssertionError, KeyError, TypeError):
+                    contents.clear()
+                    contents.update(snapshot)
+                    err = _run_one_by_one(group)
+                    if err is not None:
+                        return err
+                else:
+                    all_modified.update(modified)
+                    for (g_op_id, g_kind, g_sub, _g_params), cell_row in zip(
+                            group, res["cells"]):
+                        steps.append({
+                            "opId": g_op_id,
+                            "kind": g_kind,
+                            "subcommand": g_sub,
+                            "exitCode": 0,
+                            "result": {
+                                "ok": True,
+                                "table": res["table"],
+                                "tables_total": res["tables_total"],
+                                "filled": cell_row["hits"],
+                                "cells": [cell_row],
+                                "body_baseline_charpr_id": res["body_baseline_charpr_id"],
+                            },
+                        })
+                i = j
+                continue
+
+        # Try coalescing consecutive replace_at_cell ops on same table/distinct cells
+        if kind == "replace_at_cell":
+            group = []
+            parsed_group = []
+            seen_cells = set()
+            group_table = None
+            j = i
+            while j < n and normalized[j][1] == "replace_at_cell":
+                try:
+                    p = _parse_batch_replace_op(normalized[j][3])
+                except (PreeditError, ValueError, AssertionError, KeyError, TypeError):
+                    break
+                tbl, r, c, _ridx, _txt, _mode, _exp, cpr = p
+                if group_table is None:
+                    group_table = tbl
+                elif tbl != group_table:
+                    break
+                if (r, c) in seen_cells:
+                    break
+                if cpr is not None and cpr not in defined_charprs:
+                    break
+                seen_cells.add((r, c))
+                group.append(normalized[j])
+                parsed_group.append(p)
+                j += 1
+
+            if len(group) > 1:
+                snapshot = dict(contents)
+                edits = [(p[1], p[2], p[3], p[4], p[5]) for p in parsed_group]
+                expects = {(p[1], p[2], p[3]): p[6] for p in parsed_group if p[6] is not None}
+                charpr = {(p[1], p[2], p[3]): p[7] for p in parsed_group if p[7] is not None}
+                try:
+                    res, modified = _replace_at_cells_mem(
+                        infos, contents, edits, table=group_table,
+                        expects=expects, charpr_at_cell=charpr, verify=False,
+                        header_profiles=header_profiles)
+                except (PreeditError, ValueError, AssertionError, KeyError, TypeError):
+                    contents.clear()
+                    contents.update(snapshot)
+                    err = _run_one_by_one(group)
+                    if err is not None:
+                        return err
+                else:
+                    all_modified.update(modified)
+                    for (g_op_id, g_kind, g_sub, _g_params), cell_row in zip(
+                            group, res["cells"]):
+                        steps.append({
+                            "opId": g_op_id,
+                            "kind": g_kind,
+                            "subcommand": g_sub,
+                            "exitCode": 0,
+                            "result": {
+                                "ok": True,
+                                "mode": res["mode"],
+                                "table": res["table"],
+                                "tables_total": res["tables_total"],
+                                "replaced": cell_row["hits"],
+                                "cells": [cell_row],
+                                "body_baseline_charpr_id": res["body_baseline_charpr_id"],
+                            },
+                        })
+                i = j
+                continue
+
+        # Single-op execution
+        err = _run_one_by_one([normalized[i]])
+        if err is not None:
+            return err
+        i += 1
+
+    _assert_members_well_formed(contents, all_modified)
+    if all_modified:
+        for sname in _section_names(contents):
+            sec = contents[sname].decode("utf-8")
+            guards.assert_no_dangling_charpr(sec, header_xml)
+            if touched_parapr:
+                guards.assert_no_dangling_parapr(sec, header_xml)
+    _write_zip(hwpx_out, infos, contents)
+    return 0, {"ok": True, "steps": steps}
+
+
 def _die(msg, code=1, **extra):
     payload = {"ok": False, "error": msg}
     payload.update(extra)
@@ -2987,6 +3435,14 @@ def main(argv=None):
                            "텍스트 런을 charPr TO로 재지정(분할 런 저자표 "
                            "일괄 검정 전환용, 개체/필드 런은 불가침)")
 
+    p_batch = sub.add_parser(
+        "batch",
+        help="단일 프로세스 메모리 내 ZIP 버퍼로 다중 op 순차 실행")
+    p_batch.add_argument("file")
+    p_batch.add_argument("--out", required=True)
+    p_batch.add_argument("--ops", required=True,
+                         help="op 목록 UTF-8 JSON 파일 경로({\"ops\": [...]} 또는 [...])")
+
     args = ap.parse_args(argv)
     if not Path(args.file).exists():
         _die(f"파일 없음: {args.file}", code=2)
@@ -3140,6 +3596,22 @@ def main(argv=None):
                    if args.charpr_ids else None)
             result = delete_guide_paragraphs(
                 args.file, args.out, color=args.color, charpr_ids=ids)
+        elif args.cmd == "batch":
+            if not Path(args.ops).exists():
+                _die(f"파일 없음: {args.ops}", code=2)
+            raw_manifest = json.loads(
+                Path(args.ops).read_text(encoding="utf-8"))
+            if isinstance(raw_manifest, list):
+                ops_list = raw_manifest
+            elif (isinstance(raw_manifest, dict)
+                  and isinstance(raw_manifest.get("ops"), list)):
+                ops_list = raw_manifest["ops"]
+            else:
+                _die('--ops JSON은 {"ops": [...]} 객체 또는 [...] 배열이어야 함',
+                     code=2)
+            exit_code, payload = run_batch(args.file, args.out, ops_list)
+            _emit(payload)
+            sys.exit(exit_code)
         else:  # normalize-clones
             clones = []
             for spec in args.clone:
