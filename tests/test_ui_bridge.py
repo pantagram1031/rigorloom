@@ -831,3 +831,153 @@ def test_guard_diff_text_and_hwpx_plan_preview_and_export_safety(started_bridge,
     )
     assert s_tamper == 409 and tamper_err["error"]["code"] == "candidate_hash_mismatch"
     assert not (tmp_path / "should-not-exist.hwpx").exists()
+
+
+def test_export_pdf_endpoint_and_error_paths(started_bridge, tmp_path: Path, monkeypatch):
+    import rt_doc
+
+    _, client, rt_root = started_bridge
+
+    # Open session, propose, approve, and apply a candidate revision
+    b64 = base64.b64encode(CORPUS_FORM.read_bytes()).decode("ascii")
+    s_up, opened = client.post_json("/api/open-upload", {"filename": "pdf-export-test.hwpx", "bytesBase64": b64})
+    assert s_up == 200, opened
+    session_id = opened["sessionId"]
+    propose = client.rpc(
+        "plan/propose",
+        {
+            "sessionId": session_id,
+            "backend": "preedit",
+            "ops": [{"kind": "fill_cell", "table": 0, "row": 5, "col": 1, "text": "PDF 테스트"}],
+            "proposer": "bridge-test",
+        },
+    )
+    assert propose["ok"] is True
+    plan = propose["result"]["plan"]
+    assert client.rpc("plan/validate", {"planId": plan["planId"]})["ok"] is True
+    appr = client.rpc("approval/request", {"planId": plan["planId"]})["result"]["approval"]
+    s_tok, issued = client.post_json(
+        "/api/approval/confirmation",
+        {
+            "sessionId": session_id,
+            "planId": plan["planId"],
+            "planHash": plan["planHash"],
+            "baseDigest": plan["boundSha256"],
+        },
+    )
+    assert s_tok == 200
+    assert (
+        client.rpc(
+            "approval/resolve",
+            {
+                "approvalId": appr["approvalId"],
+                "planId": plan["planId"],
+                "planHash": plan["planHash"],
+                "decision": "approved",
+                "approver": "bridge-test",
+                "confirmationToken": issued["confirmationToken"],
+            },
+        )["ok"]
+        is True
+    )
+    applied = client.rpc("plan/apply", {"planId": plan["planId"], "approvalId": appr["approvalId"]})
+    assert applied["ok"] is True
+    run_id = applied["result"]["candidate"]["runId"]
+    cand_artifact = rt_root / "sessions" / session_id / "candidates" / run_id / "artifact.hwpx"
+    expected_source_sha = hashlib.sha256(cand_artifact.read_bytes()).hexdigest()
+
+    fake_pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+    expected_pdf_sha = hashlib.sha256(fake_pdf).hexdigest()
+    convert_calls: list[tuple[str, str, str]] = []
+
+    def _fake_convert_ok(src, out, *, to):
+        convert_calls.append((str(src), str(out), to))
+        Path(out).write_bytes(fake_pdf)
+        return {"ok": True, "out": str(out), "lossy": []}
+
+    monkeypatch.setattr(rt_doc, "convert", _fake_convert_ok)
+
+    # 1. Staged PDF export + authenticated download with application/pdf
+    s_pdf, exp_pdf = client.post_json("/api/export-pdf", {"sessionId": session_id, "runId": run_id})
+    assert s_pdf == 200, exp_pdf
+    assert exp_pdf["sha256"] == expected_pdf_sha
+    assert exp_pdf["sourceSha256"] == expected_source_sha
+    assert exp_pdf["bytes"] == len(fake_pdf)
+    assert Path(exp_pdf["receiptPath"]).is_file()
+    assert f"token={client.token}" in exp_pdf["downloadUrl"]
+    dl_status, dl_hdrs, dl_bytes = client.request("GET", exp_pdf["downloadUrl"], token=None)
+    assert dl_status == 200
+    assert dl_hdrs.get("Content-Type") == "application/pdf"
+    assert dl_bytes == fake_pdf
+    assert convert_calls and convert_calls[-1][2] == "pdf"
+
+    # 2. Destination PDF export + sidecar receipt
+    dest_pdf = tmp_path / "out" / "published.pdf"
+    s_dest, exp_dest = client.post_json(
+        "/api/export-pdf",
+        {"sessionId": session_id, "runId": run_id, "destination": str(dest_pdf)},
+    )
+    assert s_dest == 200, exp_dest
+    assert exp_dest["downloadUrl"] is None
+    assert dest_pdf.read_bytes() == fake_pdf
+    assert Path(f"{dest_pdf}.receipt.json").is_file()
+
+    # 3. Alias path refused with export_alias
+    cand_artifact = rt_root / "sessions" / session_id / "candidates" / run_id / "artifact.hwpx"
+    s_alias, alias_err = client.post_json(
+        "/api/export-pdf",
+        {"sessionId": session_id, "runId": run_id, "destination": str(cand_artifact)},
+    )
+    assert s_alias == 409 and alias_err["error"]["code"] == "export_alias"
+
+    # 4. Missing engine error -> 503 pdf_engine_unavailable
+    monkeypatch.setattr(
+        rt_doc,
+        "convert",
+        lambda src, out, *, to: {
+            "ok": False,
+            "error": {
+                "code": "capability_unavailable",
+                "reason": "engine_not_configured",
+                "message": "converting to pdf needs the HWP engine",
+            },
+        },
+    )
+    s_eng, eng_err = client.post_json("/api/export-pdf", {"sessionId": session_id, "runId": run_id})
+    assert s_eng == 503 and eng_err["error"]["code"] == "pdf_engine_unavailable"
+
+    # 5. Font error -> 422 pdf_font_error
+    monkeypatch.setattr(
+        rt_doc,
+        "convert",
+        lambda src, out, *, to: {
+            "ok": False,
+            "error": {"code": "render_error", "message": "Missing font: Hamchorom Batang"},
+        },
+    )
+    s_font, font_err = client.post_json("/api/export-pdf", {"sessionId": session_id, "runId": run_id})
+    assert s_font == 422 and font_err["error"]["code"] == "pdf_font_error"
+
+    # 6. Generic conversion failure -> 422 pdf_export_failed
+    monkeypatch.setattr(
+        rt_doc,
+        "convert",
+        lambda src, out, *, to: {
+            "ok": False,
+            "error": {"code": "engine_protocol", "message": "worker crashed"},
+        },
+    )
+    s_fail, fail_err = client.post_json("/api/export-pdf", {"sessionId": session_id, "runId": run_id})
+    assert s_fail == 422 and fail_err["error"]["code"] == "pdf_export_failed"
+
+    # 7. Candidate tampering fails closed BEFORE rt_doc.convert is called
+    convert_calls.clear()
+    monkeypatch.setattr(rt_doc, "convert", _fake_convert_ok)
+    cand_artifact.write_bytes(b"tampered-hwpx")
+    s_tamper, tamper_err = client.post_json(
+        "/api/export-pdf",
+        {"sessionId": session_id, "runId": run_id, "destination": str(tmp_path / "should-not-exist.pdf")},
+    )
+    assert s_tamper == 409 and tamper_err["error"]["code"] == "candidate_hash_mismatch"
+    assert convert_calls == []
+    assert not (tmp_path / "should-not-exist.pdf").exists()

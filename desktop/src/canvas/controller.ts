@@ -41,6 +41,8 @@ export interface CanvasDocSlice {
   drying: boolean;
   statusNotice: string | null;
   narrowReadZoom: boolean;
+  gotoOpen: boolean;
+  charShapeOpen: boolean;
 }
 
 export const INITIAL_CANVAS_SLICE: CanvasDocSlice = {
@@ -67,6 +69,8 @@ export const INITIAL_CANVAS_SLICE: CanvasDocSlice = {
   drying: false,
   statusNotice: null,
   narrowReadZoom: false,
+  gotoOpen: false,
+  charShapeOpen: false,
 };
 
 export const canvasSlice = defineDocSlice<CanvasDocSlice>(

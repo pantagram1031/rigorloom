@@ -1273,7 +1273,7 @@ class BridgeApplication:
             raise BridgeError("receipt_invalid", "invalid receipt payload", status=HTTPStatus.CONFLICT)
         return cand_dir, receipt_path, receipt
 
-    def export_candidate(self, body: dict[str, Any]) -> dict[str, Any]:
+    def _verify_candidate_artifact(self, body: dict[str, Any]) -> tuple[Path, str, str, Path, Path, str, int]:
         session_id = _require_bare_component(body.get("sessionId"), "sessionId")
         run_id = _require_bare_component(body.get("runId"), "runId")
         root = self.current_root()
@@ -1302,6 +1302,12 @@ class BridgeApplication:
                 status=HTTPStatus.CONFLICT,
                 data={"expected": expected_bytes, "actual": actual_bytes},
             )
+        return root, session_id, run_id, receipt_path, artifact_path, actual_sha, actual_bytes
+
+    def export_candidate(self, body: dict[str, Any]) -> dict[str, Any]:
+        root, session_id, run_id, receipt_path, artifact_path, actual_sha, actual_bytes = (
+            self._verify_candidate_artifact(body)
+        )
 
         raw_dest = body.get("destination")
         if raw_dest is not None and raw_dest != "":
@@ -1358,6 +1364,124 @@ class BridgeApplication:
             "receiptPath": str(staged_receipt),
             "downloadUrl": f"/api/export-download?token={quote(self.token, safe='')}&name={quote(staged_name, safe='')}",
         }
+
+    def export_pdf_candidate(self, body: dict[str, Any]) -> dict[str, Any]:
+        root, session_id, run_id, receipt_path, artifact_path, actual_sha, _actual_bytes = (
+            self._verify_candidate_artifact(body)
+        )
+
+        raw_dest = body.get("destination")
+        dest_path: Path | None = None
+        dest_receipt_path: Path | None = None
+        if raw_dest is not None and raw_dest != "":
+            if not isinstance(raw_dest, str):
+                raise BridgeError("invalid_params", "destination must be a string path")
+            dest_path = Path(raw_dest).expanduser()
+            dest_receipt_path = Path(f"{dest_path}.receipt.json")
+            for a, b in (
+                (artifact_path, dest_path),
+                (artifact_path, dest_receipt_path),
+                (receipt_path, dest_path),
+                (receipt_path, dest_receipt_path),
+                (dest_path, dest_receipt_path),
+            ):
+                if _paths_alias(a, b):
+                    raise BridgeError(
+                        "export_alias",
+                        "destination or sidecar receipt aliases the candidate source or each other",
+                        status=HTTPStatus.CONFLICT,
+                    )
+
+        try:
+            from . import rt_doc  # type: ignore[import-not-found]
+        except ImportError:
+            import rt_doc  # type: ignore[import-not-found]
+
+        with tempfile.TemporaryDirectory(prefix="rigorloom-pdf-") as tmp_dir:
+            tmp_pdf = Path(tmp_dir) / "out.pdf"
+            conv = rt_doc.convert(str(artifact_path), str(tmp_pdf), to="pdf")
+            if not isinstance(conv, dict) or not conv.get("ok"):
+                err = (conv.get("error") if isinstance(conv, dict) else None) or {}
+                err_code = str(err.get("code") or "pdf_export_failed")
+                err_reason = str(err.get("reason") or "")
+                err_msg = str(err.get("message") or "PDF export failed")
+                if err_code in (
+                    "capability_unavailable",
+                    "engine_unavailable",
+                    "engine_not_configured",
+                    "engine_timeout",
+                ) or err_reason in ("engine_not_configured", "engine_unavailable"):
+                    raise BridgeError(
+                        "pdf_engine_unavailable",
+                        err_msg,
+                        status=HTTPStatus.SERVICE_UNAVAILABLE,
+                        data=err,
+                    )
+                if "font" in err_code.lower() or "font" in err_msg.lower():
+                    raise BridgeError(
+                        "pdf_font_error",
+                        err_msg,
+                        status=HTTPStatus.UNPROCESSABLE_ENTITY,
+                        data=err,
+                    )
+                raise BridgeError(
+                    "pdf_export_failed",
+                    err_msg,
+                    status=HTTPStatus.UNPROCESSABLE_ENTITY,
+                    data=err,
+                )
+
+            if not tmp_pdf.is_file():
+                raise BridgeError(
+                    "pdf_export_failed",
+                    "PDF conversion reported success but produced no file",
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+
+            pdf_sha, pdf_bytes = sha256_file(tmp_pdf)
+            lossy = [str(x) for x in (conv.get("lossy") or [])]
+
+            if dest_path is not None and dest_receipt_path is not None:
+                _atomic_copy_durable(receipt_path, dest_receipt_path)
+                _atomic_copy_durable(tmp_pdf, dest_path)
+                if sha256_file(dest_path)[0] != pdf_sha:
+                    raise BridgeError(
+                        "export_verification_failed",
+                        "exported PDF sha256 drifted after copy",
+                        status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                    )
+                return {
+                    "path": str(dest_path.resolve(strict=False)),
+                    "sha256": pdf_sha,
+                    "bytes": pdf_bytes,
+                    "sourceSha256": actual_sha,
+                    "receiptPath": str(dest_receipt_path.resolve(strict=False)),
+                    "downloadUrl": None,
+                    "lossy": lossy,
+                }
+
+            exports_dir = (root / "exports").resolve()
+            exports_dir.mkdir(parents=True, exist_ok=True)
+            staged_name = f"{session_id}-{run_id}.pdf"
+            staged_path = exports_dir / staged_name
+            staged_receipt = exports_dir / f"{staged_name}.receipt.json"
+            _atomic_copy_durable(receipt_path, staged_receipt)
+            _atomic_copy_durable(tmp_pdf, staged_path)
+            if sha256_file(staged_path)[0] != pdf_sha:
+                raise BridgeError(
+                    "export_verification_failed",
+                    "staged PDF export sha256 drifted after copy",
+                    status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+            return {
+                "path": str(staged_path),
+                "sha256": pdf_sha,
+                "bytes": pdf_bytes,
+                "sourceSha256": actual_sha,
+                "receiptPath": str(staged_receipt),
+                "downloadUrl": f"/api/export-download?token={quote(self.token, safe='')}&name={quote(staged_name, safe='')}",
+                "lossy": lossy,
+            }
 
     def resolve_export_download(self, name: str) -> Path:
         if not name or not VALID_UPLOAD_NAME_RE.match(name) or ".." in name:
@@ -2609,10 +2733,11 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
             except BridgeError as exc:
                 self._send_json(exc.status, exc.to_payload())
                 return
+            content_type = "application/pdf" if target.suffix.lower() == ".pdf" else "application/octet-stream"
             self._send_bytes(
                 HTTPStatus.OK,
                 data,
-                "application/octet-stream",
+                content_type,
                 extra_headers={
                     "Content-Disposition": f'attachment; filename="{target.name}"',
                     "Cache-Control": "no-store",
@@ -2743,6 +2868,7 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
                 "/api/prefs": self.server.bridge.patch_prefs,
                 "/api/open-upload": self.server.bridge.open_upload,
                 "/api/export": self.server.bridge.export_candidate,
+                "/api/export-pdf": self.server.bridge.export_pdf_candidate,
                 "/api/run-mock-agent": self.server.bridge.run_mock_agent,
                 "/api/agent-host/capabilities": self.server.bridge.agent_host_capabilities,
                 "/api/agent-host/save-config": self.server.bridge.agent_host_save_config,

@@ -455,6 +455,41 @@ export function setCanvasZoom(zoom: number): void {
   setCanvasSlice({ pageFit: "free", zoom: next });
 }
 
+export function stepCanvasPage(delta: -1 | 1): number {
+  const slice = getCanvasSlice();
+  const total = Math.max(1, slice.pageCount);
+  const next = Math.min(total, Math.max(1, slice.page + delta));
+  if (next !== slice.page || slice.gotoOpen) {
+    setCanvasSlice({ page: next, gotoOpen: false });
+  }
+  return next;
+}
+
+export function jumpCanvasPage(targetPage: number): number | null {
+  const slice = getCanvasSlice();
+  const total = Math.max(1, slice.pageCount);
+  if (!Number.isFinite(targetPage)) return null;
+  const clamped = Math.min(total, Math.max(1, Math.trunc(targetPage)));
+  setCanvasSlice({ page: clamped, gotoOpen: false });
+  return clamped;
+}
+
+export function toggleGotoPopover(open?: boolean): void {
+  setCanvasSlice((prev) => ({
+    ...prev,
+    gotoOpen: open ?? !prev.gotoOpen,
+    charShapeOpen: false,
+  }));
+}
+
+export function toggleCharShapePopover(open?: boolean): void {
+  setCanvasSlice((prev) => ({
+    ...prev,
+    charShapeOpen: open ?? !prev.charShapeOpen,
+    gotoOpen: false,
+  }));
+}
+
 export function toggleNarrowReadZoom(): void {
   setCanvasSlice((prev) => ({
     ...prev,
