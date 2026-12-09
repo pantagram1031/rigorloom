@@ -12,19 +12,27 @@ callbacks around these primitives.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 import stat
 import subprocess
+import tempfile
 import threading
 import time
 from typing import Any, Callable
 
 
 __all__ = [
-    "CoreError", "FileIdentity", "read_regular_once", "hash_regular",
+    "CoreError", "FileIdentity", "RUN_ID_RE",
+    "coerce_path", "path_overlap", "normalise_real_path", "opened_real_path",
+    "validate_run_id", "reject_duplicate_keys", "decode_json_object_closed",
+    "read_json_receipt", "check_receipt_run_layout",
+    "stage_and_publish_receipt",
+    "read_regular_once", "hash_regular",
     "write_bytes", "node_identity", "same_file_identity", "remove_owned",
     "remove_owned_dir", "rollback_publication", "publish_owner_token_pair",
     "publish_owner_token_receipt",
@@ -33,6 +41,9 @@ __all__ = [
     "configure_windows_job", "terminate_windows_descendants",
     "run_child_capture",
 ]
+
+
+RUN_ID_RE = re.compile(r"(?:[0-9a-f]{16}|[0-9a-f]{32})\Z")
 
 
 class CoreError(Exception):
@@ -93,12 +104,7 @@ class DirectoryBinding:
 
     @staticmethod
     def _normalise_path(value: str) -> str:
-        if os.name == "nt":
-            if value.startswith("\\\\?\\UNC\\"):
-                value = "\\\\" + value[8:]
-            elif value.startswith("\\\\?\\"):
-                value = value[4:]
-        return os.path.normcase(os.path.realpath(value))
+        return normalise_real_path(value)
 
     @staticmethod
     def _fd_real_path(fd: int) -> str | None:
@@ -415,6 +421,174 @@ class DirectoryBinding:
             pass
 
 
+def coerce_path(value: Any, reason: str) -> Path:
+    """Coerce a string or PathLike to Path, failing closed with ``reason``."""
+    if not isinstance(value, (str, os.PathLike)):
+        raise CoreError(reason)
+    try:
+        return Path(value)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        raise CoreError(reason)
+
+
+def path_overlap(left: Path, right: Path, *, resolve: bool = False) -> bool:
+    """Return True if two paths are equal, nested, or cannot be normalised."""
+    try:
+        if resolve:
+            left = left.expanduser().resolve()
+            right = right.expanduser().resolve()
+        else:
+            left = left.expanduser().absolute()
+            right = right.expanduser().absolute()
+        return left == right or left in right.parents or right in left.parents
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return True
+
+
+def normalise_real_path(value: str) -> str:
+    """Normalise a filesystem path, stripping Windows extended-length prefixes."""
+    if os.name == "nt":
+        if value.startswith("\\\\?\\UNC\\"):
+            value = "\\\\" + value[8:]
+        elif value.startswith("\\\\?\\"):
+            value = value[4:]
+    return os.path.normcase(os.path.realpath(value))
+
+
+def opened_real_path(fd: int) -> str | None:
+    """Return the path bound to an opened fd/handle, or fail closed."""
+    if os.name == "nt":
+        try:
+            import msvcrt
+            handle = msvcrt.get_osfhandle(fd)
+        except (AttributeError, OSError, ValueError, TypeError):
+            return None
+        return DirectoryBinding._handle_real_path(handle)
+    return DirectoryBinding._fd_real_path(fd)
+
+
+def validate_run_id(
+        value: Any,
+        *,
+        pattern: re.Pattern[str] = RUN_ID_RE,
+        reason: str = "run_id_invalid",
+) -> str:
+    """Validate a hex run identifier against ``pattern``."""
+    if not isinstance(value, str) or pattern.fullmatch(value) is None:
+        raise CoreError(reason)
+    return value
+
+
+def reject_duplicate_keys(
+        pairs: list[tuple[str, Any]],
+        *,
+        reason: str = "receipt_duplicate_key",
+) -> dict[str, Any]:
+    """JSON ``object_pairs_hook`` that fails closed on duplicate object keys."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise CoreError(reason)
+        result[key] = value
+    return result
+
+
+def decode_json_object_closed(
+        raw: bytes,
+        *,
+        duplicate_reason: str = "receipt_duplicate_key",
+        invalid_reason: str = "receipt_invalid",
+        parse_constant: Callable[[str], Any] | None = None,
+        parse_float: Callable[[str], Any] | None = None,
+        require_dict: bool = True,
+) -> Any:
+    """Decode UTF-8 JSON bytes with duplicate keys rejected."""
+    def _hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        return reject_duplicate_keys(pairs, reason=duplicate_reason)
+
+    kwargs: dict[str, Any] = {"object_pairs_hook": _hook}
+    if parse_constant is not None:
+        kwargs["parse_constant"] = parse_constant
+    if parse_float is not None:
+        kwargs["parse_float"] = parse_float
+    try:
+        payload = json.loads(raw.decode("utf-8"), **kwargs)
+    except CoreError:
+        raise
+    except (UnicodeError, json.JSONDecodeError, TypeError, ValueError,
+            OverflowError):
+        raise CoreError(invalid_reason)
+    if require_dict and not isinstance(payload, dict):
+        raise CoreError(invalid_reason)
+    return payload
+
+
+def read_json_receipt(
+        path: Path,
+        *,
+        max_bytes: int = 1024 * 1024,
+        allow_hardlink: bool = False,
+        invalid_reason: str = "receipt_invalid",
+        duplicate_reason: str = "receipt_duplicate_key",
+        require_dict: bool = True,
+        preserve_size_error: bool = False,
+) -> tuple[Any, bytes]:
+    """Read and decode one bounded, non-symlink, non-reparse JSON receipt."""
+    try:
+        info = path.lstat()
+        reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & reparse
+                or (not allow_hardlink and getattr(info, "st_nlink", 1) != 1)):
+            raise CoreError(invalid_reason)
+        raw = read_regular_once(path, max_bytes, invalid_reason)
+    except CoreError as exc:
+        if preserve_size_error or exc.reason == invalid_reason:
+            raise
+        raise CoreError(invalid_reason)
+    except (OSError, TypeError, ValueError):
+        raise CoreError(invalid_reason)
+    payload = decode_json_object_closed(
+        raw,
+        duplicate_reason=duplicate_reason,
+        invalid_reason=invalid_reason,
+        require_dict=require_dict,
+    )
+    return payload, raw
+
+
+def check_receipt_run_layout(
+        root: Path,
+        run_id: str,
+        *,
+        allow_hardlink: bool = True,
+        reason: str = "receipt_layout_invalid",
+) -> tuple[Path, Path]:
+    """Validate a receipt-only run directory and its single ``receipt.json`` child."""
+    run_path = root / run_id
+    try:
+        run_info = run_path.lstat()
+        reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        if (not stat.S_ISDIR(run_info.st_mode)
+                or stat.S_ISLNK(run_info.st_mode)
+                or getattr(run_info, "st_file_attributes", 0) & reparse):
+            raise CoreError(reason)
+        children = list(run_path.iterdir())
+        if len(children) != 1 or children[0].name != "receipt.json":
+            raise CoreError(reason)
+        info = children[0].lstat()
+        if (not stat.S_ISREG(info.st_mode)
+                or stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & reparse
+                or (not allow_hardlink and getattr(info, "st_nlink", 1) != 1)):
+            raise CoreError(reason)
+    except CoreError:
+        raise
+    except (OSError, RuntimeError, ValueError, TypeError):
+        raise CoreError(reason)
+    return run_path, run_path / "receipt.json"
+
+
 def read_regular_once(path: Path, max_bytes: int, reason: str) -> bytes:
     """Read one bounded regular file without following a replaceable path."""
     try:
@@ -587,17 +761,17 @@ def publish_owner_token_pair(
         root_guard: dict[str, Any],
         validate_receipt_fn: Callable[[Path, Path], None],
         before_candidate_link_fn: Callable[[], None],
-        check_root_guard_fn: Callable[..., None],
-        write_bytes_fn: Callable[[Path, bytes], None],
+        check_root_guard_fn: Callable[..., None] | None = None,
+        write_bytes_fn: Callable[[Path, bytes], None] | None = None,
         link_fn: Callable[[str, str], None] | None = None,
-        node_identity_fn: NodeIdentity,
-        same_identity_fn: Callable[[FileIdentity, FileIdentity], bool],
-        remove_owned_fn: RemoveOwned,
-         rollback_fn: Callable[..., None],
-         candidate_name: str = "candidate.hwpx",
-         final_commit_fn: Callable[[], None] | None = None,
-         directory_binding: DirectoryBinding | None = None,
-         token_prefix: str = ".t86-owner-",
+        node_identity_fn: NodeIdentity | None = None,
+        same_identity_fn: Callable[[FileIdentity, FileIdentity], bool] | None = None,
+        remove_owned_fn: RemoveOwned | None = None,
+        rollback_fn: Callable[..., None] | None = None,
+        candidate_name: str = "candidate.hwpx",
+        final_commit_fn: Callable[[], None] | None = None,
+        directory_binding: DirectoryBinding | None = None,
+        token_prefix: str = ".t86-owner-",
 ) -> dict[str, Any]:
     """Receipt-first/candidate-last publication with an ownership token.
 
@@ -606,6 +780,21 @@ def publish_owner_token_pair(
     full identity checks, and final token commit marker.  Once the token is
     removed successfully, it performs no fallible work before returning.
     """
+    if node_identity_fn is None:
+        node_identity_fn = node_identity
+    if same_identity_fn is None:
+        same_identity_fn = same_file_identity
+    if remove_owned_fn is None:
+        remove_owned_fn = remove_owned
+    if rollback_fn is None:
+        rollback_fn = rollback_publication
+    if check_root_guard_fn is None:
+        def check_root_guard_fn(guard: dict[str, Any], *, refresh: bool = False) -> None:
+            check_root_guard(guard, refresh=refresh, node_identity_fn=node_identity_fn)
+    if write_bytes_fn is None:
+        def write_bytes_fn(path: Path, data: bytes) -> None:
+            write_bytes(path, data, exists_reason="run_exists",
+                        write_reason="diagnostic_publish_failed")
     reserved_identity: FileIdentity | None = None
     receipt_identity: FileIdentity | None = None
     candidate_identity: FileIdentity | None = None
@@ -773,19 +962,34 @@ def publish_owner_token_receipt(
         payload: dict[str, Any],
         *,
         root_guard: dict[str, Any],
-        check_root_guard_fn: Callable[..., None],
-        write_bytes_fn: Callable[[Path, bytes], None],
-        link_fn: Callable[[str, str], None] | None = None,
-        node_identity_fn: NodeIdentity,
-        same_identity_fn: Callable[[FileIdentity, FileIdentity], bool],
-        remove_owned_fn: RemoveOwned,
-        rollback_fn: Callable[..., None],
         validate_receipt_fn: Callable[[Path], None],
+        check_root_guard_fn: Callable[..., None] | None = None,
+        write_bytes_fn: Callable[[Path, bytes], None] | None = None,
+        link_fn: Callable[[str, str], None] | None = None,
+        node_identity_fn: NodeIdentity | None = None,
+        same_identity_fn: Callable[[FileIdentity, FileIdentity], bool] | None = None,
+        remove_owned_fn: RemoveOwned | None = None,
+        rollback_fn: Callable[..., None] | None = None,
         before_commit_fn: Callable[[], None] | None = None,
         final_commit_fn: Callable[[], None] | None = None,
         token_prefix: str = ".oracle-owner-",
 ) -> dict[str, Any]:
     """Publish a receipt-only run using the same owner-token commit protocol."""
+    if node_identity_fn is None:
+        node_identity_fn = node_identity
+    if same_identity_fn is None:
+        same_identity_fn = same_file_identity
+    if remove_owned_fn is None:
+        remove_owned_fn = remove_owned
+    if rollback_fn is None:
+        rollback_fn = rollback_publication
+    if check_root_guard_fn is None:
+        def check_root_guard_fn(guard: dict[str, Any], *, refresh: bool = False) -> None:
+            check_root_guard(guard, refresh=refresh, node_identity_fn=node_identity_fn)
+    if write_bytes_fn is None:
+        def write_bytes_fn(path: Path, data: bytes) -> None:
+            write_bytes(path, data, exists_reason="run_exists",
+                        write_reason="diagnostic_publish_failed")
     if link_fn is None:
         link_fn = os.link
     reserved_identity: FileIdentity | None = None
@@ -869,6 +1073,70 @@ def publish_owner_token_receipt(
         rollback_fn(run_path, reserved_identity, receipt_target, receipt_identity,
                     candidate_target, None, token_target, token_identity)
         raise CoreError("diagnostic_publish_failed")
+
+
+def stage_and_publish_receipt(
+        root: Path,
+        guard: dict[str, Any],
+        run_id: str,
+        payload: dict[str, Any],
+        receipt_bytes: bytes,
+        *,
+        validate_receipt_fn: Callable[[Path], None],
+        temp_prefix: str,
+        token_prefix: str = ".oracle-owner-",
+        before_commit_fn: Callable[[], None] | None = None,
+        final_commit_fn: Callable[[], None] | None = None,
+        write_reason: str = "diagnostic_publish_failed",
+) -> dict[str, Any]:
+    """Stage receipt bytes in a sibling temp dir and publish via owner-token."""
+    def publish_from_stage(temp_name: str) -> dict[str, Any]:
+        stage = Path(temp_name) / "publish" / run_id
+        stage.mkdir(parents=True, exist_ok=False)
+        write_bytes(stage / "receipt.json", receipt_bytes)
+
+        def check(g: dict[str, Any], *, refresh: bool = False) -> None:
+            check_root_guard(g, refresh=refresh, node_identity_fn=node_identity)
+
+        def write(path: Path, data: bytes) -> None:
+            write_bytes(path, data, exists_reason="run_exists",
+                        write_reason=write_reason)
+
+        return publish_owner_token_receipt(
+            root / run_id,
+            stage,
+            payload,
+            root_guard=guard,
+            check_root_guard_fn=check,
+            write_bytes_fn=write,
+            node_identity_fn=node_identity,
+            same_identity_fn=same_file_identity,
+            remove_owned_fn=remove_owned,
+            rollback_fn=rollback_publication,
+            validate_receipt_fn=validate_receipt_fn,
+            before_commit_fn=before_commit_fn,
+            final_commit_fn=final_commit_fn,
+            token_prefix=token_prefix,
+        )
+
+    committed = False
+    result: dict[str, Any] | None = None
+    try:
+        with tempfile.TemporaryDirectory(prefix=temp_prefix,
+                                         dir=str(root.parent)) as temp:
+            result = publish_from_stage(temp)
+            committed = True
+    except CoreError:
+        raise
+    except OSError:
+        # Publication is already committed once the owner token is removed;
+        # cleanup of the staging directory must not turn that receipt into a
+        # false refusal.
+        if not committed:
+            raise CoreError("diagnostic_publish_failed")
+    if result is None:
+        raise CoreError("diagnostic_publish_failed")
+    return result
 
 
 def prepare_root(path: Path, *, expected_leaf: str = "hwp-diagnostic") -> Path:

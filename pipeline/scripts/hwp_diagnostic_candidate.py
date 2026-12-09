@@ -88,12 +88,6 @@ def _base(*, status: str, reason: str, source: dict[str, Any] | None = None,
     }
 
 
-def _validate_run_id(value: str) -> str:
-    if not isinstance(value, str) or RUN_ID_RE.fullmatch(value) is None:
-        raise DiagnosticError("run_id_invalid")
-    return value
-
-
 def _validate_pin(value: str | None) -> str:
     if value is None or not isinstance(value, str) or not value:
         raise DiagnosticError("rhwp_unpinned")
@@ -343,24 +337,15 @@ def _validate_hwpx_current(path: Path) -> dict[str, Any]:
 
 
 def _load_receipt(path: Path) -> dict[str, Any]:
-    def no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in result:
-                raise DiagnosticError("receipt_duplicate_key")
-            result[key] = value
-        return result
-
     try:
         raw = _read_regular_once(path, MAX_RECEIPT_BYTES, "receipt_invalid")
-        payload = json.loads(raw.decode("utf-8"), object_pairs_hook=no_duplicates)
+        return _core.decode_json_object_closed(
+            raw, duplicate_reason="receipt_duplicate_key",
+            invalid_reason="receipt_invalid")
     except DiagnosticError:
         raise
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        raise DiagnosticError("receipt_invalid")
-    if not isinstance(payload, dict):
-        raise DiagnosticError("receipt_invalid")
-    return payload
+    except _core.CoreError as exc:
+        raise DiagnosticError(exc.reason)
 
 
 def _prepare_root(path: Path, *, expected_leaf: str = "hwp-diagnostic") -> Path:
@@ -433,9 +418,7 @@ def _publish_pair(
             before_candidate_link_fn=before_candidate_link,
             check_root_guard_fn=check_guard,
             write_bytes_fn=write_bytes,
-            link_fn=os.link,
             node_identity_fn=_core_node_identity,
-            same_identity_fn=_same_file_identity,
             remove_owned_fn=_remove_owned,
             rollback_fn=_rollback_publication,
         )
@@ -460,7 +443,10 @@ def run_diagnostic(input_path: str | Path, *, diagnostic_root: str | Path,
     binary_digest: str | None = None
     execution = _execution("not_run")
     try:
-        run_id = _validate_run_id(run_id)
+        try:
+            run_id = _core.validate_run_id(run_id)
+        except _core.CoreError as exc:
+            raise DiagnosticError(exc.reason)
         pin = _validate_pin(rhwp_sha256)
         timeout = _validate_timeout(timeout)
         source_path = Path(input_path)
@@ -563,7 +549,10 @@ def run_diagnostic(input_path: str | Path, *, diagnostic_root: str | Path,
 
 def verify_diagnostic(diagnostic_root: str | Path, run_id: str) -> dict[str, Any]:
     try:
-        run_id = _validate_run_id(run_id)
+        try:
+            run_id = _core.validate_run_id(run_id)
+        except _core.CoreError as exc:
+            raise DiagnosticError(exc.reason)
         supplied_root = Path(diagnostic_root)
         root = _prepare_root(supplied_root)
         root_guard = _capture_root_guard(supplied_root, root)

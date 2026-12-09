@@ -90,24 +90,9 @@ class _PrivateArgumentParser(argparse.ArgumentParser):
         self.exit(EXIT_USAGE, "error: invalid arguments\n")
 
 
-def _coerce_path(value: Any, reason: str) -> Path:
-    if not isinstance(value, (str, os.PathLike)):
-        raise RuntimeRefusal(reason)
-    try:
-        return Path(value)
-    except (OSError, RuntimeError, TypeError, ValueError):
-        raise RuntimeRefusal(reason)
-
-
 def _validate_sha(value: Any, reason: str) -> str:
     if not isinstance(value, str) or SHA256_RE.fullmatch(value) is None:
         raise RuntimeRefusal(reason)
-    return value
-
-
-def _validate_run_id(value: Any) -> str:
-    if not isinstance(value, str) or RUN_ID_RE.fullmatch(value) is None:
-        raise RuntimeRefusal("run_id_invalid")
     return value
 
 
@@ -148,8 +133,8 @@ def _check_directory_chain(path: Path, reason: str) -> None:
 def _prepare_layout(workspace_value: Any) -> tuple[
         Path, Path, Path, dict[str, Any], dict[str, Any],
         _core.DirectoryBinding, _core.DirectoryBinding]:
-    workspace_input = _coerce_path(workspace_value, "workspace_invalid")
     try:
+        workspace_input = _core.coerce_path(workspace_value, "workspace_invalid")
         supplied = workspace_input.expanduser().absolute()
         info = supplied.lstat()
         if (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
@@ -191,15 +176,6 @@ def _prepare_layout(workspace_value: Any) -> tuple[
         raise RuntimeRefusal("runtime_root_invalid")
 
 
-def _path_overlap(left: Path, right: Path) -> bool:
-    try:
-        left = left.expanduser().absolute()
-        right = right.expanduser().absolute()
-        return left == right or left in right.parents or right in left.parents
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return True
-
-
 def _snapshot_equal(left: dict[str, Any], right: dict[str, Any]) -> bool:
     return (
         left.get("sha256") == right.get("sha256")
@@ -207,56 +183,6 @@ def _snapshot_equal(left: dict[str, Any], right: dict[str, Any]) -> bool:
         and tuple(left.get("identity", ()))
         == tuple(right.get("identity", ()))
     )
-
-
-def _normalise_real_path(value: str) -> str:
-    if os.name == "nt":
-        if value.startswith("\\\\?\\UNC\\"):
-            value = "\\\\" + value[8:]
-        elif value.startswith("\\\\?\\"):
-            value = value[4:]
-    return os.path.normcase(os.path.realpath(value))
-
-
-def _opened_real_path(fd: int) -> str | None:
-    """Return the path bound to an opened fd/handle, or fail closed."""
-    if os.name == "nt":
-        try:
-            import ctypes
-            import msvcrt
-            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-            kernel.GetFinalPathNameByHandleW.argtypes = [
-                ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32,
-                ctypes.c_uint32,
-            ]
-            kernel.GetFinalPathNameByHandleW.restype = ctypes.c_uint32
-            handle = msvcrt.get_osfhandle(fd)
-            size = 512
-            while size <= 32768:
-                buffer = ctypes.create_unicode_buffer(size)
-                result = kernel.GetFinalPathNameByHandleW(handle, buffer, size, 0)
-                if result == 0:
-                    return None
-                if result < size:
-                    return buffer.value
-                size *= 2
-        except (AttributeError, OSError, ValueError, TypeError):
-            return None
-        return None
-    try:
-        return os.readlink(f"/proc/self/fd/{fd}")
-    except (OSError, ValueError, TypeError):
-        try:
-            import fcntl
-            getpath = getattr(fcntl, "F_GETPATH", 50)
-            buffer = bytearray(1024)
-            value = fcntl.fcntl(fd, getpath, bytes(buffer))
-            if isinstance(value, bytes):
-                value = value.split(b"\\0", 1)[0]
-                return os.fsdecode(value)
-        except (AttributeError, OSError, ValueError, TypeError):
-            pass
-    return None
 
 
 def _capture_file(path: Path, max_bytes: int, reason: str,
@@ -282,7 +208,7 @@ def _capture_file(path: Path, max_bytes: int, reason: str,
                 or before.st_size < 0 or before.st_size > max_bytes):
             raise RuntimeRefusal(reason)
         try:
-            expected_real = _normalise_real_path(str(path.resolve(strict=True)))
+            expected_real = _core.normalise_real_path(str(path.resolve(strict=True)))
         except (OSError, RuntimeError, ValueError, TypeError):
             raise RuntimeRefusal(reason)
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
@@ -297,10 +223,10 @@ def _capture_file(path: Path, max_bytes: int, reason: str,
             fd = os.open(str(path), flags)
         try:
             opened = os.fstat(fd)
-            actual_real = _opened_real_path(fd)
+            actual_real = _core.opened_real_path(fd)
             if actual_real is None:
                 raise RuntimeRefusal("artifact_binding_unavailable")
-            if _normalise_real_path(actual_real) != expected_real:
+            if _core.normalise_real_path(actual_real) != expected_real:
                 raise RuntimeRefusal(reason)
             if (not stat.S_ISREG(opened.st_mode) or _is_reparse(opened)
                     or (getattr(opened, "st_dev", 0), getattr(opened, "st_ino", 0))
@@ -615,7 +541,10 @@ def _validate_payload(payload: Any, *, run_id: str | None = None,
             or certificate.get("validation") != "not_run"):
         raise RuntimeRefusal("receipt_certificate_invalid")
     if run_id is not None:
-        _validate_run_id(run_id)
+        try:
+            _core.validate_run_id(run_id)
+        except _core.CoreError as exc:
+            raise RuntimeRefusal(exc.reason)
     return payload
 
 
@@ -631,10 +560,14 @@ def _read_receipt(path: Path, *, allow_hardlink: bool = False,
             raise RuntimeRefusal("receipt_invalid")
         snapshot = _capture_file(path, MAX_RECEIPT_BYTES, "receipt_invalid",
                                  allow_hardlink=allow_hardlink)
-        payload = json.loads(snapshot["data"].decode("utf-8"),
-                             object_pairs_hook=_no_duplicate_keys,
-                             parse_constant=_reject_nonfinite_json_constant,
-                             parse_float=_parse_finite_json_float)
+        payload = _core.decode_json_object_closed(
+            snapshot["data"],
+            duplicate_reason="receipt_duplicate_key",
+            invalid_reason="receipt_invalid",
+            parse_constant=_reject_nonfinite_json_constant,
+            parse_float=_parse_finite_json_float,
+            require_dict=False,
+        )
         _validate_payload(
             payload, run_id=run_id,
             require_local_process_policy=not allow_cross_host_process_policy)
@@ -643,17 +576,10 @@ def _read_receipt(path: Path, *, allow_hardlink: bool = False,
         return payload, snapshot["data"], snapshot
     except RuntimeRefusal:
         raise
+    except _core.CoreError as exc:
+        raise RuntimeRefusal(exc.reason)
     except (UnicodeError, json.JSONDecodeError, TypeError, ValueError):
         raise RuntimeRefusal("receipt_invalid")
-
-
-def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise RuntimeRefusal("receipt_duplicate_key")
-        result[key] = value
-    return result
 
 
 def _reject_nonfinite_json_constant(_constant: str) -> None:
@@ -769,22 +695,12 @@ def _publish(*, root: Path, run_id: str, payload: dict[str, Any],
     _write_private(staged_receipt, _json_bytes(payload), mode=0o600)
 
     def check_guard(value: dict[str, Any], *, refresh: bool = False) -> None:
-        try:
-            if root_binding is not None:
-                root_binding.check()
-            _core.check_root_guard(workspace_guard,
-                                  node_identity_fn=_core.node_identity)
-            _core.check_root_guard(value, refresh=refresh,
-                                   node_identity_fn=_core.node_identity)
-        except _core.CoreError as exc:
-            raise _core.CoreError(exc.reason)
-
-    def write_bytes(path: Path, data: bytes) -> None:
-        try:
-            _core.write_bytes(path, data, exists_reason="run_exists",
-                              write_reason="diagnostic_publish_failed")
-        except _core.CoreError as exc:
-            raise _core.CoreError(exc.reason)
+        if root_binding is not None:
+            root_binding.check()
+        _core.check_root_guard(workspace_guard,
+                               node_identity_fn=_core.node_identity)
+        _core.check_root_guard(value, refresh=refresh,
+                               node_identity_fn=_core.node_identity)
 
     def validate(receipt: Path, candidate: Path) -> None:
         try:
@@ -835,12 +751,6 @@ def _publish(*, root: Path, run_id: str, payload: dict[str, Any],
             before_candidate_link_fn=before_candidate,
             final_commit_fn=final_commit,
             check_root_guard_fn=check_guard,
-            write_bytes_fn=write_bytes,
-            link_fn=os.link,
-            node_identity_fn=_core.node_identity,
-            same_identity_fn=_core.same_file_identity,
-            remove_owned_fn=_core.remove_owned,
-            rollback_fn=_core.rollback_publication,
             candidate_name="artifact.pdf",
             directory_binding=root_binding,
             token_prefix=".t150-owner-",
@@ -859,7 +769,10 @@ def _execute_runtime_impl(*, workspace: str | Path, run_id: str,
                                     _core.DirectoryBinding, _core.DirectoryBinding]
                     | None = None) -> dict[str, Any]:
     """Run the closed ``rhwp_pdf`` adapter and publish its receipt."""
-    run_id = _validate_run_id(run_id)
+    try:
+        run_id = _core.validate_run_id(run_id)
+    except _core.CoreError as exc:
+        raise RuntimeRefusal(exc.reason)
     if renderer_id != RENDERER_ID:
         raise RuntimeRefusal("renderer_id_invalid")
     binary_sha256 = _validate_sha(binary_sha256, "binary_pin_invalid")
@@ -872,12 +785,18 @@ def _execute_runtime_impl(*, workspace: str | Path, run_id: str,
     else:
         (workspace, source_path, root, workspace_guard, root_guard,
          output_binding, root_binding) = _layout
-    binary_path = _coerce_path(binary, "binary_unavailable").expanduser().absolute()
-    certificate_path = _coerce_path(certificate_path,
-                                    "certificate_unavailable").expanduser().absolute()
-    if (_path_overlap(root, binary_path) or _path_overlap(root, certificate_path)
-            or _path_overlap(source_path, binary_path)
-            or _path_overlap(source_path, certificate_path)):
+    try:
+        binary_path = _core.coerce_path(
+            binary, "binary_unavailable").expanduser().absolute()
+        certificate_path = _core.coerce_path(
+            certificate_path,
+            "certificate_unavailable").expanduser().absolute()
+    except _core.CoreError as exc:
+        raise RuntimeRefusal(exc.reason)
+    if (_core.path_overlap(root, binary_path)
+            or _core.path_overlap(root, certificate_path)
+            or _core.path_overlap(source_path, binary_path)
+            or _core.path_overlap(source_path, certificate_path)):
         raise RuntimeRefusal("paths_not_distinct")
     run_path = root / run_id
     try:
@@ -1064,19 +983,28 @@ def _verify_runtime_impl(*, workspace: str | Path, run_id: str,
                                    _core.DirectoryBinding, _core.DirectoryBinding]
                    | None = None) -> dict[str, Any]:
     """Rebind a published receipt to current input/dependency/artifact bytes."""
-    run_id = _validate_run_id(run_id)
+    try:
+        run_id = _core.validate_run_id(run_id)
+    except _core.CoreError as exc:
+        raise RuntimeRefusal(exc.reason)
     if _layout is None:
         (workspace, source_path, root, workspace_guard, root_guard,
          output_binding, root_binding) = _prepare_layout(workspace)
     else:
         (workspace, source_path, root, workspace_guard, root_guard,
          output_binding, root_binding) = _layout
-    binary_path = _coerce_path(binary, "binary_unavailable").expanduser().absolute()
-    certificate_path = _coerce_path(certificate_path,
-                                    "certificate_unavailable").expanduser().absolute()
-    if (_path_overlap(root, binary_path) or _path_overlap(root, certificate_path)
-            or _path_overlap(source_path, binary_path)
-            or _path_overlap(source_path, certificate_path)):
+    try:
+        binary_path = _core.coerce_path(
+            binary, "binary_unavailable").expanduser().absolute()
+        certificate_path = _core.coerce_path(
+            certificate_path,
+            "certificate_unavailable").expanduser().absolute()
+    except _core.CoreError as exc:
+        raise RuntimeRefusal(exc.reason)
+    if (_core.path_overlap(root, binary_path)
+            or _core.path_overlap(root, certificate_path)
+            or _core.path_overlap(source_path, binary_path)
+            or _core.path_overlap(source_path, certificate_path)):
         raise RuntimeRefusal("paths_not_distinct")
     run_path, receipt_path, artifact_path = _public_layout(root, run_id)
     root_binding.check()

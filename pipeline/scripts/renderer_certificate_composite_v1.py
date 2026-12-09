@@ -90,25 +90,20 @@ def _body_hash(payload: dict[str, Any]) -> str:
     return _sha(_canonical(body))
 
 
-def _duplicates_closed(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise CompositeError("receipt_duplicate_key")
-        result[key] = value
-    return result
-
-
 def _parse(raw: bytes, *, reason: str) -> Any:
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=_duplicates_closed,
-                          parse_constant=lambda _value: (_ for _ in ()).throw(
-                              CompositeError(reason)))
+        return _core.decode_json_object_closed(
+            raw,
+            duplicate_reason="receipt_duplicate_key",
+            invalid_reason=reason,
+            parse_constant=lambda _value: (_ for _ in ()).throw(
+                CompositeError(reason)),
+            require_dict=False,
+        )
     except CompositeError:
         raise
-    except (UnicodeError, json.JSONDecodeError, TypeError, ValueError,
-            OverflowError):
-        raise CompositeError(reason)
+    except _core.CoreError as exc:
+        raise CompositeError(exc.reason)
 
 
 def _result(ok: bool, reason: str, **extra: Any) -> dict[str, Any]:
@@ -119,12 +114,6 @@ def _result(ok: bool, reason: str, **extra: Any) -> dict[str, Any]:
     }
     result.update(extra)
     return result
-
-
-def _validate_run_id(value: Any) -> str:
-    if not isinstance(value, str) or RUN_ID_RE.fullmatch(value) is None:
-        raise CompositeError("run_id_invalid")
-    return value
 
 
 def _is_reparse(info: os.stat_result) -> bool:
@@ -175,7 +164,10 @@ def _directory(path: Path, reason: str) -> _core.DirectoryBinding:
 def _workspace_layout(workspace: str | Path, run_id: str,
                      out: str | Path | None = None
                      ) -> tuple[Path, Path, Path, Path, _core.DirectoryBinding]:
-    run_id = _validate_run_id(run_id)
+    try:
+        run_id = _core.validate_run_id(run_id, pattern=RUN_ID_RE)
+    except _core.CoreError as exc:
+        raise CompositeError(exc.reason)
     ws = _path(workspace, "workspace_invalid")
     source = ws / "output" / "out.hwpx"
     runtime_root = ws / "output" / "proof" / "renderer-runtime-v2"

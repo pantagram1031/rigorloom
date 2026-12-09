@@ -117,34 +117,14 @@ def _json_bytes(payload: dict[str, Any]) -> bytes:
                        separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def _duplicates_closed(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise JavaDiagnosticError("json_duplicate_key")
-        result[key] = value
-    return result
-
-
 def _read_json(path: Path, max_bytes: int, reason: str) -> tuple[dict[str, Any], bytes]:
     try:
         raw = _core.read_regular_once(path, max_bytes, reason)
-        payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_duplicates_closed)
-    except JavaDiagnosticError:
-        raise
+        payload = _core.decode_json_object_closed(
+            raw, duplicate_reason="json_duplicate_key", invalid_reason=reason)
     except _core.CoreError as exc:
         raise JavaDiagnosticError(exc.reason)
-    except (UnicodeError, json.JSONDecodeError, TypeError, ValueError):
-        raise JavaDiagnosticError(reason)
-    if not isinstance(payload, dict):
-        raise JavaDiagnosticError(reason)
     return payload, raw
-
-
-def _validate_run_id(value: str) -> str:
-    if not isinstance(value, str) or RUN_ID_RE.fullmatch(value) is None:
-        raise JavaDiagnosticError("run_id_invalid")
-    return value
 
 
 def _validate_pin(value: str | None) -> str:
@@ -763,18 +743,6 @@ def _publish_pair(
         staged_tool: Path, tool_sha256: str, staged_bridge: Path,
         bridge_sha256: str, final_validated: dict[str, Any],
 ) -> dict[str, Any]:
-    def check_guard(guard, *, refresh=False):
-        try:
-            _check_root_guard(guard, refresh=refresh)
-        except JavaDiagnosticError as exc:
-            raise _core.CoreError(exc.reason)
-
-    def write_bytes(path: Path, data: bytes):
-        try:
-            _write_bytes(path, data)
-        except JavaDiagnosticError as exc:
-            raise _core.CoreError(exc.reason)
-
     def validate_receipt(receipt_target: Path, output: Path):
         try:
             _validate_receipt_shape(
@@ -812,12 +780,6 @@ def _publish_pair(
             run_id=run_id, root_guard=root_guard,
             validate_receipt_fn=validate_receipt,
             before_candidate_link_fn=before_candidate_link,
-            check_root_guard_fn=check_guard,
-            write_bytes_fn=write_bytes,
-            node_identity_fn=_core_node_identity,
-            same_identity_fn=_core.same_file_identity,
-            remove_owned_fn=_remove_owned,
-            rollback_fn=_rollback_publication,
             token_prefix=".t87-owner-",
         )
     except _core.CoreError as exc:
@@ -830,7 +792,10 @@ def run_diagnostic(input_path: str | Path, *, diagnostic_root: str | Path,
     source_descriptor: dict[str, Any] | None = None
     execution = _execution("not_run")
     try:
-        run_id = _validate_run_id(run_id)
+        try:
+            run_id = _core.validate_run_id(run_id)
+        except _core.CoreError as exc:
+            raise JavaDiagnosticError(exc.reason)
         pin = _validate_pin(java_sha256)
         timeout = _validate_timeout(timeout)
         lock, lock_sha256, bridge_data = _load_toolchain()
@@ -961,7 +926,10 @@ def run_diagnostic(input_path: str | Path, *, diagnostic_root: str | Path,
 
 def verify_diagnostic(diagnostic_root: str | Path, run_id: str) -> dict[str, Any]:
     try:
-        run_id = _validate_run_id(run_id)
+        try:
+            run_id = _core.validate_run_id(run_id)
+        except _core.CoreError as exc:
+            raise JavaDiagnosticError(exc.reason)
         supplied_root = Path(diagnostic_root)
         root = _prepare_root(supplied_root)
         guard = _capture_root_guard(supplied_root, root)

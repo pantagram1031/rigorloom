@@ -84,15 +84,6 @@ class _PrivateArgumentParser(argparse.ArgumentParser):
         raise SystemExit(EXIT_USAGE)
 
 
-def _duplicates_closed(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise EnvelopeError("json_duplicate_key")
-        result[key] = value
-    return result
-
-
 def _canonical_bytes(value: Any) -> bytes:
     try:
         return json.dumps(
@@ -186,18 +177,18 @@ def _validate_json_value(value: Any, *, depth: int = 0,
 def _parse_json(raw: bytes, *, duplicate_reason: str,
                 invalid_reason: str) -> Any:
     try:
-        return json.loads(
-            raw.decode("utf-8"), object_pairs_hook=_duplicates_closed,
+        return _core.decode_json_object_closed(
+            raw,
+            duplicate_reason=duplicate_reason,
+            invalid_reason=invalid_reason,
             parse_constant=lambda _value: (_ for _ in ()).throw(
                 EnvelopeError(invalid_reason)),
+            require_dict=False,
         )
-    except EnvelopeError as exc:
-        if exc.reason == "json_duplicate_key":
-            raise EnvelopeError(duplicate_reason)
+    except EnvelopeError:
         raise
-    except (UnicodeError, json.JSONDecodeError, TypeError, ValueError,
-            OverflowError):
-        raise EnvelopeError(invalid_reason)
+    except _core.CoreError as exc:
+        raise EnvelopeError(exc.reason)
 
 
 def _capture_bound(binding: _core.DirectoryBinding, name: str, *,

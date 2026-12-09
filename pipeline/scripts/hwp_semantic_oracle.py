@@ -112,38 +112,13 @@ def _base(*, status: str, reason: str,
     }
 
 
-def _duplicates_closed(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise OracleError("receipt_duplicate_key")
-        result[key] = value
-    return result
-
-
 def _read_receipt(path: Path, *, allow_hardlink: bool = False) -> tuple[dict[str, Any], bytes]:
     try:
-        info = path.lstat()
-        if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
-                or (not allow_hardlink and getattr(info, "st_nlink", 1) != 1)):
-            raise OracleError("receipt_invalid")
-        raw = _core.read_regular_once(path, MAX_RECEIPT_BYTES, "receipt_invalid")
-        payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_duplicates_closed)
-    except OracleError:
-        raise
+        return _core.read_json_receipt(
+            path, max_bytes=MAX_RECEIPT_BYTES, allow_hardlink=allow_hardlink,
+            preserve_size_error=True)
     except _core.CoreError as exc:
         raise OracleError(exc.reason)
-    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
-        raise OracleError("receipt_invalid")
-    if not isinstance(payload, dict):
-        raise OracleError("receipt_invalid")
-    return payload, raw
-
-
-def _validate_run_id(value: str) -> str:
-    if not isinstance(value, str) or RUN_ID_RE.fullmatch(value) is None:
-        raise OracleError("run_id_invalid")
-    return value
 
 
 def _closed_sha(value: Any) -> bool:
@@ -167,7 +142,10 @@ def _validate_source(source: Any) -> dict[str, Any]:
 
 def _receipt_run_id(path: Path, payload: dict[str, Any]) -> str:
     run_id = path.parent.name
-    _validate_run_id(run_id)
+    try:
+        _core.validate_run_id(run_id)
+    except _core.CoreError as exc:
+        raise OracleError(exc.reason)
     output = payload.get("output")
     if (not isinstance(output, dict) or set(output) != {
             "state", "path", "sha256", "bytes", "counts"}
@@ -215,11 +193,12 @@ def _approved_rhwp_sha256() -> str:
     try:
         raw = _core.read_regular_once(ALLOWLIST_PATH, 16 * 1024,
                                       "rhwp_allowlist_unavailable")
-        payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_duplicates_closed)
-    except OracleError:
-        raise
-    except (_core.CoreError, OSError, UnicodeError, json.JSONDecodeError,
-            TypeError, ValueError):
+        payload = _core.decode_json_object_closed(
+            raw, duplicate_reason="receipt_duplicate_key",
+            invalid_reason="rhwp_allowlist_unavailable")
+    except _core.CoreError as exc:
+        if exc.reason == "receipt_duplicate_key":
+            raise OracleError(exc.reason)
         raise OracleError("rhwp_allowlist_unavailable")
     if (not isinstance(payload, dict)
             or set(payload) != {"schema", "adapter", "version", "sha256"}
@@ -770,37 +749,12 @@ def _same_input_snapshot(left: dict[str, Any], right: dict[str, Any]) -> bool:
         "right_candidate_raw", "inputs", "matches"))
 
 
-def _paths_overlap(left: Path, right: Path) -> bool:
-    try:
-        a, b = left.expanduser().resolve(), right.expanduser().resolve()
-        return a == b or a in b.parents or b in a.parents
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return True
-
-
 def _oracle_run_layout(root: Path, run_id: str) -> tuple[Path, Path, Any]:
     """Validate and snapshot an oracle receipt-only run directory."""
-    run_path = root / run_id
-    receipt_path = run_path / "receipt.json"
     try:
-        run_info = run_path.lstat()
-        reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-        if (not stat.S_ISDIR(run_info.st_mode)
-                or stat.S_ISLNK(run_info.st_mode)
-                or getattr(run_info, "st_file_attributes", 0) & reparse):
-            raise OracleError("receipt_layout_invalid")
-        entries = list(run_path.iterdir())
-        if len(entries) != 1 or entries[0].name != "receipt.json":
-            raise OracleError("receipt_layout_invalid")
-        receipt_info = receipt_path.lstat()
-        if (not stat.S_ISREG(receipt_info.st_mode)
-                or stat.S_ISLNK(receipt_info.st_mode)
-                or getattr(receipt_info, "st_file_attributes", 0) & reparse
-                or getattr(receipt_info, "st_nlink", 1) != 1):
-            raise OracleError("receipt_layout_invalid")
+        run_path, receipt_path = _core.check_receipt_run_layout(
+            root, run_id, allow_hardlink=False)
         identity = _core.node_identity(run_path)
-    except OracleError:
-        raise
     except (_core.CoreError, OSError, TypeError, ValueError):
         raise OracleError("receipt_layout_invalid")
     return run_path, receipt_path, identity
@@ -816,66 +770,29 @@ def _recheck_oracle_run_layout(run_path: Path, expected_identity: Any) -> None:
 
 def _publish_receipt(root: Path, guard: dict[str, Any], run_id: str,
                      payload: dict[str, Any]) -> dict[str, Any]:
-    # Keep staging outside the guarded publication root.  Creating a temp
-    # directory under the root would legitimately change its mtime before the
-    # owner-token publisher's first guard check and look like a root swap.
-    # Hard-link publication requires staging on the same filesystem as the
-    # guarded root.  A sibling temp dir stays outside the receipt root while
-    # avoiding cross-volume EXDEV failures from the process temp volume.
-    def publish_from_stage(temp: str) -> dict[str, Any]:
-        stage = Path(temp) / "publish" / run_id
-        stage.mkdir(parents=True, exist_ok=False)
-        staged_receipt = stage / "receipt.json"
-        raw = (json.dumps(payload, ensure_ascii=False, sort_keys=True,
-                          separators=(",", ":")) + "\n").encode("utf-8")
-        try:
-            _core.write_bytes(staged_receipt, raw)
-        except _core.CoreError as exc:
-            raise OracleError(exc.reason)
-        def check(g, *, refresh=False):
-            try:
-                _core.check_root_guard(g, refresh=refresh,
-                                       node_identity_fn=_core.node_identity)
-            except _core.CoreError as exc:
-                raise _core.CoreError(exc.reason)
-        def write(path: Path, data: bytes):
-            _core.write_bytes(path, data)
-        def validate(path: Path):
-            # The staged receipt remains linked while ownership validation
-            # runs; permit that known two-link publication state only here.
-            loaded, loaded_raw = _read_receipt(path, allow_hardlink=True)
-            if loaded != payload or loaded_raw != raw:
-                raise _core.CoreError("receipt_output_mismatch")
-        try:
-            return _core.publish_owner_token_receipt(
-                root / run_id, stage, payload, root_guard=guard,
-                check_root_guard_fn=check, write_bytes_fn=write,
-                node_identity_fn=_core.node_identity,
-                same_identity_fn=_core.same_file_identity,
-                remove_owned_fn=_core.remove_owned,
-                rollback_fn=_core.rollback_publication,
-                validate_receipt_fn=validate,
-                token_prefix=".t88-owner-",
-            )
-        except _core.CoreError as exc:
-            raise OracleError(exc.reason)
+    raw = (json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":")) + "\n").encode("utf-8")
 
-    # TemporaryDirectory cleanup is outside the receipt commit.  If cleanup
-    # itself fails after the owner-token publisher has returned, preserve the
-    # committed receipt rather than converting success into a false refusal.
-    committed = False
-    result: dict[str, Any] | None = None
+    def validate(path: Path) -> None:
+        # The staged receipt remains linked while ownership validation
+        # runs; permit that known two-link publication state only here.
+        try:
+            loaded, loaded_raw = _read_receipt(path, allow_hardlink=True)
+        except OracleError as exc:
+            raise _core.CoreError(exc.reason)
+        if loaded != payload or loaded_raw != raw:
+            raise _core.CoreError("receipt_output_mismatch")
+
     try:
-        with tempfile.TemporaryDirectory(
-                prefix=f".{ROOT_LEAF}-", dir=str(root.parent)) as temp:
-            result = publish_from_stage(temp)
-            committed = True
-    except Exception:
-        if not committed:
-            raise
-    if result is None:  # defensive closed failure for malformed seams
-        raise OracleError("diagnostic_publish_failed")
-    return result
+        return _core.stage_and_publish_receipt(
+            root, guard, run_id, payload, raw,
+            validate_receipt_fn=validate,
+            temp_prefix=f".{ROOT_LEAF}-",
+            token_prefix=".t88-owner-",
+            write_reason="diagnostic_write_failed",
+        )
+    except _core.CoreError as exc:
+        raise OracleError(exc.reason)
 
 
 def compare_diagnostic(*, rhwp_receipt: str | Path,
@@ -886,14 +803,17 @@ def compare_diagnostic(*, rhwp_receipt: str | Path,
     execution = {"rhwp": "not_run", "java": "not_run"}
     inputs: dict[str, Any] | None = None
     try:
-        run_id = _validate_run_id(run_id)
+        try:
+            run_id = _core.validate_run_id(run_id)
+        except _core.CoreError as exc:
+            raise OracleError(exc.reason)
         root_input = Path(diagnostic_root)
         root = _core.prepare_root(root_input, expected_leaf=ROOT_LEAF)
         guard = _core.capture_root_guard(root_input, root)
         _core.check_root_guard(guard, node_identity_fn=_core.node_identity)
         left_path, right_path = Path(rhwp_receipt), Path(java_receipt)
-        if (_paths_overlap(root, left_path.parent)
-                or _paths_overlap(root, right_path.parent)):
+        if (_core.path_overlap(root, left_path.parent, resolve=True)
+                or _core.path_overlap(root, right_path.parent, resolve=True)):
             raise OracleError("roles_not_distinct")
         current = _load_current_inputs(left_path, right_path)
         source = current["source"]
@@ -905,8 +825,8 @@ def compare_diagnostic(*, rhwp_receipt: str | Path,
         right = current["right"]
         left_candidate = current["left_candidate"]
         right_candidate = current["right_candidate"]
-        if (_paths_overlap(root, left_candidate)
-                or _paths_overlap(root, right_candidate)):
+        if (_core.path_overlap(root, left_candidate, resolve=True)
+                or _core.path_overlap(root, right_candidate, resolve=True)):
             raise OracleError("roles_not_distinct")
         matches = current["matches"]
         if not all(matches.values()):
@@ -1001,7 +921,10 @@ def verify_diagnostic(diagnostic_root: str | Path, run_id: str, *,
     execution = {"rhwp": "not_run", "java": "not_run"}
     inputs: dict[str, Any] | None = None
     try:
-        run_id = _validate_run_id(run_id)
+        try:
+            run_id = _core.validate_run_id(run_id)
+        except _core.CoreError as exc:
+            raise OracleError(exc.reason)
         if rhwp_receipt is None or java_receipt is None:
             raise OracleError("verification_inputs_required")
         root_input = Path(diagnostic_root)
@@ -1009,8 +932,8 @@ def verify_diagnostic(diagnostic_root: str | Path, run_id: str, *,
         guard = _core.capture_root_guard(root_input, root)
         _core.check_root_guard(guard, node_identity_fn=_core.node_identity)
         left_path, right_path = Path(rhwp_receipt), Path(java_receipt)
-        if (_paths_overlap(root, left_path.parent)
-                or _paths_overlap(root, right_path.parent)):
+        if (_core.path_overlap(root, left_path.parent, resolve=True)
+                or _core.path_overlap(root, right_path.parent, resolve=True)):
             raise OracleError("roles_not_distinct")
         run_path, receipt_path, run_identity = _oracle_run_layout(root, run_id)
         payload, raw = _read_receipt(receipt_path)

@@ -184,3 +184,212 @@ def test_run_child_capture_posix_process_group_boundary_has_no_live_escape(
     assert session != parent_group
     _wait_until_dead(pid)
     assert not _pid_is_live(pid)
+
+
+def test_exported_helpers_in_all() -> None:
+    expected = {
+        "RUN_ID_RE",
+        "coerce_path",
+        "path_overlap",
+        "normalise_real_path",
+        "opened_real_path",
+        "validate_run_id",
+        "reject_duplicate_keys",
+        "decode_json_object_closed",
+        "read_json_receipt",
+        "check_receipt_run_layout",
+        "stage_and_publish_receipt",
+    }
+    assert expected.issubset(set(core.__all__))
+
+
+def test_stateless_path_and_json_helpers(tmp_path: Path) -> None:
+    import pytest
+
+    assert core.coerce_path(str(tmp_path), "bad") == tmp_path
+    assert core.coerce_path(tmp_path, "bad") == tmp_path
+    with pytest.raises(core.CoreError) as exc:
+        core.coerce_path(123, "path_bad")
+    assert exc.value.reason == "path_bad"
+
+    child = tmp_path / "a" / "b"
+    sibling = tmp_path / "c"
+    assert core.path_overlap(tmp_path, child) is True
+    assert core.path_overlap(child, tmp_path) is True
+    assert core.path_overlap(tmp_path, tmp_path) is True
+    assert core.path_overlap(child, sibling) is False
+
+    norm = core.normalise_real_path(str(tmp_path))
+    assert norm == core.DirectoryBinding._normalise_path(str(tmp_path))
+
+    sample = tmp_path / "opened.txt"
+    sample.write_bytes(b"ok")
+    fd = os.open(str(sample), os.O_RDONLY)
+    try:
+        real = core.opened_real_path(fd)
+        assert real is not None
+        assert core.normalise_real_path(real) == core.normalise_real_path(str(sample))
+    finally:
+        os.close(fd)
+
+    assert core.validate_run_id("0123456789abcdef") == "0123456789abcdef"
+    with pytest.raises(core.CoreError) as exc:
+        core.validate_run_id("not-a-run-id")
+    assert exc.value.reason == "run_id_invalid"
+
+    assert core.decode_json_object_closed(b'{"a":1,"b":2}') == {"a": 1, "b": 2}
+    with pytest.raises(core.CoreError) as exc:
+        core.decode_json_object_closed(b'{"a":1,"a":2}')
+    assert exc.value.reason == "receipt_duplicate_key"
+    with pytest.raises(core.CoreError) as exc:
+        core.decode_json_object_closed(b'{"a":1,"a":2}', duplicate_reason="json_duplicate_key")
+    assert exc.value.reason == "json_duplicate_key"
+    with pytest.raises(core.CoreError) as exc:
+        core.decode_json_object_closed(b"[1,2]", invalid_reason="not_object")
+    assert exc.value.reason == "not_object"
+
+
+def test_read_json_receipt_enforces_reparse_hardlink_and_duplicates(
+        tmp_path: Path, monkeypatch) -> None:
+    import pytest
+    import stat as stat_mod
+
+    receipt = tmp_path / "receipt.json"
+    receipt.write_bytes(b'{"ok":true}\n')
+    payload, raw = core.read_json_receipt(receipt)
+    assert payload == {"ok": True}
+    assert raw == b'{"ok":true}\n'
+
+    # Duplicate key rejected.
+    dup = tmp_path / "dup.json"
+    dup.write_bytes(b'{"ok":true,"ok":false}\n')
+    with pytest.raises(core.CoreError) as exc:
+        core.read_json_receipt(dup)
+    assert exc.value.reason == "receipt_duplicate_key"
+
+    # Simulated Windows FILE_ATTRIBUTE_REPARSE_POINT rejected (including via
+    # hwp_semantic_oracle._read_receipt).
+    import hwp_semantic_oracle as oracle
+
+    reparse_flag = getattr(stat_mod, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    real_lstat = Path.lstat
+
+    class FakeReparseStat:
+        def __init__(self, inner):
+            self._inner = inner
+            self.st_mode = inner.st_mode
+            self.st_size = inner.st_size
+            self.st_nlink = getattr(inner, "st_nlink", 1)
+            self.st_file_attributes = reparse_flag
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+    def fake_lstat(self: Path):
+        info = real_lstat(self)
+        if self == receipt:
+            return FakeReparseStat(info)
+        return info
+
+    monkeypatch.setattr(Path, "lstat", fake_lstat)
+    with pytest.raises(core.CoreError) as exc:
+        core.read_json_receipt(receipt)
+    assert exc.value.reason == "receipt_invalid"
+    with pytest.raises(oracle.OracleError) as oracle_exc:
+        oracle._read_receipt(receipt)
+    assert oracle_exc.value.reason == "receipt_invalid"
+
+
+def test_check_receipt_run_layout_enforces_child_lstat_and_reparse(
+        tmp_path: Path, monkeypatch) -> None:
+    import pytest
+    import stat as stat_mod
+
+    root = tmp_path / "hwp-equation-diagnostic"
+    run_id = "0123456789abcdef"
+    run_dir = root / run_id
+    run_dir.mkdir(parents=True)
+    receipt = run_dir / "receipt.json"
+    receipt.write_bytes(b'{"ok":true}\n')
+
+    assert core.check_receipt_run_layout(root, run_id) == (run_dir, receipt)
+
+    # Child symlink rejected.
+    target = tmp_path / "external.json"
+    target.write_bytes(b'{"ok":true}\n')
+    receipt.unlink()
+    try:
+        os.symlink(str(target), str(receipt))
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    with pytest.raises(core.CoreError) as exc:
+        core.check_receipt_run_layout(root, run_id)
+    assert exc.value.reason == "receipt_layout_invalid"
+
+    # Simulated Windows FILE_ATTRIBUTE_REPARSE_POINT on child receipt rejected.
+    receipt.unlink()
+    receipt.write_bytes(b'{"ok":true}\n')
+    reparse_flag = getattr(stat_mod, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    real_lstat = Path.lstat
+
+    class FakeReparseStat:
+        def __init__(self, inner):
+            self._inner = inner
+            self.st_mode = inner.st_mode
+            self.st_nlink = getattr(inner, "st_nlink", 1)
+            self.st_file_attributes = reparse_flag
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+    def fake_lstat(self: Path):
+        info = real_lstat(self)
+        if self == receipt:
+            return FakeReparseStat(info)
+        return info
+
+    monkeypatch.setattr(Path, "lstat", fake_lstat)
+    with pytest.raises(core.CoreError) as exc:
+        core.check_receipt_run_layout(root, run_id)
+    assert exc.value.reason == "receipt_layout_invalid"
+
+
+def test_stage_and_publish_receipt_preserves_commit_on_cleanup_oserror(
+        tmp_path: Path, monkeypatch) -> None:
+    import json
+    import tempfile
+
+    root = tmp_path / "hwp-diagnostic"
+    root.mkdir()
+    run_id = "fedcba9876543210"
+    resolved = core.prepare_root(root, expected_leaf="hwp-diagnostic")
+    guard = core.capture_root_guard(root, resolved)
+    payload = {"ok": True, "run": run_id}
+    raw = (json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+
+    real_tempdir = tempfile.TemporaryDirectory
+    before_calls: list[bool] = []
+    final_calls: list[bool] = []
+
+    class FailingCleanup(real_tempdir):
+        def __exit__(self, exc_type, exc_value, traceback):
+            super().__exit__(exc_type, exc_value, traceback)
+            raise OSError("injected cleanup failure")
+
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", FailingCleanup)
+    published = core.stage_and_publish_receipt(
+        resolved, guard, run_id, payload, raw,
+        validate_receipt_fn=lambda path: core.read_json_receipt(
+            path, allow_hardlink=True),
+        temp_prefix=".test-stage-",
+        token_prefix=".test-owner-",
+        before_commit_fn=lambda: before_calls.append(True),
+        final_commit_fn=lambda: final_calls.append(True),
+    )
+    assert published == payload
+    assert before_calls == [True]
+    assert final_calls == [True]
+    receipt_path = resolved / run_id / "receipt.json"
+    assert receipt_path.read_bytes() == raw
+    assert receipt_path.stat().st_nlink == 1
+
