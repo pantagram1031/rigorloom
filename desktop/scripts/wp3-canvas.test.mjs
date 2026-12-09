@@ -2537,6 +2537,12 @@ test("unified history: keyboard bindings, inEditable guard, command palette, and
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(queuedOps.length, 1);
 
+    // Clearing history with no changes or exportRunId collapses DocumentStrip to null
+    // so narrow viewports do not reserve an extra 30 px row at rest.
+    controller.clearCanvasHistory("sess-1");
+    const treeEmpty = hookReact.renderWith("strip-empty", () => DocumentStrip({ sessionId: "sess-1" }));
+    assert.equal(treeEmpty, null);
+
     // Also verify shell tab switch preserves no key conflicts.
     assert.deepEqual(keys.activeConflicts(), []);
     shell.setShell({ activeTab: "start" });

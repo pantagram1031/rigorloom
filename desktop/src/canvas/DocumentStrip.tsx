@@ -82,6 +82,7 @@ export function DocumentStrip({ sessionId }: SlotProps) {
   };
 
   if (!sessionId) return null;
+  if (changes.length === 0 && !exportRunId && !canUndo && !canRedo) return null;
 
   const hasRightControls = changes.length > 0 || Boolean(exportRunId);
 
