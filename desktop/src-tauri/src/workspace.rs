@@ -117,18 +117,27 @@ fn safe_rel_posix(resolved_root: &Path, target: &Path) -> Result<String, Workspa
     Ok(parts.join("/"))
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+fn strip_windows_verbatim_str(raw: &str) -> String {
+    if let Some(stripped) = raw.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{stripped}");
+    }
+    if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        return stripped.to_string();
+    }
+    raw.to_string()
+}
+
 fn strip_windows_verbatim(path: &Path) -> String {
     let raw = path.to_string_lossy();
     #[cfg(windows)]
     {
-        if let Some(stripped) = raw.strip_prefix(r"\\?\UNC\") {
-            return format!(r"\\{stripped}");
-        }
-        if let Some(stripped) = raw.strip_prefix(r"\\?\") {
-            return stripped.to_string();
-        }
+        return strip_windows_verbatim_str(&raw);
     }
-    raw.into_owned()
+    #[cfg(not(windows))]
+    {
+        raw.into_owned()
+    }
 }
 
 pub fn resolve_confined_path(
@@ -456,10 +465,10 @@ mod tests {
 
         let ok = resolve_entry(&root, Some("sub/form.hwpx")).unwrap();
         assert!(ok.ok);
-        assert_eq!(
-            PathBuf::from(&ok.path),
-            fs::canonicalize(&target).unwrap()
-        );
+        let expected_canonical = fs::canonicalize(&target).unwrap();
+        assert_eq!(ok.path, strip_windows_verbatim(&expected_canonical));
+        assert_eq!(fs::canonicalize(&ok.path).unwrap(), expected_canonical);
+        assert!(!ok.path.starts_with(r"\\?\"));
 
         let bad_inputs = [
             "",
@@ -485,6 +494,26 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn strips_windows_verbatim_prefixes() {
+        assert_eq!(
+            strip_windows_verbatim_str(r"\\?\C:\Temp\rigorloom\sub\form.hwpx"),
+            r"C:\Temp\rigorloom\sub\form.hwpx"
+        );
+        assert_eq!(
+            strip_windows_verbatim_str(r"\\?\UNC\server\share\docs\form.hwpx"),
+            r"\\server\share\docs\form.hwpx"
+        );
+        assert_eq!(
+            strip_windows_verbatim_str(r"C:\Temp\rigorloom\form.hwpx"),
+            r"C:\Temp\rigorloom\form.hwpx"
+        );
+        assert_eq!(
+            strip_windows_verbatim_str("/tmp/sub/form.hwpx"),
+            "/tmp/sub/form.hwpx"
+        );
     }
 
     #[cfg(unix)]
