@@ -274,15 +274,6 @@ class CoverageError(Exception):
         super().__init__(reason)
 
 
-def _duplicates_closed(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise CoverageError("receipt_duplicate_key")
-        result[key] = value
-    return result
-
-
 def _source_descriptor(source: Any) -> dict[str, Any]:
     try:
         descriptor = source.descriptor()
@@ -331,15 +322,6 @@ def _base_refusal(reason: str, source: dict[str, Any] | None = None) -> dict[str
         "proof_grade": "none",
         "submission_grade": False,
     }
-
-
-def _coerce_path(value: Any, reason: str) -> Path:
-    if not isinstance(value, (str, os.PathLike)):
-        raise CoverageError(reason)
-    try:
-        return Path(value)
-    except (OSError, RuntimeError, TypeError, ValueError):
-        raise CoverageError(reason)
 
 
 def _resolve_input_path(path: Path) -> Path:
@@ -870,9 +852,9 @@ def _scan_bytes(data: bytes) -> dict[str, Any]:
 
 def inspect_path(path: str | Path) -> dict[str, Any]:
     try:
-        data = _read_input_once(_coerce_path(path, "input_unavailable"))
+        data = _read_input_once(_core.coerce_path(path, "input_unavailable"))
         return _scan_bytes(data)
-    except CoverageError as exc:
+    except (CoverageError, _core.CoreError) as exc:
         return _base_refusal(exc.reason)
 
 
@@ -961,140 +943,68 @@ def _validate_receipt(path: Path, payload: Any) -> dict[str, Any]:
 
 def _read_receipt(path: Path, *, allow_hardlink: bool = False) -> tuple[dict[str, Any], bytes]:
     try:
-        info = path.lstat()
-        reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-        if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
-                or getattr(info, "st_file_attributes", 0) & reparse
-                or (not allow_hardlink and getattr(info, "st_nlink", 1) != 1)):
-            raise CoverageError("receipt_invalid")
-        raw = _core.read_regular_once(path, MAX_RECEIPT_BYTES, "receipt_invalid")
-        payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_duplicates_closed)
-    except CoverageError:
-        raise
-    except (_core.CoreError, OSError, UnicodeError, json.JSONDecodeError,
-            TypeError, ValueError):
-        raise CoverageError("receipt_invalid")
+        payload, raw = _core.read_json_receipt(
+            path, max_bytes=MAX_RECEIPT_BYTES, allow_hardlink=allow_hardlink,
+            require_dict=False)
+    except _core.CoreError as exc:
+        raise CoverageError(exc.reason)
     _validate_receipt(path, payload)
     if raw != _json_bytes(payload):
         raise CoverageError("receipt_not_canonical")
     return payload, raw
 
 
-def _validate_run_id(run_id: str) -> str:
-    if not isinstance(run_id, str) or RUN_ID_RE.fullmatch(run_id) is None:
-        raise CoverageError("run_id_invalid")
-    return run_id
-
-
-def _path_overlap(left: Path, right: Path) -> bool:
-    try:
-        left = left.expanduser().absolute()
-        right = right.expanduser().absolute()
-        return left == right or left in right.parents or right in left.parents
-    except (OSError, RuntimeError, TypeError, ValueError):
-        return True
-
-
-def _public_run_layout(root: Path, run_id: str) -> tuple[Path, Path]:
-    """Return a stable-looking receipt-only run layout without following links."""
-    run_path = root / run_id
-    try:
-        run_info = run_path.lstat()
-        reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-        if (not stat.S_ISDIR(run_info.st_mode) or stat.S_ISLNK(run_info.st_mode)
-                or getattr(run_info, "st_file_attributes", 0) & reparse):
-            raise CoverageError("receipt_layout_invalid")
-        children = list(run_path.iterdir())
-        if len(children) != 1 or children[0].name != "receipt.json":
-            raise CoverageError("receipt_layout_invalid")
-        info = children[0].lstat()
-        if (not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)
-                or getattr(info, "st_file_attributes", 0) & reparse):
-            raise CoverageError("receipt_layout_invalid")
-    except CoverageError:
-        raise
-    except (OSError, RuntimeError, ValueError, TypeError):
-        raise CoverageError("receipt_layout_invalid")
-    return run_path, run_path / "receipt.json"
-
-
 def _publish(root_input: Path, root: Path, guard: dict[str, Any], run_id: str,
              payload: dict[str, Any], source_path: Path,
              captured_data: bytes) -> dict[str, Any]:
-    def publish_from_stage(temp_name: str) -> dict[str, Any]:
-        stage = Path(temp_name) / "publish" / run_id
-        stage.mkdir(parents=True)
-        staged = stage / "receipt.json"
-        _core.write_bytes(staged, _json_bytes(payload))
+    del root_input
 
-        def check(g: dict[str, Any], *, refresh: bool = False) -> None:
-            _core.check_root_guard(g, refresh=refresh,
-                                   node_identity_fn=_core.node_identity)
+    def validate_receipt(path: Path) -> None:
+        try:
+            _read_receipt(path, allow_hardlink=True)
+        except CoverageError as exc:
+            raise _core.CoreError(exc.reason)
 
-        def write(path: Path, data: bytes) -> None:
-            _core.write_bytes(path, data, exists_reason="run_exists",
-                              write_reason="diagnostic_publish_failed")
+    def before_commit() -> None:
+        try:
+            rebound = _read_input_once(source_path)
+            if rebound != captured_data:
+                raise CoverageError("input_changed")
+            current, _ = _preflight(rebound)
+            if _source_descriptor(current) != payload["source"]:
+                raise CoverageError("input_changed")
+        except CoverageError as exc:
+            raise _core.CoreError(exc.reason)
 
-        def rollback(run_path, reserved, receipt, receipt_identity,
-                     candidate, candidate_identity, token=None,
-                     token_identity=None):
-            _core.rollback_publication(
-                run_path, reserved, receipt, receipt_identity,
-                candidate, candidate_identity, token, token_identity)
+    def final_commit() -> None:
+        try:
+            if _read_input_once(source_path) != captured_data:
+                raise CoverageError("input_changed")
+        except CoverageError as exc:
+            raise _core.CoreError(exc.reason)
 
-        def before_commit() -> None:
-            try:
-                rebound = _read_input_once(source_path)
-                if rebound != captured_data:
-                    raise CoverageError("input_changed")
-                current, _ = _preflight(rebound)
-                if _source_descriptor(current) != payload["source"]:
-                    raise CoverageError("input_changed")
-            except CoverageError as exc:
-                raise _core.CoreError(exc.reason)
-
-        run_path = root / run_id
-        return _core.publish_owner_token_receipt(
-            run_path, stage, payload, root_guard=guard,
-            check_root_guard_fn=check, write_bytes_fn=write,
-            node_identity_fn=_core.node_identity,
-            same_identity_fn=_core.same_file_identity,
-            remove_owned_fn=_core.remove_owned,
-            rollback_fn=rollback,
-            validate_receipt_fn=lambda path: _read_receipt(path, allow_hardlink=True),
-            before_commit_fn=before_commit,
-            token_prefix=".t89-owner-")
-
-    # The owner-token publisher detaches the staged hard link and validates
-    # the public one-link receipt before it commits.  A later best-effort
-    # TemporaryDirectory cleanup failure must not turn that committed result
-    # into a false refusal while leaving a valid receipt on disk.
-    committed = False
-    result: dict[str, Any] | None = None
     try:
-        with tempfile.TemporaryDirectory(prefix=f".{ROOT_LEAF}-",
-                                          dir=str(root.parent)) as temp:
-            result = publish_from_stage(temp)
-            committed = True
+        return _core.stage_and_publish_receipt(
+            root, guard, run_id, payload, _json_bytes(payload),
+            validate_receipt_fn=validate_receipt,
+            temp_prefix=f".{ROOT_LEAF}-",
+            token_prefix=".t89-owner-",
+            before_commit_fn=before_commit,
+            final_commit_fn=final_commit,
+        )
     except _core.CoreError as exc:
         raise CoverageError(exc.reason)
-    except OSError:
-        if not committed:
-            raise CoverageError("diagnostic_publish_failed")
-    if result is None:
-        raise CoverageError("diagnostic_publish_failed")
-    return result
 
 
 def inspect_and_publish(input_path: str | Path, *, coverage_root: str | Path,
                         run_id: str) -> dict[str, Any]:
-    root_input = _coerce_path(coverage_root, "diagnostic_root_invalid")
-    source_path = _resolve_input_path(
-        _coerce_path(input_path, "input_unavailable"))
-    run_id = _validate_run_id(run_id)
     try:
+        root_input = _core.coerce_path(coverage_root, "diagnostic_root_invalid")
+        source_path = _resolve_input_path(
+            _core.coerce_path(input_path, "input_unavailable"))
+        run_id = _core.validate_run_id(run_id)
         root = _core.prepare_root(root_input, expected_leaf=ROOT_LEAF)
-        if _path_overlap(root, source_path):
+        if _core.path_overlap(root, source_path):
             raise CoverageError("input_root_overlap")
         guard = _core.capture_root_guard(root_input, root)
         _core.check_root_guard(guard)
@@ -1111,17 +1021,17 @@ def inspect_and_publish(input_path: str | Path, *, coverage_root: str | Path,
 
 def verify_path(input_path: str | Path, *, coverage_root: str | Path,
                 run_id: str) -> dict[str, Any]:
-    root_input = _coerce_path(coverage_root, "diagnostic_root_invalid")
-    source_path = _resolve_input_path(
-        _coerce_path(input_path, "input_unavailable"))
-    run_id = _validate_run_id(run_id)
     try:
+        root_input = _core.coerce_path(coverage_root, "diagnostic_root_invalid")
+        source_path = _resolve_input_path(
+            _core.coerce_path(input_path, "input_unavailable"))
+        run_id = _core.validate_run_id(run_id)
         root = _core.prepare_root(root_input, expected_leaf=ROOT_LEAF)
-        if _path_overlap(root, source_path):
+        if _core.path_overlap(root, source_path):
             raise CoverageError("input_root_overlap")
         guard = _core.capture_root_guard(root_input, root)
         _core.check_root_guard(guard)
-        run_path, receipt_path = _public_run_layout(root, run_id)
+        run_path, receipt_path = _core.check_receipt_run_layout(root, run_id)
         run_identity = _core.node_identity(run_path)
         payload, raw = _read_receipt(receipt_path)
         receipt_identity = _core.node_identity(receipt_path)
