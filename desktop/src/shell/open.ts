@@ -61,8 +61,8 @@ export async function pickFolder(): Promise<void> {
   if (rt.isTauri()) {
     const chosen = await openDialog({ multiple: false, directory: true });
     if (typeof chosen !== "string") return;
+    await rt.savePrefs({ docFolder: chosen }).catch(() => {});
     setShell({ docFolder: chosen });
-    void rt.savePrefs({ docFolder: chosen }).catch(() => {});
   }
   setShell({ leftOpen: true, lastOpened: "left" });
   const { showLeftPane } = await import("./bindings");

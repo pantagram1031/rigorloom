@@ -42,6 +42,8 @@ export const S = defineStrings("shell", {
   shell_files_empty: { ko: "이 폴더에 열 수 있는 문서가 없습니다.", en: "No documents in this folder." },
   shell_files_unavailable: { ko: "문서 폴더를 읽을 수 없습니다.", en: "The documents folder cannot be read." },
   shell_files_loading: { ko: "폴더 읽는 중", en: "Reading folder" },
+  shell_files_parent: { ko: "상위 폴더", en: "Parent folder" },
+  shell_files_refresh: { ko: "폴더 새로고침", en: "Refresh folder" },
   shell_open_filter: { ko: "문서", en: "Documents" },
 
   // start tab
@@ -57,6 +59,8 @@ export const S = defineStrings("shell", {
     en: "The document engine is missing. Install it to open documents.",
   },
   shell_start_engine_help: { ko: "설치 방법", en: "How to install" },
+  shell_start_engine_recheck: { ko: "다시 확인", en: "Check again" },
+  shell_start_engine_checking: { ko: "확인 중…", en: "Checking…" },
   shell_recent_pending: { ko: "변경 {0}건 대기", en: "{0} changes pending" },
   shell_recent_revision: { ko: "수정본 {0}", en: "Revision {0}" },
   shell_recent_original: { ko: "원본", en: "Original" },
@@ -73,6 +77,7 @@ export const S = defineStrings("shell", {
     en: "Save it again as .hwpx in Hangul, then open it.",
   },
   shell_doc_open_other: { ko: "다른 파일 열기", en: "Open another file" },
+  shell_doc_retry: { ko: "다시 시도", en: "Retry" },
   shell_details: { ko: "자세히", en: "Details" },
 
   // status bar

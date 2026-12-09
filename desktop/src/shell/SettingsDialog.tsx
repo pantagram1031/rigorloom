@@ -283,8 +283,8 @@ function FolderSection() {
               onClick={async () => {
                 const chosen = await openDialog({ multiple: false, directory: true });
                 if (typeof chosen === "string") {
+                  await rt.savePrefs({ docFolder: chosen }).catch(() => {});
                   setShell({ docFolder: chosen });
-                  void rt.savePrefs({ docFolder: chosen }).catch(() => {});
                 }
               }}
             >

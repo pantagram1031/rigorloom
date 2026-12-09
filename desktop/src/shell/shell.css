@@ -748,7 +748,18 @@
   flex-basis: 100%;
   color: var(--ink);
   font-size: 12px;
+  white-space: pre-wrap;
   user-select: text;
+}
+
+.sh-start-recheck {
+  height: 22px;
+  padding: 0 8px;
+  margin-inline-start: auto;
+  font-size: var(--text-sm);
+  border-color: var(--attn-line);
+  color: var(--attn);
+  background: var(--raised);
 }
 
 .sh-start-actions {
@@ -906,6 +917,52 @@
   color: var(--text-3);
 }
 
+.sh-tree-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 4px;
+  padding: 0 8px 0 12px;
+}
+
+.sh-tree-head-row .sh-tree-head {
+  margin: 0;
+  padding: 0;
+}
+
+.sh-tree-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  flex: none;
+}
+
+.sh-tree-refresh:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.sh-tree-crumb {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 12px 4px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--text-3);
+  min-width: 0;
+}
+
+.sh-tree-crumb-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sh-tree {
   margin: 0;
   padding: 0;
@@ -915,12 +972,34 @@
 .sh-tree-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   width: 100%;
   height: var(--row-tree, 28px);
   padding: 0 12px;
   text-align: left;
   color: var(--ink);
   min-width: 0;
+}
+
+.sh-tree-row-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sh-tree-row-chev {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+  flex: none;
+}
+
+.sh-tree-row--parent {
+  justify-content: flex-start;
+  color: var(--text-2);
 }
 
 .sh-tree-row:hover {
@@ -932,7 +1011,7 @@
 }
 
 .sh-tree-row[data-kind="dir"] {
-  color: var(--text-2);
+  color: var(--ink);
 }
 
 .sh-tree-empty {

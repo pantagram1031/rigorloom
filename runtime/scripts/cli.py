@@ -180,10 +180,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_inst = sub.add_parser("install", help="bootstrap engine and distribution modules from bundle zips")
-    p_inst.add_argument("--engine-root", required=True,
-                        help="target directory to install the engine into")
-    p_inst.add_argument("--bundles-dir", required=True,
-                        help="directory containing core and module bundle zips")
+    p_inst.add_argument("--engine-root", dest="install_engine_root", default=None,
+                        help="target directory to install the engine into (default: $RIGORLOOM_ENGINE_ROOT or <state_home>/engine)")
+    p_inst.add_argument("--bundles-dir", default=None,
+                        help="directory containing core and module bundle zips (default: $RIGORLOOM_BUNDLES_DIR or local bundles/)")
     p_inst.add_argument("--modules", default="style,report",
                         help="comma-separated list of modules to enable (default: style,report)")
     p_inst.add_argument("--skills-root", default=None,

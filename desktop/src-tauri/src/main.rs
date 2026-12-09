@@ -15,6 +15,7 @@ mod jobkill;
 mod prefs;
 mod sidecar;
 mod taskpacks;
+mod workspace;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -851,6 +852,8 @@ fn main() {
             runtime_stop,
             prefs_load,
             prefs_save,
+            workspace::workspace_list,
+            workspace::workspace_resolve,
             default_runtime_root,
             export_candidate,
             font_source::open_hancom_font_source,

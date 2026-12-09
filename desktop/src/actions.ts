@@ -4267,6 +4267,23 @@ export async function restartRuntime(): Promise<void> {
   }
 }
 
+/** Re-poll engine availability after the user installs the document engine. */
+export async function recheckEngineCapabilities(): Promise<boolean> {
+  const current = getState();
+  if (current.phase === "failed" || !current.status?.running) {
+    await restartRuntime();
+    return getState().phase === "ready";
+  }
+  try {
+    const caps = await rt.capabilities();
+    setState({ capabilities: caps, fatal: null, phase: "ready" });
+    return true;
+  } catch (e) {
+    setState({ phase: "failed", fatal: rt.asRuntimeError(e) });
+    return false;
+  }
+}
+
 export { setSelection };
 
 // --- the Agent Host: the composer's other end (Phase 5) -----------------------
