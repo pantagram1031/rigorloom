@@ -26,7 +26,19 @@ export function ChordHint({ chord }: { chord: string }) {
   return <Keycaps caps={chordCaps(chord)} />;
 }
 
-type IconName = "close" | "chevronDown" | "paneLeft" | "paneRight" | "minimize" | "maximize" | "more" | "search";
+type IconName =
+  | "close"
+  | "chevronDown"
+  | "chevronRight"
+  | "folder"
+  | "folderUp"
+  | "refresh"
+  | "paneLeft"
+  | "paneRight"
+  | "minimize"
+  | "maximize"
+  | "more"
+  | "search";
 
 /** 16 px glyphs, 1 px stroke on pixel centres, square caps (D1 §5 Iconography). */
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
@@ -55,6 +67,32 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       return (
         <svg {...common}>
           <path d="M4.5 6.5l3.5 3.5 3.5-3.5" />
+        </svg>
+      );
+    case "chevronRight":
+      return (
+        <svg {...common}>
+          <path d="M6.5 4.5l3.5 3.5-3.5 3.5" />
+        </svg>
+      );
+    case "folder":
+      return (
+        <svg {...common}>
+          <path d="M2.5 4.5h4l1.5 1.5h5.5v6.5h-11Z" />
+        </svg>
+      );
+    case "folderUp":
+      return (
+        <svg {...common}>
+          <path d="M2.5 4.5h4l1.5 1.5h5.5v6.5h-11Z" />
+          <path d="M8 10.5V7.5M6.5 9l1.5-1.5L9.5 9" />
+        </svg>
+      );
+    case "refresh":
+      return (
+        <svg {...common}>
+          <path d="M12.5 8a4.5 4.5 0 1 1-1.3-3.2" />
+          <path d="M12.5 3.5v2.5H10" />
         </svg>
       );
     case "paneLeft":

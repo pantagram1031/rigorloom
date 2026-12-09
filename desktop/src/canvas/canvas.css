@@ -167,14 +167,54 @@
   inset-inline-start: 50%;
   transform: translateX(-50%);
   z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-12, 12px);
+  max-width: min(760px, calc(100% - 32px));
   padding: var(--s-4) var(--s-8);
-  border: 1px solid var(--line);
+  border: 1px solid var(--attn-line);
   border-radius: var(--radius-sm);
-  background: var(--chrome);
+  background: var(--attn-tint);
   color: var(--attn);
   font-size: var(--text-sm);
   white-space: nowrap;
-  pointer-events: none;
+}
+
+.rl-redraw-notice-msg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rl-redraw-notice-icon {
+  flex: none;
+}
+
+.rl-redraw-retry {
+  flex: none;
+  height: 20px;
+  padding: 0 var(--s-8);
+  border: 1px solid var(--attn-line);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  color: var(--attn);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.rl-redraw-retry:hover {
+  background: var(--hover);
+}
+
+.rl-redraw-retry:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }
 
 .rl-desk-scroll {

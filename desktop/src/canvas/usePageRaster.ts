@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   pageRasterScale, type EngineGeometry, type EngineTextEdit, type PagePreview,
@@ -106,20 +106,29 @@ type HeldRaster = {
   fontRefresh: number;
 };
 type PreviewRects = NonNullable<EngineGeometry["changed"]>;
+export type RasterFailureReason = "timeout" | "render_error";
 
 export function usePageRaster(
   sessionId: string | undefined, rev: string | undefined, page: number, zoom: number | null,
   edits: readonly EngineTextEdit[], fontRefresh: number,
 ) {
   const [held, setHeld] = useState<HeldRaster | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ key: string; reason: RasterFailureReason } | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [changed, setChanged] = useState<{ key: string; rects: PreviewRects } | null>(null);
   const [settled, setSettled] = useState<{ key: string; count?: number } | null>(null);
   const shown = useRef<HeldRaster | null>(null);
   const measured = useRef<{ key: string; value: EngineGeometry | null } | null>(null);
   const cachedPreview = useRef<{ key: string; value: PagePreview } | null>(null);
   const lastSequence = useRef({ sessionId: "", seq: 0 });
+  const lastRetryNonce = useRef(0);
   const [pixelRatio, setPixelRatio] = useState(() => window.devicePixelRatio || 1);
+
+  const retry = useCallback(() => {
+    cachedPreview.current = null;
+    setFailure(null);
+    setRetryNonce((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     const query = window.matchMedia(`(resolution: ${pixelRatio}dppx)`);
@@ -232,11 +241,13 @@ export function usePageRaster(
     };
 
     // Continuous zoom gestures reach the renderer as one request. Edits were
-    // already debounced by the text control.
+    // already debounced by the text control; manual retries run immediately.
+    const isManualRetry = retryNonce !== lastRetryNonce.current;
+    lastRetryNonce.current = retryNonce;
     const debounce = window.setTimeout(() => {
       const deadline = window.setTimeout(() => {
         pending.abort();
-        setFailure(requestKey);
+        setFailure({ key: requestKey, reason: "timeout" });
       }, RENDER_TIMEOUT_MS);
       void draw().catch((error) => {
         if (!signal.aborted && hasCode(error, "preview_expired")) {
@@ -245,15 +256,17 @@ export function usePageRaster(
         }
         throw error;
       }).catch((error) => {
-        if (!signal.aborted && !hasCode(error, "render_superseded")) setFailure(requestKey);
+        if (!signal.aborted && !hasCode(error, "render_superseded")) {
+          setFailure({ key: requestKey, reason: "render_error" });
+        }
       }).finally(() => window.clearTimeout(deadline));
       signal.addEventListener("abort", () => window.clearTimeout(deadline), { once: true });
-    }, editKey ? 0 : 100);
+    }, editKey || isManualRetry ? 0 : 100);
     return () => {
       window.clearTimeout(debounce);
       pending.abort();
     };
-  }, [enabled, sessionId, rev, page, scale, editKey, previewKey, requestKey, fontRefresh]);
+  }, [enabled, sessionId, rev, page, scale, editKey, previewKey, requestKey, fontRefresh, retryNonce]);
 
   const url = held?.frame.url;
   useEffect(() => () => {
@@ -263,11 +276,14 @@ export function usePageRaster(
   const current = held?.sessionId === sessionId ? held : null;
   const raster = current?.frame ?? null;
   const isSettled = settled?.key === requestKey;
+  const activeFailure = failure?.key === requestKey ? failure : null;
   return {
     raster, geometry: current?.geometry ?? null,
     count: (isSettled ? settled.count : undefined) ?? raster?.count ?? 1,
     approx: Boolean(raster?.approx),
-    failed: failure === requestKey,
+    failed: activeFailure !== null,
+    failureReason: activeFailure?.reason ?? null,
+    retry,
     settled: isSettled,
     displayedEdits: current?.edits ?? [],
     changed: !isSettled && changed?.key === requestKey ? changed.rects : [],

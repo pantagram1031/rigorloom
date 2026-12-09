@@ -6,6 +6,7 @@
 import { useMemo, useState } from "react";
 
 import { useKeyHint } from "./keys";
+import { recheckEngineCapabilities } from "../actions";
 import { Mark } from "../brand";
 import { S } from "../i18n/v2/shell";
 import { useWorkspace } from "../store";
@@ -28,7 +29,14 @@ export function StartTab() {
   const openFileKey = useKeyHint("shell.openFile")?.join("+");
   const openFolderKey = useKeyHint("shell.openFolder")?.join("+");
   const [help, setHelp] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
   const samples = useMemo(() => filterCorpusEntries(corpus, isHwpBackendAvailable(capabilities)), [corpus, capabilities]);
+
+  const handleRecheck = () => {
+    if (rechecking) return;
+    setRechecking(true);
+    void recheckEngineCapabilities().finally(() => setRechecking(false));
+  };
 
   const needle = query.trim().toLocaleLowerCase();
   const filterLabel = S.t("shell_start_filter", lang);
@@ -54,7 +62,20 @@ export function StartTab() {
             <button type="button" className="sh-link" aria-expanded={help} onClick={() => setHelp((v) => !v)}>
               {S.t("shell_start_engine_help", lang)}
             </button>
-            {help ? <code className="sh-mono sh-start-cmd">rigorloom install</code> : null}
+            <button
+              type="button"
+              className="sh-btn sh-btn--outline sh-start-recheck"
+              data-testid="start-engine-recheck"
+              disabled={rechecking}
+              onClick={handleRecheck}
+            >
+              {S.t(rechecking ? "shell_start_engine_checking" : "shell_start_engine_recheck", lang)}
+            </button>
+            {help ? (
+              <code className="sh-mono sh-start-cmd" data-testid="start-engine-cmd">
+                rigorloom install{"\n"}rigorloom doctor
+              </code>
+            ) : null}
           </div>
         ) : null}
 

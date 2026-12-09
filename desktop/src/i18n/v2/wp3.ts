@@ -102,6 +102,11 @@ export const WP3_VOCABULARY = {
   page_source_own: { ko: "내장 기능으로 그린 쪽", en: "Page drawn by Rigorloom" },
   page_source_projection: { ko: "간이로 그린 쪽", en: "Simplified page" },
   page_render_failed: { ko: "다시 그리지 못했습니다", en: "Could not redraw the page" },
+  page_render_timeout: {
+    ko: "다시 그리지 못했습니다 · 시간 초과",
+    en: "Could not redraw the page · Render timed out",
+  },
+  page_render_retry: { ko: "다시 시도", en: "Retry" },
   status_char_count: { ko: "글자 {0}", en: "{0} chars" },
   status_char_shape: { ko: "글자 모양: {0}", en: "Character shape: {0}" },
   status_font_sub: { ko: "글꼴 대체 {0}", en: "{0} font substituted" },

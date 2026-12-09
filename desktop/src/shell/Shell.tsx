@@ -36,7 +36,7 @@ import {
 } from "./shellState";
 import { Slot, useSlotsVersion } from "./Slot";
 import { StartTab } from "./StartTab";
-import { activateTab, closeTab, installTabSync, openStartTab, pinTab, restoreTabs } from "./tabs";
+import { activateTab, closeTab, installTabSync, openDocumentPath, openStartTab, pinTab, restoreTabs } from "./tabs";
 import { paneTabTid, statusTid, tabCloseTid, TID } from "./testids";
 import "./shell.css";
 
@@ -493,13 +493,27 @@ function FailedCanvas({ tab }: { tab: Extract<Tab, { kind: "failed" }> }) {
   const isHwp = /\.hwp$/i.test(tab.name);
   const code = tab.error?.code ?? "";
   const known = code ? errorCodeMessage(code, lang) : "";
+  const unknownFallback = errorCodeMessage("", lang);
+  const hasKnownMessage = Boolean(known && known !== code && known !== unknownFallback);
+  const primaryText = hasKnownMessage ? known : S.t("shell_doc_failed", lang);
   return (
     <div className="sh-canvas sh-canvas--state" data-testid={TID.docFailed}>
       <div className="sh-desk sh-desk--message">
         <div className="sh-message">
-          <p className="sh-message-text">{S.t("shell_doc_failed", lang)}</p>
+          <p className="sh-message-text" data-testid="doc-failed-message">{primaryText}</p>
           {isHwp ? <p className="sh-message-sub">{S.t("shell_doc_failed_hwp", lang)}</p> : null}
           <div className="sh-message-actions">
+            {tab.path ? (
+              <Btn
+                variant="primary"
+                testId="doc-failed-retry"
+                onClick={() => {
+                  if (tab.path) void openDocumentPath(tab.path, { name: tab.name, replaceTabId: tab.id });
+                }}
+              >
+                {S.t("shell_doc_retry", lang)}
+              </Btn>
+            ) : null}
             <Btn
               testId="doc-failed-open-other"
               onClick={() => {
@@ -516,7 +530,7 @@ function FailedCanvas({ tab }: { tab: Extract<Tab, { kind: "failed" }> }) {
           {open ? (
             <dl className="sh-details" data-testid="doc-failed-detail">
               <dt>{tab.name}</dt>
-              {known && known !== code ? <dd>{known}</dd> : null}
+              {hasKnownMessage && primaryText !== known ? <dd>{known}</dd> : null}
               {code ? <dd className="sh-mono">{code}</dd> : null}
               {tab.error?.message ? <dd className="sh-mono">{tab.error.message}</dd> : null}
             </dl>

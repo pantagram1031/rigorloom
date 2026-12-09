@@ -538,13 +538,99 @@ def _find_bundle(bundles_dir: Path, name: str) -> Path:
     return candidates[0]
 
 
+def _default_state_home() -> Path:
+    try:
+        from .rt_paths import state_home
+    except ImportError:
+        from rt_paths import state_home
+    return state_home()
+
+
+def resolve_default_engine_root() -> Path:
+    """Resolve the default engine install directory when --engine-root is omitted."""
+    env = os.environ.get("RIGORLOOM_ENGINE_ROOT")
+    if env and env.strip():
+        return Path(env.strip()).expanduser()
+    return _default_state_home() / "engine"
+
+
+def _dir_has_core_bundle(path: Path) -> bool:
+    if not path.is_dir():
+        return False
+    return (path / "rigorloom-core.zip").is_file() or any(path.glob("rigorloom-core-*.zip"))
+
+
+def resolve_default_bundles_dir() -> Path | None:
+    """Locate a default bundles directory containing a core bundle, if one exists."""
+    env = os.environ.get("RIGORLOOM_BUNDLES_DIR")
+    if env and env.strip():
+        candidate = Path(env.strip()).expanduser()
+        return candidate if candidate.is_dir() else None
+    candidates = [
+        Path.cwd() / "bundles",
+        Path.cwd() / "dist" / "bundles",
+        _default_state_home() / "bundles",
+    ]
+    for candidate in candidates:
+        if _dir_has_core_bundle(candidate):
+            return candidate
+    return None
+
+
+def _localized_install_guidance(default_engine_root: Path) -> str:
+    lang = (os.environ.get("RIGORLOOM_LANG") or os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
+    is_en = lang.startswith("en")
+    if is_en:
+        return (
+            "Could not find Rigorloom engine bundle zips in the default locations.\n"
+            "Provide the bundle directory and target engine directory, or check your current setup:\n"
+            f"  rigorloom install --engine-root {default_engine_root} --bundles-dir <BUNDLES_DIR>\n"
+            "  rigorloom doctor"
+        )
+    return (
+        "기본 경로에서 Rigorloom 문서 엔진 번들(.zip)을 찾지 못했습니다.\n"
+        "번들 폴더와 설치 경로를 지정해 설치하거나, 현재 상태를 점검하세요:\n"
+        f"  rigorloom install --engine-root {default_engine_root} --bundles-dir <번들_폴더>\n"
+        "  rigorloom doctor"
+    )
+
+
 def run_install(args: argparse.Namespace) -> int:
     """Execute consumer install workflow."""
     staging_dir: Path | None = None
     lock: SiblingLock | None = None
     try:
-        engine_root = Path(args.engine_root).resolve()
-        bundles_dir = Path(args.bundles_dir).resolve()
+        raw_engine_root = getattr(args, "install_engine_root", None) or getattr(args, "engine_root", None)
+        raw_bundles_dir = getattr(args, "bundles_dir", None)
+
+        default_engine_root = resolve_default_engine_root()
+        if raw_engine_root is None:
+            engine_root = default_engine_root.resolve()
+        else:
+            engine_root = Path(raw_engine_root).expanduser().resolve()
+
+        if raw_bundles_dir is None:
+            discovered_bundles = resolve_default_bundles_dir()
+            if discovered_bundles is None:
+                guidance = _localized_install_guidance(default_engine_root)
+                sys.stderr.write(guidance + "\n")
+                sys.stderr.flush()
+                return _emit({
+                    "ok": False,
+                    "command": "install",
+                    "error": {
+                        "code": "bundles_not_found",
+                        "message": guidance,
+                        "data": {
+                            "defaultEngineRoot": str(default_engine_root),
+                            "nextCommand": "rigorloom doctor",
+                        },
+                    },
+                }, EXIT_USAGE)
+            bundles_dir = discovered_bundles.resolve()
+        else:
+            bundles_dir = Path(raw_bundles_dir).expanduser().resolve()
+
         forbidden_roots = _confirmed_rigorloom_checkout_roots(engine_root)
 
         if not bundles_dir.is_dir():

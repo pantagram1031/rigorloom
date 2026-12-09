@@ -132,15 +132,18 @@ export function land(sessionId: string): void {
 // ---------------------------------------------------------------------------
 // Opening, with a tab that appears at once and keeps the file name on failure.
 
-function beginOpening(name: string, path?: string): string {
+function beginOpening(name: string, path?: string, replaceTabId?: string): string {
   const id = `opening:${(openingSeq += 1)}`;
   const s = getShell();
   const tab: Tab = { kind: "opening", id, name: plainName(name), path };
+  const replaceAt = replaceTabId ? s.tabs.findIndex((t) => t.id === replaceTabId) : -1;
   const startAt = s.tabs.findIndex((t) => t.kind === "start");
   const tabs =
-    startAt >= 0 && s.activeTab === "start"
-      ? [...s.tabs.slice(0, startAt), tab, ...s.tabs.slice(startAt + 1)]
-      : [...s.tabs, tab];
+    replaceAt >= 0
+      ? [...s.tabs.slice(0, replaceAt), tab, ...s.tabs.slice(replaceAt + 1)]
+      : startAt >= 0 && s.activeTab === "start"
+        ? [...s.tabs.slice(0, startAt), tab, ...s.tabs.slice(startAt + 1)]
+        : [...s.tabs, tab];
   setShell({ tabs, activeTab: id, narrowSheetExpanded: false });
   if (getState().activeSessionId !== null) setState({ activeSessionId: null });
   pendingOpening = id;
@@ -160,14 +163,20 @@ function failOpening(id: string, error: RuntimeError | null) {
 }
 
 /** Open a file by path (Tauri, recents, samples, the 파일 pane). */
-export async function openDocumentPath(path: string, opts: { name?: string; preview?: boolean } = {}): Promise<string | null> {
+export async function openDocumentPath(
+  path: string,
+  opts: { name?: string; preview?: boolean; replaceTabId?: string } = {},
+): Promise<string | null> {
   const current = getState();
   const existing = findSessionByPath(current.sessions, current.openedPaths, path);
   if (existing) {
+    if (opts.replaceTabId) {
+      pendingOpening = opts.replaceTabId;
+    }
     showDocument(existing.sessionId, { preview: opts.preview });
     return existing.sessionId;
   }
-  const id = beginOpening(opts.name ?? pathBasename(path), path);
+  const id = beginOpening(opts.name ?? pathBasename(path), path, opts.replaceTabId);
   setState({ inspectError: null });
   const sid = await openPath(path);
   if (sid === null) {
@@ -251,6 +260,9 @@ export async function restoreTabs(): Promise<void> {
     prefs = await rt.loadPrefs();
   } catch {
     return;
+  }
+  if (typeof prefs.docFolder === "string" && prefs.docFolder.trim().length > 0) {
+    setShell({ docFolder: prefs.docFolder });
   }
   const sessions = new Set(getState().sessions.map((s) => s.sessionId));
   const saved = Array.isArray(prefs.shellTabs) ? (prefs.shellTabs as unknown[]) : [];

@@ -60,11 +60,41 @@ def test_install_help_exits_zero():
     assert exc.value.code == 0
 
 
-def test_install_missing_required_args_exits_two():
-    """`rigorloom install` without --engine-root/--bundles-dir exits 2."""
-    with pytest.raises(SystemExit) as exc:
-        cli.main(["install"])
-    assert exc.value.code == 2
+def test_install_missing_required_args_exits_two(tmp_path, monkeypatch):
+    """`rigorloom install` without bundles prints localized guidance + doctor and exits 2."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("RIGORLOOM_BUNDLES_DIR", raising=False)
+    monkeypatch.delenv("RIGORLOOM_ENGINE_ROOT", raising=False)
+    monkeypatch.setenv("RIGORLOOM_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("RIGORLOOM_LANG", "en")
+    out_buf = io.StringIO()
+    err_buf = io.StringIO()
+    with patch("sys.stdout", out_buf), patch("sys.stderr", err_buf):
+        code = cli.main(["install"])
+    assert code == 2
+    assert "rigorloom doctor" in err_buf.getvalue()
+    assert "the following arguments are required" not in err_buf.getvalue()
+    payload = json.loads(out_buf.getvalue())
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "bundles_not_found"
+    assert payload["error"]["data"]["nextCommand"] == "rigorloom doctor"
+
+
+def test_install_bare_uses_default_env_paths(tmp_path, monkeypatch):
+    """`rigorloom install` resolves default engine/bundle paths when available."""
+    bundles_dir = tmp_path / "bundles"
+    bundles_dir.mkdir()
+    engine_root = tmp_path / "default-engine"
+    monkeypatch.setenv("RIGORLOOM_BUNDLES_DIR", str(bundles_dir))
+    monkeypatch.setenv("RIGORLOOM_ENGINE_ROOT", str(engine_root))
+    out_buf = io.StringIO()
+    with patch("sys.stdout", out_buf):
+        code = cli.main(["install"])
+    assert code == 2
+    payload = json.loads(out_buf.getvalue())
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "invalid_params"
+    assert str(bundles_dir) in payload["error"]["message"]
 
 
 def test_non_install_still_requires_root():

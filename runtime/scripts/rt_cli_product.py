@@ -159,6 +159,9 @@ VERB_HELP = {
                  "rigorloom convert 보고서.hwpx --to docx -o 보고서.docx")),
     "guide": ("공문·보고서·양식 작성 안내를 봅니다. 주제 없이 실행하면 주제 목록이 나옵니다.",
               ("rigorloom guide", "rigorloom guide gongmun")),
+    "install": ("문서 엔진과 모듈 번들을 설치합니다. 인자를 생략하면 기본 경로를 확인하거나 설치 안내와 rigorloom doctor 명령을 표시합니다.",
+                ("rigorloom install",
+                 "rigorloom install --engine-root <설치_경로> --bundles-dir <번들_폴더>")),
 }
 
 
