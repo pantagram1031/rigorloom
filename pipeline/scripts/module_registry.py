@@ -264,11 +264,15 @@ def parse_yaml_subset(text: str, where: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def project_version(pyproject: Path = DEFAULT_PYPROJECT) -> str:
-    """Read [project].version from pyproject.toml (the single version source)."""
+    """Read [project].version from pyproject.toml, or installed package metadata."""
     try:
         text = pyproject.read_text(encoding="utf-8")
     except OSError as exc:
-        raise ModuleError(f"cannot read project version: {pyproject}: {exc}") from exc
+        try:
+            from importlib.metadata import version as dist_version
+            return str(dist_version("rigorloom"))
+        except Exception:  # noqa: BLE001
+            raise ModuleError(f"cannot read project version: {pyproject}: {exc}") from exc
     try:
         import tomllib
         version = tomllib.loads(text).get("project", {}).get("version")

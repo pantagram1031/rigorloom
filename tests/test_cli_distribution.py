@@ -47,9 +47,8 @@ except ModuleNotFoundError:  # pragma: no cover - 3.10 has no tomllib
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 
-#: The one package the wheel is allowed to carry, and where it lives in the
-#: checkout. Both halves are asserted against pyproject.toml, so renaming one
-#: without the other fails here rather than in someone's install.
+#: The namespaced package root the wheel is allowed to carry, and where the
+#: runtime layer lives in the checkout.
 WHEEL_PACKAGE = "rigorloom_runtime"
 WHEEL_PACKAGE_DIR = "runtime/scripts"
 STYLE_PACKS_PACKAGE = "rigorloom_runtime.style_packs"
@@ -59,21 +58,18 @@ STYLE_PACKS_DIR = "runtime/style_packs"
 CONSOLE_SCRIPT = "rigorloom"
 CONSOLE_TARGET = f"{WHEEL_PACKAGE}.cli:main"
 
-#: Top-level checkout directories that must never reach an installed wheel.
-#: ``modules``/``skill`` are here because they belong to the OTHER distribution
-#: path; ``tests``/``qa``/``evals`` because a user installs a product, not a
-#: harness; ``archive``/``desktop`` because they are unshipped work.
-FORBIDDEN_TOP_LEVEL = (
-    "adapters", "agenthost", "archive", "desktop", "docs", "engine", "evals",
-    "examples", "modules", "pipeline", "qa", "scripts", "skill", "studio",
-    "tests", "workspaces",
+#: Private, unreleased, or harness directories that must never reach an
+#: installed wheel (at top-level or nested under rigorloom_runtime).
+FORBIDDEN_DIRS = (
+    "adapters", "agenthost", "archive", "desktop", "docs", "evals",
+    "examples", "qa", "tests", "workspaces",
 )
 
 #: Evidence and corpus extensions. A wheel carrying one of these is shipping
 #: somebody's document, which is a privacy failure before it is a size one.
 FORBIDDEN_SUFFIXES = (
     ".hwp", ".hwpx", ".docx", ".pdf", ".png", ".jpg", ".jpeg", ".zip",
-    ".jsonl", ".yaml", ".yml",
+    ".jsonl",
 )
 
 BUILD_TIMEOUT = 600
@@ -248,10 +244,17 @@ def test_pyproject_pins_an_explicit_package_allowlist():
     """Automatic discovery over a flat layout is the bug this replaces."""
     config = _pyproject()
     setuptools_table = config.get("tool", {}).get("setuptools", {})
-    assert setuptools_table.get("packages") == [WHEEL_PACKAGE, STYLE_PACKS_PACKAGE], (
-        "the wheel must name its packages explicitly; automatic discovery "
-        "either refuses this flat layout or sweeps every top-level directory "
-        "into the distribution")
+    packages = setuptools_table.get("packages") or []
+    assert WHEEL_PACKAGE in packages
+    assert STYLE_PACKS_PACKAGE in packages
+    assert f"{WHEEL_PACKAGE}._bundled.engine.scripts" in packages
+    assert f"{WHEEL_PACKAGE}._bundled.pipeline.scripts" in packages
+    assert f"{WHEEL_PACKAGE}._bundled.modules.style" in packages
+    assert f"{WHEEL_PACKAGE}._bundled.modules.report" in packages
+    assert all(
+        pkg == WHEEL_PACKAGE or pkg.startswith(f"{WHEEL_PACKAGE}.")
+        for pkg in packages
+    ), f"every wheel package must stay under {WHEEL_PACKAGE}: {packages}"
     package_dir = setuptools_table.get("package-dir", {})
     assert package_dir.get(WHEEL_PACKAGE) == WHEEL_PACKAGE_DIR, (
         f"{WHEEL_PACKAGE} must map to {WHEEL_PACKAGE_DIR}, the Runtime layer "
@@ -259,6 +262,10 @@ def test_pyproject_pins_an_explicit_package_allowlist():
     assert package_dir.get(STYLE_PACKS_PACKAGE) == STYLE_PACKS_DIR, (
         f"{STYLE_PACKS_PACKAGE} must map to {STYLE_PACKS_DIR}, so the "
         "installed CLI can resolve document-type style packs")
+    for pkg, mapped in package_dir.items():
+        top = mapped.split("/", 1)[0]
+        assert top not in ("qa", "evals", "desktop", "agenthost"), (
+            f"forbidden directory {top} mapped in package-dir for {pkg}")
     assert setuptools_table.get("include-package-data") is False, (
         "include-package-data must be explicitly false: the allowlist is the "
         "package list, and data sweeping would defeat it")
@@ -299,7 +306,7 @@ def test_wheel_inventory_is_narrow(built_wheel):
         f"{sorted(tops - ({WHEEL_PACKAGE} | allowed_dist_info))}")
 
     lowered = [name.lower() for name in names]
-    for forbidden in FORBIDDEN_TOP_LEVEL:
+    for forbidden in FORBIDDEN_DIRS:
         assert not any(part == forbidden
                        for name in lowered for part in name.split("/")[:-1]), (
             f"the wheel reaches into {forbidden}/")
@@ -310,13 +317,41 @@ def test_wheel_inventory_is_narrow(built_wheel):
                    for name in lowered), "the wheel ships bytecode"
 
 
+def test_wheel_passes_privacy_scan(installed_site):
+    """The unpacked wheel must pass privacy_scan with zero HARD findings."""
+    scripts = REPO_ROOT / "pipeline" / "scripts"
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import privacy_scan
+    findings = privacy_scan.scan_tree(installed_site.resolve(), None)
+    hard = [f for f in findings if f["severity"] == "HARD"]
+    assert not hard, f"privacy_scan HARD findings in wheel: {hard[:10]}"
+
+
 def test_wheel_excludes_the_zip_bundle_path(built_wheel):
-    """The other distribution system must not be swept in as a side effect."""
+    """The standalone ZIP installer/cleanroom scripts must not be swept in."""
     with zipfile.ZipFile(built_wheel) as archive:
         names = "\n".join(archive.namelist())
     for marker in ("package_module.py", "sync_local.py", "cleanroom.py",
-                   "SKILL.md", "module.yaml"):
+                   "SKILL.md"):
         assert marker not in names, f"the wheel swept in {marker}"
+
+
+def test_wheel_carries_bundled_engine_and_modules(built_wheel):
+    """The wheel bundles core engine, pipeline scripts, and default modules."""
+    with zipfile.ZipFile(built_wheel) as archive:
+        names = set(archive.namelist())
+    for expected in (
+        f"{WHEEL_PACKAGE}/bundled_enabled.yaml",
+        f"{WHEEL_PACKAGE}/_bundled/engine/scripts/form_inspect.py",
+        f"{WHEEL_PACKAGE}/_bundled/engine/scripts/preedit.py",
+        f"{WHEEL_PACKAGE}/_bundled/pipeline/scripts/check_residue.py",
+        f"{WHEEL_PACKAGE}/_bundled/pipeline/scripts/module_registry.py",
+        f"{WHEEL_PACKAGE}/_bundled/modules/style/module.yaml",
+        f"{WHEEL_PACKAGE}/_bundled/modules/report/module.yaml",
+        f"{WHEEL_PACKAGE}/_bundled/modules/gongmun/module.yaml",
+    ):
+        assert expected in names, f"{expected} is missing from the wheel"
 
 
 def test_wheel_carries_the_runtime_cli(built_wheel):
@@ -391,14 +426,14 @@ def test_installed_capabilities_emits_one_json_document(installed_cli, tmp_path)
         payload["result"]["methods"], "no method roster reported"
 
 
-def test_installed_capabilities_never_claims_a_missing_resource(installed_cli,
-                                                                tmp_path):
-    """Requirement 4: absence is reported with a reason, never as availability.
+def test_installed_capabilities_resolves_bundled_engine_and_modules(installed_cli,
+                                                                   tmp_path):
+    """Requirement 1: bundled engine and modules resolve without --engine-root.
 
-    The wheel deliberately omits ``engine/`` and ``pipeline/`` — they belong to
-    the checkout, not to the CLI distribution — so a wheel-only install MUST
-    report those tools unavailable. A build that claimed them would send a
-    caller down a COM path that cannot exist.
+    The self-contained wheel bundles ``engine/scripts``, ``pipeline/scripts``,
+    and the default distribution modules under ``rigorloom_runtime._bundled``.
+    Anything still unavailable (such as Windows COM or optional engines) must
+    still report a reason.
     """
     root = tmp_path / "root"
     result = _run([str(installed_cli), "--root", str(root), "capabilities"])
@@ -407,13 +442,14 @@ def test_installed_capabilities_never_claims_a_missing_resource(installed_cli,
 
     for tool in ("form_inspect", "preedit", "check_residue"):
         row = snapshot["tools"][tool]
-        assert row["state"] == "unavailable", (
-            f"a wheel-only install claims {tool} is {row['state']}, but the "
-            "wheel ships no engine/ or pipeline/ scripts")
-        assert row["reason"], f"{tool} is unavailable with no reason given"
+        assert row["state"] == "available", (
+            f"self-contained wheel should resolve {tool}, got {row}")
+        assert row["path"], f"{tool} is available with no path"
 
-    assert snapshot["modules"]["state"] == "unavailable"
-    assert snapshot["modules"]["reason"], "modules unavailable with no reason"
+    assert snapshot["modules"]["state"] == "ready", (
+        f"self-contained wheel should resolve bundled modules, got {snapshot['modules']}")
+    assert "style" in snapshot["modules"]["enabled"]
+    assert "report" in snapshot["modules"]["enabled"]
 
     negative = {"unavailable", "no", "not_established", "false"}
     unexplained = []
@@ -431,6 +467,18 @@ def test_installed_capabilities_never_claims_a_missing_resource(installed_cli,
 
     walk(snapshot)
     assert not unexplained, f"unavailable without a reason: {unexplained}"
+
+
+def test_installed_mcp_list_tools(installed_cli):
+    """``rigorloom mcp --list-tools`` prints all 11 document tools and exits 0."""
+    result = _run([str(installed_cli), "mcp", "--list-tools"])
+    assert result.returncode == 0, (
+        f"mcp --list-tools exited {result.returncode}:\n{result.stdout}\n{result.stderr}")
+    payload = json.loads(result.stdout)
+    names = [t["name"] for t in payload["tools"]]
+    expected = ["open", "read", "find", "edit", "fill", "new",
+                "preview", "check", "save", "changes", "guide"]
+    assert names == expected, f"unexpected MCP tool list: {names}"
 
 
 def test_installed_cli_refuses_a_missing_root(installed_cli):

@@ -1,8 +1,11 @@
 name: Release
 
-# Manual only. Tags the given commit and publishes a GitHub release whose
-# notes are docs/release-<version>.md as of that commit.
+# Tags the given commit (workflow_dispatch) and publishes a GitHub release,
+# and builds + publishes the self-contained wheel to PyPI on release tags.
 on:
+  push:
+    tags:
+      - "v*.*.*"
   workflow_dispatch:
     inputs:
       version:
@@ -20,6 +23,7 @@ permissions:
 
 jobs:
   publish:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,3 +59,26 @@ jobs:
             --target "$TARGET" \
             --title "$TITLE" \
             --notes-file "docs/release-$VERSION.md"
+
+  publish-pypi:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build and test tools
+        run: python -m pip install --upgrade pip build pytest pyyaml jsonschema
+      - name: Verify wheel distribution and privacy gates
+        run: |
+          python pipeline/scripts/privacy_scan.py .
+          python -m pytest tests/test_cli_distribution.py -v
+      - name: Build self-contained wheel
+        run: python -m build --wheel --outdir dist
+      - name: Publish wheel to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

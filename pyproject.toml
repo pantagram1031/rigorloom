@@ -70,16 +70,36 @@ markers = [
 # flat-layout" -- and any fix that merely silences that refusal would ship
 # unreleased desktop work, the QA corpus, and other people's evidence.
 #
-# So the wheel carries exactly one package: the Runtime layer, installed under a
-# namespaced name because ``runtime`` is far too generic to own in site-packages.
-# Everything else stays a checkout concern and is reported unavailable at
-# runtime with a reason (see EngineTools.availability), never silently claimed.
-#
-# This does NOT replace the module/skill ZIP distribution
-# (scripts/package_module.py, scripts/sync_local.py, evals/cleanroom.py). That
-# path ships module payloads and skill fragments; this one ships a command.
+# Everything shipped in the wheel lives under the namespaced ``rigorloom_runtime``
+# package so site-packages is never polluted with generic top-level names. The
+# bundled engine, pipeline core, and default distribution modules live under
+# ``rigorloom_runtime._bundled`` and are resolved automatically at runtime when
+# running from an installed wheel (no ``--engine-root`` or manual ZIP unpacking).
+# Unreleased or private directories (``qa``, ``evals``, ``desktop``,
+# ``agenthost``) and test suites remain strictly excluded.
 [tool.setuptools]
-packages = ["rigorloom_runtime", "rigorloom_runtime.style_packs"]
+packages = [
+    "rigorloom_runtime",
+    "rigorloom_runtime.style_packs",
+    "rigorloom_runtime._bundled.engine.scripts",
+    "rigorloom_runtime._bundled.engine.references.fonts",
+    "rigorloom_runtime._bundled.engine.references.fonts.family_map",
+    "rigorloom_runtime._bundled.pipeline.scripts",
+    "rigorloom_runtime._bundled.pipeline.adapters_impl",
+    "rigorloom_runtime._bundled.pipeline.references",
+    "rigorloom_runtime._bundled.modules.style",
+    "rigorloom_runtime._bundled.modules.style.scripts",
+    "rigorloom_runtime._bundled.modules.report",
+    "rigorloom_runtime._bundled.modules.report.scripts",
+    "rigorloom_runtime._bundled.modules.gongmun",
+    "rigorloom_runtime._bundled.modules.gongmun.scripts",
+    "rigorloom_runtime._bundled.modules.grant",
+    "rigorloom_runtime._bundled.modules.grant.scripts",
+    "rigorloom_runtime._bundled.modules.hr",
+    "rigorloom_runtime._bundled.modules.hr.scripts",
+    "rigorloom_runtime._bundled.modules.minwon",
+    "rigorloom_runtime._bundled.modules.minwon.scripts",
+]
 # Explicitly false: the package list is the whole allowlist, and data sweeping
 # would quietly widen it again.
 include-package-data = false
@@ -87,8 +107,82 @@ include-package-data = false
 [tool.setuptools.package-dir]
 rigorloom_runtime = "runtime/scripts"
 "rigorloom_runtime.style_packs" = "runtime/style_packs"
+"rigorloom_runtime._bundled.engine.scripts" = "engine/scripts"
+"rigorloom_runtime._bundled.engine.references.fonts" = "engine/references/fonts"
+"rigorloom_runtime._bundled.engine.references.fonts.family_map" = "engine/references/fonts/family-map"
+"rigorloom_runtime._bundled.pipeline.scripts" = "pipeline/scripts"
+"rigorloom_runtime._bundled.pipeline.adapters_impl" = "pipeline/adapters_impl"
+"rigorloom_runtime._bundled.pipeline.references" = "pipeline/references"
+"rigorloom_runtime._bundled.modules.style" = "modules/style"
+"rigorloom_runtime._bundled.modules.style.scripts" = "modules/style/scripts"
+"rigorloom_runtime._bundled.modules.report" = "modules/report"
+"rigorloom_runtime._bundled.modules.report.scripts" = "modules/report/scripts"
+"rigorloom_runtime._bundled.modules.gongmun" = "modules/gongmun"
+"rigorloom_runtime._bundled.modules.gongmun.scripts" = "modules/gongmun/scripts"
+"rigorloom_runtime._bundled.modules.grant" = "modules/grant"
+"rigorloom_runtime._bundled.modules.grant.scripts" = "modules/grant/scripts"
+"rigorloom_runtime._bundled.modules.hr" = "modules/hr"
+"rigorloom_runtime._bundled.modules.hr.scripts" = "modules/hr/scripts"
+"rigorloom_runtime._bundled.modules.minwon" = "modules/minwon"
+"rigorloom_runtime._bundled.modules.minwon.scripts" = "modules/minwon/scripts"
 
 [tool.setuptools.package-data]
 # knowledge/*.md: the guide tool's topics and the MCP server instructions.
-rigorloom_runtime = ["ui_dist/*", "ui_dist/assets/*", "knowledge/*.md"]
+# bundled_enabled.yaml: default enabled module list for wheel installs.
+rigorloom_runtime = ["ui_dist/*", "ui_dist/assets/*", "knowledge/*.md", "bundled_enabled.yaml"]
 "rigorloom_runtime.style_packs" = ["*.json"]
+"rigorloom_runtime._bundled.engine.references.fonts" = ["LICENSES.md"]
+"rigorloom_runtime._bundled.engine.references.fonts.family_map" = ["*.ttf", "OFL.txt"]
+"rigorloom_runtime._bundled.pipeline.references" = [
+    "*.json", "*.md", "*.yaml",
+    "hwp_java/*",
+    "hwp_semantic_oracle/*",
+    "preference_packs/*.json",
+    "preference_packs/defaults/*.json",
+    "prompts/*.md",
+]
+"rigorloom_runtime._bundled.modules.style" = [
+    "module.yaml", "README.md",
+    "references/*.md",
+    "skill/*.md",
+]
+"rigorloom_runtime._bundled.modules.report" = [
+    "module.yaml",
+    "references/*.yaml",
+    "references/playbooks/*.md",
+    "references/preference_packs/*.json",
+    "references/preference_packs/defaults/*.json",
+    "skill/*.md",
+    "skill/references/*.md",
+    "studio/*",
+]
+"rigorloom_runtime._bundled.modules.gongmun" = [
+    "module.yaml",
+    "references/*.json",
+    "references/preference_packs/*.json",
+    "references/preference_packs/defaults/*.json",
+    "references/visual_expectations/*.json",
+    "skill/*.md",
+    "skill/references/*.md",
+]
+"rigorloom_runtime._bundled.modules.grant" = [
+    "module.yaml",
+    "references/*.json",
+    "references/visual_expectations/*.json",
+    "skill/*.md",
+    "skill/references/*.md",
+]
+"rigorloom_runtime._bundled.modules.hr" = [
+    "module.yaml",
+    "references/*.json",
+    "references/visual_expectations/*.json",
+    "skill/*.md",
+    "skill/references/*.md",
+]
+"rigorloom_runtime._bundled.modules.minwon" = [
+    "module.yaml",
+    "references/*.json",
+    "references/visual_expectations/*.json",
+    "skill/*.md",
+    "skill/references/*.md",
+]

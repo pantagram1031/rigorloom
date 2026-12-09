@@ -3001,7 +3001,10 @@ def _md_lines(md):
 
 def _eqn_module():
     here = Path(__file__).resolve()
-    for cand in (here.parents[2] / "engine" / "scripts" / "eqn.py",):
+    for cand in (
+        here.parents[2] / "engine" / "scripts" / "eqn.py",
+        here.parent / "_bundled" / "engine" / "scripts" / "eqn.py",
+    ):
         if cand.is_file():
             spec = importlib.util.spec_from_file_location("_rigorloom_eqn", str(cand))
             mod = importlib.util.module_from_spec(spec)

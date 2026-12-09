@@ -152,7 +152,8 @@ def normalizer():
     was tuned.
     """
     try:
-        pipeline = Path(__file__).resolve().parents[2] / "pipeline" / "scripts"
+        from rt_engine import DEFAULT_ENGINE_ROOT
+        pipeline = Path(DEFAULT_ENGINE_ROOT) / "pipeline" / "scripts"
         if str(pipeline) not in sys.path:
             sys.path.insert(0, str(pipeline))
         from check_residue import normalize_text
