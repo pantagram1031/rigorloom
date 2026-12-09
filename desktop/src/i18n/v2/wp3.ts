@@ -31,7 +31,19 @@ export const WP3_VOCABULARY = {
   canvas_stepper_short: { ko: "{0} / {1}", en: "{0} / {1}" },
   canvas_stepper_prev: { ko: "이전 변경", en: "Previous change" },
   canvas_stepper_next: { ko: "다음 변경", en: "Next change" },
+  canvas_undo_tooltip: { ko: "실행 취소 (Ctrl+Z)", en: "Undo (Ctrl+Z)" },
+  canvas_redo_tooltip: { ko: "다시 실행 (Ctrl+Shift+Z)", en: "Redo (Ctrl+Shift+Z)" },
   canvas_export: { ko: "내보내기", en: "Export" },
+
+  // Unified queue & review history feedback (honest pre-approval queue wording)
+  history_undo_edit: { ko: "대기열에서 되돌림 · {0}", en: "Undid queued edit · {0}" },
+  history_undo_edit_generic: { ko: "대기열에서 되돌림", en: "Undid queued edit" },
+  history_redo_edit: { ko: "대기열에 다시 넣음 · {0}", en: "Redid queued edit · {0}" },
+  history_redo_edit_generic: { ko: "대기열에 다시 넣음", en: "Redid queued edit" },
+  history_undo_batch: { ko: "대기열에서 {0}건 되돌림", en: "Undid {0} queued edits" },
+  history_redo_batch: { ko: "대기열에 {0}건 다시 넣음", en: "Redid {0} queued edits" },
+  history_undo_decision: { ko: "검토 결정을 되돌림", en: "Undid review decision" },
+  history_redo_decision: { ko: "검토 결정을 다시 적용함", en: "Redid review decision" },
 
   // Mark toolbar & mark states
   mark_accept: { ko: "받아들이기", en: "Accept" },
@@ -193,6 +205,8 @@ export const WP3_VOCABULARY = {
   cmd_zoom_out: { ko: "화면 축소", en: "Zoom out" },
   cmd_find: { ko: "문서에서 찾기", en: "Find in document" },
   cmd_replace: { ko: "찾아 바꾸기", en: "Find and replace" },
+  cmd_undo: { ko: "실행 취소", en: "Undo" },
+  cmd_redo: { ko: "다시 실행", en: "Redo" },
   cmd_open_blanks: { ko: "빈칸 목록 보기", en: "Show blanks pane" },
   cmd_open_outline: { ko: "개요 보기", en: "Show outline pane" },
 } as const satisfies Record<string, Wp3VocabEntry>;

@@ -108,6 +108,13 @@ function createStoreHarness() {
       queuedOps.splice(0, queuedOps.length, ...ops);
       return queued;
     },
+    removeOp: async (opId) => {
+      const idx = queuedOps.findIndex((op) => op.opId === opId);
+      if (idx >= 0) queuedOps.splice(idx, 1);
+    },
+    replaceQueueOps: async (ops) => {
+      queuedOps.splice(0, queuedOps.length, ...ops);
+    },
     undoQueuedOp: async (opId) => {
       const idx = queuedOps.findIndex((op) => op.opId === opId);
       if (idx >= 0) queuedOps.splice(idx, 1);
@@ -2217,5 +2224,334 @@ test("SeatEditor takes the coloured mirror when runs arrive before typing, never
     assert.equal(hookReact.renderWith("typed", () => SeatEditor(props({ runs }))).type, "input");
   } finally {
     globalThis.window = previousWindow;
+  }
+});
+
+test("unified history: multi-step same-cell edit undo restores earlier value then removes op, and redo replays in order", async () => {
+  const { actions, controller, queuedOps, store } = loadWp3Stack();
+
+  // Fill cell A (0,0,1), cell B (0,1,1), cell C (0,2,0), then edit cell A again.
+  actions.beginCellEditV2(0, 0, 1);
+  await actions.commitCellEditV2("첫 번째 값");
+  actions.beginCellEditV2(0, 1, 1);
+  await actions.commitCellEditV2("두 번째 칸");
+  actions.beginCellEditV2(0, 2, 0);
+  await actions.commitCellEditV2("세 번째 칸");
+  actions.beginCellEditV2(0, 0, 1);
+  await actions.commitCellEditV2("첫 번째 칸 수정");
+
+  assert.equal(queuedOps.length, 3);
+  assert.equal(store.queuedCellOpAt(store.getState(), 0, 0, 1)?.text, "첫 번째 칸 수정");
+  assert.equal(controller.getCanvasSlice().historyUndoStack.length, 4);
+  assert.equal(controller.getCanvasSlice().historyRedoStack.length, 0);
+
+  // First undo: cell A restores earlier queued text instead of deleting the op.
+  assert.equal(await actions.undoCanvasHistory(), true);
+  assert.equal(queuedOps.length, 3);
+  assert.equal(store.queuedCellOpAt(store.getState(), 0, 0, 1)?.text, "첫 번째 값");
+  assert.match(store.getState().toast?.text ?? "", /대기열에서 되돌림/);
+  assert.doesNotMatch(store.getState().toast?.text ?? "", /문서 되돌리기/);
+
+  // Second undo: removes cell C from draft.ops.
+  assert.equal(await actions.undoCanvasHistory(), true);
+  assert.equal(queuedOps.length, 2);
+  assert.equal(store.queuedCellOpAt(store.getState(), 0, 2, 0), null);
+
+  // Redo twice: replays cell C then cell A's second edit in exact order.
+  assert.equal(await actions.redoCanvasHistory(), true);
+  assert.equal(store.queuedCellOpAt(store.getState(), 0, 2, 0)?.text, "세 번째 칸");
+  assert.match(store.getState().toast?.text ?? "", /대기열에 다시 넣음/);
+  assert.equal(await actions.redoCanvasHistory(), true);
+  assert.equal(store.queuedCellOpAt(store.getState(), 0, 0, 1)?.text, "첫 번째 칸 수정");
+  assert.equal(controller.getCanvasSlice().historyRedoStack.length, 0);
+
+  // Undo all 4 steps down to empty queue, then verify redo is still available.
+  for (let i = 0; i < 4; i += 1) {
+    assert.equal(await actions.undoCanvasHistory(), true);
+  }
+  assert.equal(queuedOps.length, 0);
+  assert.equal(await actions.undoCanvasHistory(), false);
+  assert.equal(controller.getCanvasSlice().historyRedoStack.length, 4);
+});
+
+test("unified history: paragraph run edit undo and redo", async () => {
+  const { actions, queuedOps, store } = loadWp3Stack();
+  store.setState({
+    inlineEdit: { kind: "run", atPara: 3, run: 1, before: "원래 문장" },
+  });
+  await actions.commitEngineRunEdit("고친 문장", "고친 문장", false);
+  assert.equal(queuedOps.length, 1);
+  assert.equal(store.queuedRunOpAt(store.getState(), 3, 1)?.text, "고친 문장");
+
+  assert.equal(await actions.undoCanvasHistory(), true);
+  assert.equal(queuedOps.length, 0);
+
+  assert.equal(await actions.redoCanvasHistory(), true);
+  assert.equal(store.queuedRunOpAt(store.getState(), 3, 1)?.text, "고친 문장");
+});
+
+test("unified history: replaceAllFindMatches reverts and reapplies as one atomic batch", async () => {
+  const { actions, controller, queuedOps, store } = loadWp3Stack();
+  const matches = [
+    {
+      id: "m1", targetType: "cell", table: 0, row: 0, col: 1,
+      label: "칸 1", locationLabel: "표 1 1행 2열", text: "서울 본사", matchStart: 0, matchEnd: 2,
+    },
+    {
+      id: "m2", targetType: "cell", table: 0, row: 1, col: 1,
+      label: "칸 2", locationLabel: "표 1 2행 2열", text: "서울 지사", matchStart: 0, matchEnd: 2,
+    },
+    {
+      id: "m3", targetType: "cell", table: 0, row: 2, col: 0,
+      label: "칸 3", locationLabel: "표 1 3행 1열", text: "서울 센터", matchStart: 0, matchEnd: 2,
+    },
+  ];
+  const count = await actions.replaceAllFindMatches(matches, "서울", "부산");
+  assert.equal(count, 3);
+  assert.equal(queuedOps.length, 3);
+  assert.equal(controller.getCanvasSlice().historyUndoStack.length, 1);
+  assert.equal(controller.getCanvasSlice().historyUndoStack[0].kind, "batch");
+
+  // Single undo reverts all 3 ops at once.
+  assert.equal(await actions.undoCanvasHistory(), true);
+  assert.equal(queuedOps.length, 0);
+  assert.match(store.getState().toast?.text ?? "", /3건 되돌림/);
+
+  // Single redo reapplies all 3 ops at once.
+  assert.equal(await actions.redoCanvasHistory(), true);
+  assert.equal(queuedOps.length, 3);
+  assert.equal(store.queuedCellOpAt(store.getState(), 0, 0, 1)?.text, "부산 본사");
+  assert.equal(store.queuedCellOpAt(store.getState(), 0, 1, 1)?.text, "부산 지사");
+  assert.equal(store.queuedCellOpAt(store.getState(), 0, 2, 0)?.text, "부산 센터");
+});
+
+test("unified history: interleaved edits and review decisions, U decision-only undo, and stale decision skipping", async () => {
+  const { actions, controller, queuedOps, store } = loadWp3Stack();
+  const c1 = { id: "agent-1", contentHash: "h1", decision: "pending", isStale: false };
+  const c2 = { id: "agent-2", contentHash: "h2", decision: "pending", isStale: false };
+  controller.publishCanvasContext([c1, c2], null);
+
+  // Accept agent-1, then edit cell (0,0,1).
+  actions.decideCanvasItem("agent-1", "accepted");
+  assert.equal(controller.getCanvasSlice().decisions["agent-1"]?.decision, "accepted");
+
+  actions.beginCellEditV2(0, 0, 1);
+  await actions.commitCellEditV2("인접 칸 입력");
+  assert.equal(queuedOps.length, 1);
+  assert.equal(controller.getCanvasSlice().historyUndoStack.length, 2);
+
+  // First Ctrl+Z reverts cell edit; decision stays accepted.
+  assert.equal(await actions.undoCanvasHistory(), true);
+  assert.equal(queuedOps.length, 0);
+  assert.equal(controller.getCanvasSlice().decisions["agent-1"]?.decision, "accepted");
+
+  // Second Ctrl+Z reverts agent-1 decision to pending.
+  assert.equal(await actions.undoCanvasHistory(), true);
+  assert.equal(controller.getCanvasSlice().decisions["agent-1"], undefined);
+
+  // Redo twice: reapplies decision, then reapplies cell edit.
+  assert.equal(await actions.redoCanvasHistory(), true);
+  assert.equal(controller.getCanvasSlice().decisions["agent-1"]?.decision, "accepted");
+  assert.equal(await actions.redoCanvasHistory(), true);
+  assert.equal(store.queuedCellOpAt(store.getState(), 0, 0, 1)?.text, "인접 칸 입력");
+
+  // `U` (`restoreCanvasDecision`) pops the most recent decision while keeping edits intact.
+  const restoredId = controller.restoreCanvasDecision([c1, c2]);
+  assert.equal(restoredId, "agent-1");
+  assert.equal(controller.getCanvasSlice().decisions["agent-1"], undefined);
+  assert.equal(queuedOps.length, 1);
+  assert.equal(controller.getCanvasSlice().historyUndoStack.length, 1);
+  assert.equal(controller.getCanvasSlice().historyUndoStack[0].kind, "edit");
+
+  // Stale decision entries are skipped during undo.
+  actions.decideCanvasItem("agent-2", "rejected");
+  controller.publishCanvasContext([{ ...c2, contentHash: "h2-changed" }], null);
+  assert.equal(await actions.undoCanvasHistory(), true);
+  // Skipped stale agent-2 decision and undid the edit underneath!
+  assert.equal(queuedOps.length, 0);
+});
+
+test("unified history: 256-entry cap, redo clear on new commit, and clear on draft clear / head change / hash change", async () => {
+  const { actions, controller, store } = loadWp3Stack();
+
+  // Push 260 entries -> capped at 256.
+  for (let i = 0; i < 260; i += 1) {
+    controller.pushCanvasHistory({
+      kind: "edit",
+      changes: [{
+        prev: null,
+        next: { opId: `op-${i}`, kind: "fill_cell", table: 0, row: 0, col: 1, text: `v${i}`, before: "", origin: "user" },
+      }],
+    }, "sess-1");
+  }
+  assert.equal(controller.getCanvasSlice("sess-1").historyUndoStack.length, 256);
+
+  // Undo once, then commit a new edit -> historyRedoStack clears.
+  await actions.undoCanvasHistory();
+  assert.equal(controller.getCanvasSlice("sess-1").historyRedoStack.length, 1);
+  actions.beginCellEditV2(0, 0, 1);
+  await actions.commitCellEditV2("새 값");
+  assert.equal(controller.getCanvasSlice("sess-1").historyRedoStack.length, 0);
+
+  // Clearing draft to EMPTY_DRAFT clears both stacks.
+  await actions.undoCanvasHistory();
+  assert.ok(controller.getCanvasSlice("sess-1").historyRedoStack.length > 0);
+  store.setState({ draft: store.EMPTY_DRAFT });
+  assert.equal(controller.getCanvasSlice("sess-1").historyUndoStack.length, 0);
+  assert.equal(controller.getCanvasSlice("sess-1").historyRedoStack.length, 0);
+
+  // Binding to a different document hash clears both stacks.
+  actions.beginCellEditV2(0, 0, 1);
+  await actions.commitCellEditV2("해시 테스트");
+  assert.equal(controller.getCanvasSlice("sess-1").historyUndoStack.length, 1);
+  store.setState({
+    draft: { ...store.getState().draft, sessionId: "sess-1", boundSha256: "different-sha256" },
+  });
+  assert.equal(controller.getCanvasSlice("sess-1").historyUndoStack.length, 0);
+  assert.equal(controller.getCanvasSlice("sess-1").historyRedoStack.length, 0);
+
+  // Applying to a new head revision clears both stacks.
+  actions.beginCellEditV2(0, 0, 1);
+  await actions.commitCellEditV2("헤드 테스트");
+  assert.equal(controller.getCanvasSlice("sess-1").historyUndoStack.length, 1);
+  store.setState({
+    candidates: { "sess-1": [{ runId: "run-2", sha256: "sha-run-2" }] },
+    head: "run-2",
+  });
+  assert.equal(controller.getCanvasSlice("sess-1").historyUndoStack.length, 0);
+  assert.equal(controller.getCanvasSlice("sess-1").historyRedoStack.length, 0);
+});
+
+test("unified history: keyboard bindings, inEditable guard, command palette, and DocumentStrip buttons", async () => {
+  const stack = loadWp3Stack();
+  const { actions, bindings, commands, controller, keys, queuedOps, registerMod, shell, store, wp3 } = stack;
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  globalThis.window = { addEventListener() {}, removeEventListener() {} };
+  let modal = false;
+  globalThis.document = {
+    activeElement: null,
+    querySelector: () => (modal ? {} : null),
+  };
+  const off = bindings.installShellBindings();
+  try {
+    // Command palette registers canvas.undo and canvas.redo with Korean & English labels.
+    const undoCmd = commands.getCommand("canvas.undo");
+    const redoCmd = commands.getCommand("canvas.redo");
+    assert.ok(undoCmd);
+    assert.ok(redoCmd);
+    assert.equal(commands.commandTitle(undoCmd, "ko"), "실행 취소");
+    assert.equal(commands.commandTitle(undoCmd, "en"), "Undo");
+    assert.equal(commands.commandTitle(redoCmd, "ko"), "다시 실행");
+    assert.equal(commands.commandTitle(redoCmd, "en"), "Redo");
+    assert.equal(undoCmd.enabled(), false);
+    assert.equal(redoCmd.enabled(), false);
+
+    // Make an edit so undo stack has 1 entry.
+    actions.beginCellEditV2(0, 0, 1);
+    await actions.commitCellEditV2("키보드 테스트");
+    assert.equal(undoCmd.enabled(), true);
+    assert.equal(redoCmd.enabled(), false);
+
+    // Ctrl+Z inside <input> or <textarea> must NOT pop historyUndoStack (inEditable: false).
+    assert.equal(
+      keys.dispatch({ code: "KeyZ", ctrlKey: true, target: { tagName: "TEXTAREA" } }),
+      false,
+    );
+    assert.equal(
+      keys.dispatch({ code: "KeyZ", ctrlKey: true, target: { tagName: "INPUT", type: "text" } }),
+      false,
+    );
+    assert.equal(queuedOps.length, 1);
+
+    // Blocked when modal overlay is open.
+    modal = true;
+    assert.equal(keys.dispatch({ code: "KeyZ", ctrlKey: true }), false);
+    modal = false;
+
+    // Outside editable targets, Ctrl+Z undoes and Ctrl+Y / Ctrl+Shift+Z redoes.
+    assert.equal(keys.dispatch({ code: "KeyZ", ctrlKey: true }), true);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(queuedOps.length, 0);
+    assert.equal(keys.dispatch({ code: "KeyY", ctrlKey: true }), true);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(queuedOps.length, 1);
+    assert.equal(keys.dispatch({ code: "KeyZ", ctrlKey: true }), true);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(queuedOps.length, 0);
+    assert.equal(keys.dispatch({ code: "KeyZ", ctrlKey: true, shiftKey: true }), true);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(queuedOps.length, 1);
+
+    // DocumentStrip renders Undo & Redo buttons with tooltips, disabled states, and working onClick.
+    const hookReact = createHookRunner({ runEffects: false });
+    const storeWithHook = { ...store, useWorkspace: (sel) => sel(store.getState()) };
+    const { DocumentStrip } = loadTsModule("src/canvas/DocumentStrip.tsx", {
+      react: hookReact,
+      "./sourceCopy": { SOURCE_COPY: {} },
+      "../actions": { exportApplied: async () => true },
+      "../i18n/vocabulary": { errorCodeMessage: () => "" },
+      "../i18n/v2/wp3": wp3,
+      "../store": storeWithHook,
+      "../workspace/externalPlan": { buildRegionTextMap: () => new Map() },
+      "./actions": actions,
+      "./changes": { useCanvasChanges: () => [] },
+      "./controller": { ...controller, useCanvasSlice: (sid) => controller.getCanvasSlice(sid) },
+    });
+
+    const findByTestId = (node, id) => {
+      if (!node || typeof node !== "object") return null;
+      if (node.props?.["data-testid"] === id) return node;
+      const kids = node.props?.children;
+      const list = Array.isArray(kids) ? kids : kids ? [kids] : [];
+      for (const child of list) {
+        const hit = findByTestId(child, id);
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    const tree1 = hookReact.renderWith("strip-1", () => DocumentStrip({ sessionId: "sess-1" }));
+    const undoBtn1 = findByTestId(tree1, "strip-undo");
+    const redoBtn1 = findByTestId(tree1, "strip-redo");
+    assert.ok(undoBtn1);
+    assert.ok(redoBtn1);
+    assert.equal(undoBtn1.props.disabled, false);
+    assert.equal(redoBtn1.props.disabled, true);
+    assert.equal(undoBtn1.props.title, "실행 취소 (Ctrl+Z)");
+    assert.equal(redoBtn1.props.title, "다시 실행 (Ctrl+Shift+Z)");
+
+    // Clicking Undo button reverts the edit and enables Redo while disabling Undo.
+    undoBtn1.props.onClick();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(queuedOps.length, 0);
+
+    const tree2 = hookReact.renderWith("strip-2", () => DocumentStrip({ sessionId: "sess-1" }));
+    const undoBtn2 = findByTestId(tree2, "strip-undo");
+    const redoBtn2 = findByTestId(tree2, "strip-redo");
+    assert.equal(undoBtn2.props.disabled, true);
+    assert.equal(redoBtn2.props.disabled, false);
+
+    // Clicking Redo button reapplies the edit.
+    redoBtn2.props.onClick();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(queuedOps.length, 1);
+
+    // Clearing history with no changes or exportRunId collapses DocumentStrip to null
+    // so narrow viewports do not reserve an extra 30 px row at rest.
+    controller.clearCanvasHistory("sess-1");
+    const treeEmpty = hookReact.renderWith("strip-empty", () => DocumentStrip({ sessionId: "sess-1" }));
+    assert.equal(treeEmpty, null);
+
+    // Also verify shell tab switch preserves no key conflicts.
+    assert.deepEqual(keys.activeConflicts(), []);
+    shell.setShell({ activeTab: "start" });
+  } finally {
+    off();
+    registerMod.unregisterCanvasModule();
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
   }
 });

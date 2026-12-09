@@ -9,13 +9,45 @@ import type {
 } from "../model/page";
 import { recordDecision, type DecisionRecord } from "../model/changes";
 import type { RasterSource } from "../model/enginePage";
-import { defineDocSlice } from "../store";
+import {
+  activeSession,
+  defineDocSlice,
+  EMPTY_DRAFT,
+  getState,
+  headCandidate,
+  subscribeWorkspace,
+  type Draft,
+  type QueuedOp,
+  type WorkspaceState,
+} from "../store";
 
-export interface DecisionUndoEntry {
+export const CANVAS_HISTORY_LIMIT = 256;
+
+export interface QueueHistoryChange {
+  prev: QueuedOp | null;
+  next: QueuedOp | null;
+}
+
+export interface DecisionHistoryChange {
   itemId: string;
   contentHash: string;
   prev: DecisionRecord | undefined;
+  next: DecisionRecord;
 }
+
+export type CanvasHistoryEntry =
+  | {
+      kind: "edit";
+      changes: readonly QueueHistoryChange[];
+    }
+  | {
+      kind: "batch";
+      changes: readonly QueueHistoryChange[];
+    }
+  | {
+      kind: "decision";
+      changes: readonly DecisionHistoryChange[];
+    };
 
 export interface CanvasDocSlice {
   view: PageViewMode;
@@ -24,7 +56,9 @@ export interface CanvasDocSlice {
   hoveredSeatKey: string | null;
   hoveredSeatLabel: string | null;
   decisions: Record<string, DecisionRecord>;
-  decisionUndoStack: DecisionUndoEntry[];
+  historyUndoStack: CanvasHistoryEntry[];
+  historyRedoStack: CanvasHistoryEntry[];
+  historyBoundHash: string | null;
   pageFit: PageFit;
   zoom: number;
   effectiveZoomPct: number | null;
@@ -50,7 +84,9 @@ export const INITIAL_CANVAS_SLICE: CanvasDocSlice = {
   hoveredSeatKey: null,
   hoveredSeatLabel: null,
   decisions: {},
-  decisionUndoStack: [],
+  historyUndoStack: [],
+  historyRedoStack: [],
+  historyBoundHash: null,
   pageFit: "width",
   zoom: 1,
   effectiveZoomPct: null,
@@ -91,7 +127,140 @@ export function setCanvasSlice(
   if (next !== previous) canvasSlice.set(sessionId, next);
 }
 
-type DecidableChange = Pick<CanvasChangeRef, "id" | "contentHash" | "decision">;
+type DecidableChange = Pick<CanvasChangeRef, "id" | "contentHash" | "decision"> & {
+  isStale?: boolean;
+};
+
+let applyingHistoryDepth = 0;
+let lastObservedSessionId: string | null = null;
+const lastObservedBySession = new Map<
+  string,
+  { headRunId: string | null; draft: Draft | null; boundHash: string | null }
+>();
+
+function resolveHistoryBoundHash(state: WorkspaceState, sessionId: string | null): string | null {
+  if (!sessionId) return null;
+  const draftHash = state.draft?.sessionId === sessionId ? state.draft.boundSha256 ?? null : null;
+  if (draftHash) return draftHash;
+  if (state.activeSessionId === sessionId) {
+    const headSha = typeof headCandidate === "function" ? headCandidate(state)?.sha256 ?? null : null;
+    if (headSha) return headSha;
+    const sessionSha = typeof activeSession === "function" ? activeSession(state)?.source?.sha256 ?? null : null;
+    if (sessionSha) return sessionSha;
+  }
+  const session = state.sessions?.find((s) => s.sessionId === sessionId);
+  return session?.source?.sha256 ?? null;
+}
+
+export function clearCanvasHistory(sessionId?: string | null): void {
+  const target = sessionId ?? (typeof getState === "function" ? getState().activeSessionId : null);
+  const slice = getCanvasSlice(target);
+  const boundHash = typeof getState === "function" ? resolveHistoryBoundHash(getState(), target) : null;
+  if (
+    slice.historyUndoStack.length === 0 &&
+    slice.historyRedoStack.length === 0 &&
+    slice.historyBoundHash === boundHash
+  ) {
+    return;
+  }
+  setCanvasSlice(
+    {
+      historyUndoStack: [],
+      historyRedoStack: [],
+      historyBoundHash: boundHash,
+    },
+    target,
+  );
+}
+
+export async function withCanvasHistoryMutation<T>(fn: () => Promise<T> | T): Promise<T> {
+  applyingHistoryDepth += 1;
+  try {
+    return await fn();
+  } finally {
+    applyingHistoryDepth = Math.max(0, applyingHistoryDepth - 1);
+    if (typeof getState === "function") {
+      const state = getState();
+      const sid = state.activeSessionId;
+      if (sid) {
+        const headRunId = typeof headCandidate === "function" ? headCandidate(state)?.runId ?? null : null;
+        const boundHash = resolveHistoryBoundHash(state, sid);
+        lastObservedBySession.set(sid, { headRunId, draft: state.draft, boundHash });
+        lastObservedSessionId = sid;
+      }
+    }
+  }
+}
+
+function syncHistoryBindingFromState(state: WorkspaceState): void {
+  const sid = state.activeSessionId;
+  const prevSid = lastObservedSessionId;
+  lastObservedSessionId = sid;
+  if (!sid) return;
+
+  const headRunId = typeof headCandidate === "function" ? headCandidate(state)?.runId ?? null : null;
+  const boundHash = resolveHistoryBoundHash(state, sid);
+  const prev = lastObservedBySession.get(sid);
+  lastObservedBySession.set(sid, { headRunId, draft: state.draft, boundHash });
+
+  const slice = getCanvasSlice(sid);
+  const hasHistory = slice.historyUndoStack.length > 0 || slice.historyRedoStack.length > 0;
+  const hashChanged =
+    boundHash !== null &&
+    slice.historyBoundHash !== null &&
+    boundHash !== slice.historyBoundHash;
+  const headChanged = prev !== undefined && prev.headRunId !== headRunId;
+  const draftCleared =
+    applyingHistoryDepth === 0 &&
+    prevSid === sid &&
+    prev !== undefined &&
+    prev.draft !== EMPTY_DRAFT &&
+    state.draft === EMPTY_DRAFT;
+
+  if (hashChanged || headChanged || draftCleared) {
+    if (hasHistory || slice.historyBoundHash !== boundHash) {
+      setCanvasSlice(
+        {
+          historyUndoStack: [],
+          historyRedoStack: [],
+          historyBoundHash: boundHash,
+        },
+        sid,
+      );
+    }
+  } else if (slice.historyBoundHash === null && boundHash !== null) {
+    setCanvasSlice({ historyBoundHash: boundHash }, sid);
+  }
+}
+
+if (typeof subscribeWorkspace === "function") {
+  subscribeWorkspace(() => {
+    if (typeof getState === "function") {
+      syncHistoryBindingFromState(getState());
+    }
+  });
+}
+
+export function pushCanvasHistory(
+  entry: CanvasHistoryEntry,
+  sessionId?: string | null,
+): void {
+  const target = sessionId ?? (typeof getState === "function" ? getState().activeSessionId : null);
+  const slice = getCanvasSlice(target);
+  const boundHash =
+    typeof getState === "function"
+      ? resolveHistoryBoundHash(getState(), target) ?? slice.historyBoundHash
+      : slice.historyBoundHash;
+  const undo = [...slice.historyUndoStack, entry].slice(-CANVAS_HISTORY_LIMIT);
+  setCanvasSlice(
+    {
+      historyUndoStack: undo,
+      historyRedoStack: [],
+      historyBoundHash: boundHash,
+    },
+    target,
+  );
+}
 
 export function recordCanvasDecisions(
   changes: readonly DecidableChange[],
@@ -99,33 +268,179 @@ export function recordCanvasDecisions(
 ): void {
   const slice = getCanvasSlice();
   let decisions = slice.decisions;
-  const undo = slice.decisionUndoStack.slice();
+  const recorded: DecisionHistoryChange[] = [];
   for (const item of changes) {
     if (item.decision === decision) continue;
     const prev = decisions[item.id];
-    undo.push({
+    const nextDecisions = recordDecision(decisions, item, decision);
+    const nextRecord = nextDecisions[item.id];
+    if (!nextRecord) continue;
+    recorded.push({
       itemId: item.id,
       contentHash: item.contentHash,
       prev: prev?.contentHash === item.contentHash ? prev : undefined,
+      next: nextRecord,
     });
-    decisions = recordDecision(decisions, item, decision);
+    decisions = nextDecisions;
   }
-  if (decisions !== slice.decisions) setCanvasSlice({ decisions, decisionUndoStack: undo.slice(-200) });
+  if (recorded.length > 0 && decisions !== slice.decisions) {
+    const target = typeof getState === "function" ? getState().activeSessionId : null;
+    const boundHash =
+      typeof getState === "function"
+        ? resolveHistoryBoundHash(getState(), target) ?? slice.historyBoundHash
+        : slice.historyBoundHash;
+    const undo = [
+      ...slice.historyUndoStack,
+      { kind: "decision" as const, changes: recorded },
+    ].slice(-CANVAS_HISTORY_LIMIT);
+    setCanvasSlice({
+      decisions,
+      historyUndoStack: undo,
+      historyRedoStack: [],
+      historyBoundHash: boundHash,
+    });
+  }
 }
 
+function decisionMatchesPublished(
+  change: DecisionHistoryChange,
+  published: readonly DecidableChange[],
+): boolean {
+  return published.some(
+    (item) =>
+      !item.isStale &&
+      item.id === change.itemId &&
+      item.contentHash === change.contentHash,
+  );
+}
+
+export function applyDecisionChanges(
+  decisions: Record<string, DecisionRecord>,
+  changes: readonly DecisionHistoryChange[],
+  published: readonly DecidableChange[],
+  direction: "undo" | "redo",
+): { decisions: Record<string, DecisionRecord>; firstId: string | null } {
+  const valid = changes.filter((c) => decisionMatchesPublished(c, published));
+  if (valid.length === 0) return { decisions, firstId: null };
+  const next = { ...decisions };
+  const ordered = direction === "undo" ? [...valid].reverse() : valid;
+  for (const item of ordered) {
+    if (direction === "undo") {
+      if (item.prev) next[item.itemId] = item.prev;
+      else delete next[item.itemId];
+    } else {
+      next[item.itemId] = item.next;
+    }
+  }
+  return { decisions: next, firstId: valid[0].itemId };
+}
+
+/**
+ * Pop the most recent non-stale decision entry from the unified undo stack
+ * (keeping edit entries intact). Used by `change.undo` (`U`) in the review panel.
+ */
 export function restoreCanvasDecision(changes: readonly DecidableChange[]): string | null {
   const slice = getCanvasSlice();
-  const undo = slice.decisionUndoStack.slice();
-  while (undo.length > 0) {
-    const last = undo.pop()!;
-    if (!changes.some((item) => item.id === last.itemId && item.contentHash === last.contentHash)) continue;
-    const decisions = { ...slice.decisions };
-    if (last.prev) decisions[last.itemId] = last.prev;
-    else delete decisions[last.itemId];
-    setCanvasSlice({ decisions, decisionUndoStack: undo });
-    return last.itemId;
+  const undo = slice.historyUndoStack.slice();
+  let mutated = false;
+  for (let i = undo.length - 1; i >= 0; i -= 1) {
+    const entry = undo[i];
+    if (entry.kind !== "decision") continue;
+    undo.splice(i, 1);
+    mutated = true;
+    const { decisions, firstId } = applyDecisionChanges(
+      slice.decisions,
+      entry.changes,
+      changes,
+      "undo",
+    );
+    if (!firstId) continue;
+    const redo = [...slice.historyRedoStack, entry].slice(-CANVAS_HISTORY_LIMIT);
+    setCanvasSlice({
+      decisions,
+      historyUndoStack: undo,
+      historyRedoStack: redo,
+    });
+    return firstId;
   }
-  if (slice.decisionUndoStack.length) setCanvasSlice({ decisionUndoStack: [] });
+  if (mutated) setCanvasSlice({ historyUndoStack: undo });
+  return null;
+}
+
+export function popCanvasHistoryStep(
+  direction: "undo" | "redo",
+  changes: readonly DecidableChange[],
+  sessionId?: string | null,
+): { entry: CanvasHistoryEntry; restoredDecisionId: string | null } | null {
+  const target = sessionId ?? (typeof getState === "function" ? getState().activeSessionId : null);
+  const slice = getCanvasSlice(target);
+  const source =
+    direction === "undo"
+      ? slice.historyUndoStack.slice()
+      : slice.historyRedoStack.slice();
+  const opposite =
+    direction === "undo"
+      ? slice.historyRedoStack.slice()
+      : slice.historyUndoStack.slice();
+
+  let pruned = false;
+  while (source.length > 0) {
+    const entry = source.pop()!;
+    if (entry.kind === "decision") {
+      const { decisions, firstId } = applyDecisionChanges(
+        slice.decisions,
+        entry.changes,
+        changes,
+        direction,
+      );
+      if (!firstId) {
+        pruned = true;
+        continue;
+      }
+      opposite.push(entry);
+      const cappedOpposite = opposite.slice(-CANVAS_HISTORY_LIMIT);
+      setCanvasSlice(
+        direction === "undo"
+          ? {
+              decisions,
+              historyUndoStack: source,
+              historyRedoStack: cappedOpposite,
+            }
+          : {
+              decisions,
+              historyUndoStack: cappedOpposite,
+              historyRedoStack: source,
+            },
+        target,
+      );
+      return { entry, restoredDecisionId: firstId };
+    }
+
+    opposite.push(entry);
+    const cappedOpposite = opposite.slice(-CANVAS_HISTORY_LIMIT);
+    setCanvasSlice(
+      direction === "undo"
+        ? {
+            historyUndoStack: source,
+            historyRedoStack: cappedOpposite,
+          }
+        : {
+            historyUndoStack: cappedOpposite,
+            historyRedoStack: source,
+          },
+      target,
+    );
+    return { entry, restoredDecisionId: null };
+  }
+
+  if (pruned) {
+    setCanvasSlice(
+      direction === "undo"
+        ? { historyUndoStack: source }
+        : { historyRedoStack: source },
+      target,
+    );
+  }
   return null;
 }
 

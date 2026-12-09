@@ -64,6 +64,19 @@
   flex: none;
 }
 
+.rl-history-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.rl-strip-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--line-strong);
+  flex: none;
+}
+
 .rl-view-switch {
   display: inline-flex;
   align-items: center;

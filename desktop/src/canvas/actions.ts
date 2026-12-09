@@ -6,9 +6,12 @@ import {
   cellKey,
   getState,
   headCandidate,
+  opTargetId,
   queuedCellOpAt,
   queuedRunOpAt,
   setState,
+  showToast,
+  upsertQueuedOp,
   type QueuedOp,
 } from "../store";
 import type { GraphCell, InspectResult, RegionText, TextRun, UiLanguage } from "../types";
@@ -20,9 +23,13 @@ import {
   canvas,
   getCanvasSlice,
   getPublishedChanges,
+  popCanvasHistoryStep,
+  pushCanvasHistory,
   recordCanvasDecisions,
   restoreCanvasDecision,
   setCanvasSlice,
+  withCanvasHistoryMutation,
+  type QueueHistoryChange,
 } from "./controller";
 
 function autoCharPr(
@@ -244,9 +251,9 @@ export async function commitCellEditV2(
 
   const before = edit.before;
   if (nextValue === before || (before.trim().length === 0 && nextValue === "")) {
-    const opId = queuedCellOpAt(state, edit.table, edit.row, edit.col)?.opId;
-    if (opId) {
-      await legacyActions.undoQueuedOp(opId);
+    const prev = queuedCellOpAt(state, edit.table, edit.row, edit.col);
+    if (prev) {
+      await removeCanvasEdit(prev, state.activeSessionId);
     }
     return { committed: false };
   }
@@ -363,7 +370,7 @@ export async function commitEngineRunEdit(value: string, text: string, keepOpen:
   });
   const queued = queuedRunOpAt(state, edit.atPara, edit.run);
   if (text === edit.before) {
-    if (queued) await legacyActions.undoQueuedOp(queued.opId);
+    if (queued) await removeCanvasEdit(queued, state.activeSessionId);
     return;
   }
   await queueCanvasEdit({
@@ -413,6 +420,156 @@ export function undoCanvasDecision(): boolean {
   if (!id) return false;
   canvas.select(id);
   return true;
+}
+
+function queueAddress(op: QueuedOp): string {
+  if (op.kind === "fill_cell" || op.kind === "replace_at_cell") {
+    return cellKey(op.table, op.row, op.col);
+  }
+  return opTargetId(op);
+}
+
+function formatQueueTargetLabel(op: QueuedOp | null, language: UiLanguage): string | null {
+  if (!op) return null;
+  if (op.kind === "fill_cell" || op.kind === "replace_at_cell") {
+    return wp3t("seat_location_no_page", language, [op.table + 1, op.row + 1, op.col + 1]);
+  }
+  return null;
+}
+
+function selectQueueTarget(op: QueuedOp | null, sessionId: string | null): void {
+  if (!op || !sessionId) return;
+  if (op.kind === "fill_cell" || op.kind === "replace_at_cell") {
+    setCanvasSlice(
+      {
+        selectedSeatKey: cellKey(op.table, op.row, op.col),
+        selectedChangeId: op.opId,
+      },
+      sessionId,
+    );
+  } else {
+    setCanvasSlice({ selectedChangeId: op.opId }, sessionId);
+  }
+}
+
+async function applyQueueHistoryChanges(
+  changes: readonly QueueHistoryChange[],
+  direction: "undo" | "redo",
+  sessionId: string | null,
+): Promise<void> {
+  const ordered = direction === "undo" ? [...changes].reverse() : changes;
+  await withCanvasHistoryMutation(async () => {
+    if (typeof legacyActions.replaceQueueOps === "function") {
+      let ops = getState().draft.ops.slice();
+      let rewritten = false;
+      for (const change of ordered) {
+        const targetOp = direction === "undo" ? change.prev : change.next;
+        const removedOp = direction === "undo" ? change.next : change.prev;
+        if (targetOp) {
+          const result = upsertQueuedOp(ops, { ...targetOp });
+          ops = result.ops;
+          if (result.replaced.some((item) => item.origin === "agent")) rewritten = true;
+        } else if (removedOp) {
+          const addr = queueAddress(removedOp);
+          ops = ops.filter((item) => {
+            const match = queueAddress(item) === addr || item.opId === removedOp.opId;
+            if (match && item.origin === "agent") rewritten = true;
+            return !match;
+          });
+        }
+      }
+      await legacyActions.replaceQueueOps(ops, { rewritten });
+    } else {
+      for (const change of ordered) {
+        const targetOp = direction === "undo" ? change.prev : change.next;
+        const removedOp = direction === "undo" ? change.next : change.prev;
+        if (targetOp) {
+          await legacyActions.upsertQueueOp({ ...targetOp });
+        } else if (removedOp) {
+          const existing = getState().draft.ops.find(
+            (item) => queueAddress(item) === queueAddress(removedOp) || item.opId === removedOp.opId,
+          );
+          if (existing) {
+            if (typeof legacyActions.removeOp === "function") {
+              await legacyActions.removeOp(existing.opId);
+            } else {
+              await legacyActions.undoQueuedOp(existing.opId);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  const focusChange = ordered[ordered.length - 1];
+  const focusOp = direction === "undo" ? focusChange?.prev : focusChange?.next;
+  if (focusOp) {
+    selectQueueTarget(focusOp, sessionId);
+  }
+}
+
+export function canUndoCanvasHistory(sessionId?: string | null): boolean {
+  return getCanvasSlice(sessionId).historyUndoStack.length > 0;
+}
+
+export function canRedoCanvasHistory(sessionId?: string | null): boolean {
+  return getCanvasSlice(sessionId).historyRedoStack.length > 0;
+}
+
+async function runCanvasHistoryStep(direction: "undo" | "redo"): Promise<boolean> {
+  const state = getState();
+  const sessionId = state.activeSessionId;
+  if (!sessionId) return false;
+  const changes = getPublishedChanges();
+  const step = popCanvasHistoryStep(direction, changes, sessionId);
+  if (!step) return false;
+
+  const lang = state.language;
+  if (step.entry.kind === "decision") {
+    if (step.restoredDecisionId) {
+      canvas.select(step.restoredDecisionId);
+    }
+    if (typeof showToast === "function") {
+      showToast(
+        wp3t(direction === "undo" ? "history_undo_decision" : "history_redo_decision", lang),
+        2000,
+      );
+    }
+    return true;
+  }
+
+  await applyQueueHistoryChanges(step.entry.changes, direction, sessionId);
+  if (typeof showToast === "function") {
+    if (step.entry.kind === "batch") {
+      showToast(
+        wp3t(
+          direction === "undo" ? "history_undo_batch" : "history_redo_batch",
+          lang,
+          [step.entry.changes.length],
+        ),
+        2200,
+      );
+    } else {
+      const sample = step.entry.changes[0]?.next ?? step.entry.changes[0]?.prev ?? null;
+      const label = formatQueueTargetLabel(sample, lang);
+      const message = label
+        ? wp3t(direction === "undo" ? "history_undo_edit" : "history_redo_edit", lang, [label])
+        : wp3t(
+            direction === "undo" ? "history_undo_edit_generic" : "history_redo_edit_generic",
+            lang,
+          );
+      showToast(message, 2200);
+    }
+  }
+  return true;
+}
+
+export function undoCanvasHistory(): Promise<boolean> {
+  return runCanvasHistoryStep("undo");
+}
+
+export function redoCanvasHistory(): Promise<boolean> {
+  return runCanvasHistoryStep("redo");
 }
 
 const VIEW_CYCLE: readonly PageViewMode[] = ["marks", "clean", "base"];
@@ -487,8 +644,52 @@ export interface FindMatchItem {
   matchEnd: number;
 }
 
-async function queueCanvasEdit(op: QueuedOp, sessionId: string | null): Promise<QueuedOp> {
-  const saved = legacyActions.upsertQueueOp(op);
+interface QueueCanvasEditOptions {
+  batchCollector?: QueueHistoryChange[];
+}
+
+async function removeCanvasEdit(
+  prev: QueuedOp,
+  sessionId: string | null,
+  options?: QueueCanvasEditOptions,
+): Promise<void> {
+  const prevSnapshot = { ...prev };
+  await withCanvasHistoryMutation(async () => {
+    if (typeof legacyActions.removeOp === "function") {
+      await legacyActions.removeOp(prev.opId);
+    } else {
+      await legacyActions.undoQueuedOp(prev.opId);
+    }
+  });
+  const change: QueueHistoryChange = { prev: prevSnapshot, next: null };
+  if (options?.batchCollector) {
+    options.batchCollector.push(change);
+  } else if (sessionId) {
+    pushCanvasHistory({ kind: "edit", changes: [change] }, sessionId);
+  }
+}
+
+async function queueCanvasEdit(
+  op: QueuedOp,
+  sessionId: string | null,
+  options?: QueueCanvasEditOptions,
+): Promise<QueuedOp> {
+  const beforeState = getState();
+  const existing = op.kind === "fill_cell" || op.kind === "replace_at_cell"
+    ? queuedCellOpAt(beforeState, op.table, op.row, op.col)
+    : op.kind === "set_run" ? queuedRunOpAt(beforeState, op.atPara, op.run) : null;
+  const prevSnapshot = existing ? { ...existing } : null;
+
+  const saved = await legacyActions.upsertQueueOp(op);
+  const nextSnapshot = { ...saved };
+
+  const change: QueueHistoryChange = { prev: prevSnapshot, next: nextSnapshot };
+  if (options?.batchCollector) {
+    options.batchCollector.push(change);
+  } else if (sessionId) {
+    pushCanvasHistory({ kind: "edit", changes: [change] }, sessionId);
+  }
+
   // The runtime proposal settles asynchronously. The store publishes the queue
   // before that request, so selection and its decision stay with this edit.
   const state = getState();
@@ -501,7 +702,11 @@ async function queueCanvasEdit(op: QueuedOp, sessionId: string | null): Promise<
   return saved;
 }
 
-async function replaceMatchText(match: FindMatchItem, after: string): Promise<boolean> {
+async function replaceMatchText(
+  match: FindMatchItem,
+  after: string,
+  options?: QueueCanvasEditOptions,
+): Promise<boolean> {
   const state = getState();
   const sessionId = state.activeSessionId;
   if (!sessionId || after === match.text) return false;
@@ -518,7 +723,7 @@ async function replaceMatchText(match: FindMatchItem, after: string): Promise<bo
     const seat = legacyActions.seatAt(inspect, table, row, col);
     const charPr = autoCharPr(seat, queued?.charPr);
     if (after === before && queued) {
-      await legacyActions.undoQueuedOp(queued.opId);
+      await removeCanvasEdit(queued, sessionId, options);
       return true;
     }
     // A replacement under a printed label keeps the label (T274).
@@ -532,7 +737,7 @@ async function replaceMatchText(match: FindMatchItem, after: string): Promise<bo
         belowLabel: underLabel.belowLabel,
         before,
         origin: "user",
-      }, sessionId);
+      }, sessionId, options);
       return true;
     }
     await queueCanvasEdit({
@@ -543,7 +748,7 @@ async function replaceMatchText(match: FindMatchItem, after: string): Promise<bo
       ...(before
         ? { kind: "replace_at_cell", mode: "replace", expect: before }
         : { kind: "fill_cell", ...(after.includes("\n") ? { lines: after.split(/\r?\n/) } : {}) }),
-    }, sessionId);
+    }, sessionId, options);
     return true;
   }
 
@@ -558,7 +763,7 @@ async function replaceMatchText(match: FindMatchItem, after: string): Promise<bo
       text: after,
       before: queued?.before ?? match.text,
       origin: "user",
-    }, sessionId);
+    }, sessionId, options);
     return true;
   }
 
@@ -594,6 +799,7 @@ export async function replaceAllFindMatches(
   const pattern = findTextPattern(needle);
   const sessionId = getState().activeSessionId;
   const seen = new Set<string>();
+  const batchCollector: QueueHistoryChange[] = [];
   let count = 0;
 
   for (const match of matches) {
@@ -603,7 +809,18 @@ export async function replaceAllFindMatches(
       : `p:${match.atPara}#${match.run ?? 0}`;
     if (seen.has(target)) continue;
     seen.add(target);
-    if (await replaceMatchText(match, match.text.replace(pattern, () => replacement))) count += 1;
+    if (
+      await replaceMatchText(
+        match,
+        match.text.replace(pattern, () => replacement),
+        { batchCollector },
+      )
+    ) {
+      count += 1;
+    }
+  }
+  if (sessionId && batchCollector.length > 0) {
+    pushCanvasHistory({ kind: "batch", changes: batchCollector }, sessionId);
   }
   return count;
 }
