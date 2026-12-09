@@ -192,8 +192,8 @@ def test_doctor_usage_error_is_exit_two_and_one_json_document():
         (("capabilities", "doctor"), "unrecognized arguments: doctor"),
         (("--root", "doctor"), "required: command"),
         (
-            ("install", "--engine-root", "doctor"),
-            "required: --bundles-dir",
+            ("install", "--engine-root", "doctor", "--bogus"),
+            "unrecognized arguments: --bogus",
         ),
     ],
 )

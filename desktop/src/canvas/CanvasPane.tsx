@@ -250,13 +250,13 @@ export function CanvasPane() {
           scrollContainerRef={scrollRef}
         />
         {pageRaster.failed ? (
-          <div className="rl-redraw-notice" data-testid="page-render-failed" data-reason={pageRaster.failureReason ?? undefined} role="status">
+          <div className="rl-redraw-notice" data-reason={pageRaster.failureReason ?? undefined} role="status">
             <span className="rl-redraw-notice-msg">
               <svg className="rl-redraw-notice-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true" focusable="false">
                 <path d="M8 2.2 14.2 13H1.8L8 2.2Z" />
                 <path d="M8 6.2v3.3M8 11.2v.6" />
               </svg>
-              <span>
+              <span data-testid="page-render-failed" data-reason={pageRaster.failureReason ?? undefined}>
                 {wp3t(
                   pageRaster.failureReason === "timeout" ? "page_render_timeout" : "page_render_failed",
                   language,
