@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   exportApplied,
+  exportAppliedPdf,
   loadCandidates,
   loadReceipt,
   navigateScreen,
@@ -9,7 +10,10 @@ import {
 } from "../actions";
 import { DetailDisclosure } from "../components/DetailDisclosure";
 import { t } from "../i18n/vocabulary";
+import { wp3t } from "../i18n/v2/wp3";
 import * as rt from "../runtime";
+import { keymapChord } from "../shell/keymap";
+import { buttonTitle } from "../ui/Button";
 import {
   activeCandidates,
   activeSession,
@@ -468,9 +472,20 @@ export function HistoryView() {
                           type="button"
                           className="history-btn history-btn--secondary"
                           data-testid={`history-export-${revNum}`}
+                          title={buttonTitle(t("action_export_revision", language, [revNum]), keymapChord("history.export"))}
                           onClick={() => void exportApplied(undefined, runId)}
                         >
                           {t("action_export_revision", language, [revNum])}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="history-btn history-btn--secondary"
+                          data-testid={`history-export-pdf-${revNum}`}
+                          title={buttonTitle(wp3t("canvas_export_pdf_revision", language, [revNum]), keymapChord("history.exportPdf"))}
+                          onClick={() => void exportAppliedPdf(undefined, runId)}
+                        >
+                          {wp3t("canvas_export_pdf_short", language)}
                         </button>
 
                         {isInvertible ? (

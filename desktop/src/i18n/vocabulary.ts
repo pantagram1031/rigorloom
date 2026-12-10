@@ -393,6 +393,18 @@ export const ERROR_CODE_VOCAB = {
   recovery_receipt_mismatch: MSG_HASH_MISMATCH,
   export_hash_mismatch: MSG_EXPORT_FAILED,
   export_download_failed: MSG_EXPORT_FAILED,
+  pdf_engine_unavailable: {
+    ko: "문서 변환 엔진이 실행되지 않았습니다. 엔진 상태를 확인한 뒤 다시 시도하거나 한글 문서 파일로 내보내세요.",
+    en: "The PDF engine is unavailable. Check the engine status and retry, or export as HWPX instead.",
+  },
+  pdf_font_error: {
+    ko: "인쇄용 문서 생성에 필요한 글꼴을 찾지 못했습니다. 글꼴을 설치한 뒤 다시 시도하거나 한글 문서 파일로 내보내세요.",
+    en: "Required fonts are missing for PDF export. Install the missing fonts and retry, or export as HWPX instead.",
+  },
+  pdf_export_failed: {
+    ko: "인쇄용 문서 파일을 만들지 못했습니다. 잠시 후 다시 시도하거나 한글 문서 파일로 내보내세요.",
+    en: "Could not create the PDF file. Retry later or export as HWPX instead.",
+  },
   not_invertible: MSG_NOT_INVERTIBLE,
   previous_value_unreadable: MSG_NOT_INVERTIBLE,
   cross_run: MSG_CARET_REFUSAL,
@@ -942,9 +954,15 @@ export const VOCABULARY = {
 
   // Revision export (Ruling K & §2.4)
   action_export_revision: { ko: "수정본 {0} 내보내기", en: "Export revision {0}" },
+  action_export_pdf_dialog_title: { ko: "인쇄용 문서 내보내기", en: "Export PDF" },
+  action_export_pdf_filter: { ko: "인쇄용 문서", en: "PDF document" },
   export_done_toast: {
     ko: "수정본 파일을 저장했습니다",
     en: "Exported revision file.",
+  },
+  export_pdf_done_toast: {
+    ko: "인쇄용 문서 파일을 저장했습니다",
+    en: "Exported PDF file.",
   },
   apply_done_toast: {
     ko: "수정본 {0}을 만들었습니다",

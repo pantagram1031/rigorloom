@@ -3107,6 +3107,131 @@ export async function exportApplied(
   }
 }
 
+export async function exportAppliedPdf(
+  destination?: string,
+  runId?: string,
+): Promise<boolean> {
+  const state = getState();
+  const sessionId = state.activeSessionId;
+  const chosen =
+    runId ??
+    state.applied?.runId ??
+    headCandidate(state)?.runId ??
+    null;
+  if (!sessionId || !chosen) return false;
+  const applied =
+    state.applied && state.applied.runId === chosen
+      ? state.applied
+      : await candidateRefFor(sessionId, chosen);
+  if (!applied) return false;
+
+  const sourceName = state.sessions.find((s) => s.sessionId === sessionId)?.source.name ?? "candidate.hwpx";
+  const suggested = /\.hwpx?$/i.test(sourceName)
+    ? sourceName.replace(/\.hwpx?$/i, ".pdf")
+    : /\.pdf$/i.test(sourceName)
+      ? sourceName
+      : `${sourceName}.pdf`;
+
+  let target: string | null = destination ?? null;
+  const lang = getState().language;
+  if (!target && rt.isTauri()) {
+    const picked = await saveFileDialog({
+      title: t("action_export_pdf_dialog_title", lang),
+      defaultPath: suggested,
+      filters: [{ name: t("action_export_pdf_filter", lang), extensions: ["pdf"] }],
+    });
+    if (typeof picked !== "string") return false;
+    target = picked;
+  }
+
+  setState({ exportPhase: "starting", exportError: null });
+  try {
+    const result = await rt.exportPdfCandidate(
+      sessionId,
+      applied.runId,
+      applied.candidate.path,
+      target,
+    );
+    if (result.sourceSha256 && result.sourceSha256 !== applied.candidate.sha256) {
+      setState({
+        exportPhase: "failed",
+        exportError: {
+          code: "export_hash_mismatch",
+          message: t("err_export_file_mismatch", lang),
+          data: { expected: applied.candidate.sha256, actual: result.sourceSha256 },
+        },
+      });
+      showToast(errorCodeMessage("export_hash_mismatch", getState().language), 4000);
+      return false;
+    }
+
+    if (!rt.isTauri() && result.downloadUrl && typeof document !== "undefined") {
+      const resp = await fetch(rt.appendTokenQuery(result.downloadUrl), {
+        headers: rt.tokenHeaders(),
+      });
+      if (!resp.ok) {
+        throw {
+          code: "export_download_failed",
+          message: t("err_export_download_failed", lang, [resp.status]),
+        };
+      }
+      const bytes = await resp.arrayBuffer();
+      const digest = await sha256Hex(bytes);
+      if (digest && result.sha256 && digest !== result.sha256) {
+        setState({
+          exportPhase: "failed",
+          exportError: {
+            code: "export_hash_mismatch",
+            message: t("err_export_download_mismatch", lang),
+            data: { expected: result.sha256, actual: digest },
+          },
+        });
+        showToast(errorCodeMessage("export_hash_mismatch", getState().language), 4000);
+        return false;
+      }
+      const blobUrl = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = suggested;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    }
+
+    setState({ exportPhase: "ready", exportResult: result });
+    showToast(t("export_pdf_done_toast", getState().language), 2400);
+    return true;
+  } catch (e) {
+    const err = rt.asRuntimeError(e);
+    setState({ exportPhase: "failed", exportError: err });
+    showToast(errorCodeMessage(err.code, getState().language), 4000);
+    return false;
+  }
+}
+
+export async function exportCurrentByShortcut(format: "hwpx" | "pdf"): Promise<boolean> {
+  const state = getState();
+  const sessionId = state.activeSessionId;
+  const runId =
+    (state.applied?.sessionId === sessionId ? state.applied.runId : null) ??
+    headCandidate(state)?.runId ??
+    null;
+  if (!sessionId || !runId) {
+    showToast(t("export_no_revision_toast", state.language), 2600);
+    return false;
+  }
+  if (format === "pdf") {
+    return exportAppliedPdf(undefined, runId);
+  }
+  const ok = await exportApplied(undefined, runId);
+  if (!ok) {
+    const { exportError, language } = getState();
+    if (exportError) showToast(errorCodeMessage(exportError.code, language), 3200);
+  }
+  return ok;
+}
+
 /**
  * Open the file that was just exported, as a new session.
  *

@@ -217,17 +217,22 @@ function renderHistory(statePatch) {
   const externalPlan = loadComponentModule("../src/workspace/externalPlan.ts", {});
   const actions = {
     exportApplied: () => {},
+    exportAppliedPdf: () => {},
     loadCandidates: () => {},
     loadReceipt: () => {},
     navigateScreen: () => {},
     proposeUndoOf: () => {},
   };
+  const wp3 = loadComponentModule("../src/i18n/v2/wp3.ts", {});
   const { HistoryView } = loadComponentModule("../src/views/HistoryView.tsx", {
     react: realReact,
     "../actions": actions,
     "../components/DetailDisclosure": detailDisclosure,
     "../i18n/vocabulary": vocabulary,
+    "../i18n/v2/wp3": wp3,
     "../runtime": {},
+    "../shell/keymap": { keymapChord: () => undefined },
+    "../ui/Button": { buttonTitle: (label) => label },
     "../store": store,
     "../workspace/externalPlan": externalPlan,
     "../workspace/trust": loadTrustModule(loadComponentModule),

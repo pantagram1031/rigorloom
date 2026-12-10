@@ -4,6 +4,7 @@ import { isComposingEvent } from "../shell/keys";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { errorCodeMessage, type UiLanguage } from "../i18n/vocabulary";
+import { wp3t } from "../i18n/v2/wp3";
 import {
   canDecide,
   filterChanges,
@@ -13,7 +14,7 @@ import {
   type ChangeSetView,
   type GateState,
 } from "../model/changes";
-import { exportApplied } from "../actions";
+import { exportApplied, exportAppliedPdf } from "../actions";
 import { useWorkspace } from "../store";
 import {
   closeReturn,
@@ -299,6 +300,16 @@ export function AppliedFooter({ applied, lang }: { applied: AppliedRecord; lang:
             title={buttonTitle(tp("wp4_applied_export", lang), keymapChord("history.export"))}
           >
             {tp("wp4_applied_export", lang)}
+          </button>
+          <span className="rp-sep">·</span>
+          <button
+            type="button"
+            className="rp-link"
+            onClick={() => void exportAppliedPdf(undefined, applied.runId)}
+            data-testid="applied-export-pdf"
+            title={buttonTitle(wp3t("canvas_export_pdf", lang), keymapChord("history.exportPdf"))}
+          >
+            {wp3t("canvas_export_pdf_short", lang)}
           </button>
         </span>
       </div>

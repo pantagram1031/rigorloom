@@ -1,10 +1,12 @@
 import { SOURCE_COPY } from "./sourceCopy";
 import { useMemo } from "react";
 
-import { exportApplied } from "../actions";
+import { exportApplied, exportAppliedPdf } from "../actions";
 import { errorCodeMessage } from "../i18n/vocabulary";
 import { wp3t } from "../i18n/v2/wp3";
+import { keymapChord } from "../shell/keymap";
 import type { SlotProps } from "../shell/slots";
+import { buttonTitle } from "../ui/Button";
 import {
   activeDisplayText,
   activeSession,
@@ -77,6 +79,11 @@ export function DocumentStrip({ sessionId }: SlotProps) {
     if (await exportApplied(undefined, exportRunId)) return;
     const { exportError, language: lang } = getState();
     if (exportError) showToast(errorCodeMessage(exportError.code, lang), 3200);
+  };
+
+  const handleExportPdf = async () => {
+    if (getState().activeSessionId !== sessionId || !exportRunId) return;
+    await exportAppliedPdf(undefined, exportRunId);
   };
 
   if (changes.length === 0 && !exportRunId) return null;
@@ -165,15 +172,28 @@ export function DocumentStrip({ sessionId }: SlotProps) {
         </>
       ) : null}
       {exportRunId ? (
-        <button
-          type="button"
-          className="rl-strip-export"
-          data-testid="strip-export"
-          disabled={exporting}
-          onClick={() => void handleExport()}
-        >
-          {wp3t("canvas_export", language)}
-        </button>
+        <div className="rl-strip-export-group">
+          <button
+            type="button"
+            className="rl-strip-export"
+            data-testid="strip-export"
+            disabled={exporting}
+            title={buttonTitle(wp3t("canvas_export", language), keymapChord("history.export"))}
+            onClick={() => void handleExport()}
+          >
+            {wp3t("canvas_export", language)}
+          </button>
+          <button
+            type="button"
+            className="rl-strip-export rl-strip-export--pdf"
+            data-testid="strip-export-pdf"
+            disabled={exporting}
+            title={buttonTitle(wp3t("canvas_export_pdf", language), keymapChord("history.exportPdf"))}
+            onClick={() => void handleExportPdf()}
+          >
+            {wp3t("canvas_export_pdf", language)}
+          </button>
+        </div>
       ) : null}
     </div>
   );

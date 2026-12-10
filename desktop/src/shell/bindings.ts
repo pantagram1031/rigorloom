@@ -1,7 +1,7 @@
 /**
  * The shell's own keys, contexts and commands, and the one window key listener.
  */
-import { closeTopmostOverlay, toggleFullscreen, toggleTheme, setLanguage } from "../actions";
+import { closeTopmostOverlay, exportCurrentByShortcut, toggleFullscreen, toggleTheme, setLanguage } from "../actions";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
 import { getState, hasUnsavedWorkForReload, patchDocSlice, reloadWithoutUiVariantQuery } from "../store";
@@ -203,6 +203,19 @@ export function installShellBindings(): () => void {
   // Ctrl+S never creates a 수정본; it pulses 저장됨 (D1 flow b.7).
   offs.push(bindKey("shell.save", () => setShell({ savedPulse: getShell().savedPulse + 1 })));
   offs.push(bindKey("shell.escape", (e) => escape(e)));
+  const canExport = () => {
+    const shell = getShell();
+    return (
+      activeTabSessionId() !== null &&
+      !shell.paletteOpen &&
+      !shell.settingsOpen &&
+      !shell.appMenuOpen &&
+      !shell.tabListOpen &&
+      !shell.narrowDrawerOpen
+    );
+  };
+  offs.push(bindKey("history.export", () => { void exportCurrentByShortcut("hwpx"); }, { when: canExport }));
+  offs.push(bindKey("history.exportPdf", () => { void exportCurrentByShortcut("pdf"); }, { when: canExport }));
 
   const cmd = (id: string, key: Parameters<typeof S.t>[0], run: () => void, extra: Partial<Parameters<typeof registerCommand>[0]> = {}) =>
     offs.push(registerCommand({ id, title: (l) => S.t(key, l), run, ...extra }));

@@ -788,3 +788,9 @@
 | `settings_editor_v2` | 새 편집기 | New editor |
 | `settings_editor_v1` | 이전 화면 ({0}) | Previous screens ({0}) |
 | `settings_editor_note` | 이전 화면은 다음 버전에서 없어질 수 있습니다. | The previous screens may be removed in a future version. |
+| `pdf_engine_unavailable` | 문서 변환 엔진이 실행되지 않았습니다. 엔진 상태를 확인한 뒤 다시 시도하거나 한글 문서 파일로 내보내세요. | The PDF engine is unavailable. Check the engine status and retry, or export as HWPX instead. |
+| `pdf_font_error` | 인쇄용 문서 생성에 필요한 글꼴을 찾지 못했습니다. 글꼴을 설치한 뒤 다시 시도하거나 한글 문서 파일로 내보내세요. | Required fonts are missing for PDF export. Install the missing fonts and retry, or export as HWPX instead. |
+| `pdf_export_failed` | 인쇄용 문서 파일을 만들지 못했습니다. 잠시 후 다시 시도하거나 한글 문서 파일로 내보내세요. | Could not create the PDF file. Retry later or export as HWPX instead. |
+| `action_export_pdf_dialog_title` | 인쇄용 문서 내보내기 | Export PDF |
+| `action_export_pdf_filter` | 인쇄용 문서 | PDF document |
+| `export_pdf_done_toast` | 인쇄용 문서 파일을 저장했습니다 | Exported PDF file. |

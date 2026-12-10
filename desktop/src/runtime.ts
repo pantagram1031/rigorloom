@@ -514,6 +514,28 @@ export const exportCandidate = (
   });
 };
 
+export const exportPdfCandidate = (
+  sessionId: string,
+  runId: string,
+  candidatePath: string,
+  destination: string | null,
+): Promise<ExportResult> => {
+  if (!isTauri()) {
+    return apiPost<ExportResult>("/api/export-pdf", {
+      sessionId,
+      runId,
+      candidatePath,
+      destination,
+    });
+  }
+  return invoke<ExportResult>("export_pdf_candidate", {
+    sessionId,
+    runId,
+    candidatePath,
+    destination: destination ?? "",
+  });
+};
+
 // --- WP3 browser corpus / upload / guard diff / pipeline gate APIs ----------
 
 export const corpusFiles = (): Promise<CorpusFileEntry[]> =>

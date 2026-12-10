@@ -1232,8 +1232,10 @@ export interface ExportResult {
   path: string;
   sha256: string;
   bytes: number;
+  sourceSha256?: string;
   receiptPath: string;
   downloadUrl?: string;
+  lossy?: string[];
 }
 
 export type GuardTokenStatus = "kept" | "removed" | "added" | string;
