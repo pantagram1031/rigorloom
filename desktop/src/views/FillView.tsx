@@ -55,6 +55,7 @@ interface BlankSlot {
 }
 
 const EMPTY_AUDITS: Record<string, RowGuardAudit> = {};
+const NOOP_SELECT_CHANGE = () => {};
 
 export function FillView() {
   const session = useWorkspace(activeSession);
@@ -75,7 +76,6 @@ export function FillView() {
   const inlineEdit = useWorkspace((s) => s.inlineEdit);
   const redoStack = useWorkspace((s) => s.redoStack);
   const language = useWorkspace((s) => s.language);
-  const state = useWorkspace((s) => s);
 
   const sheetAnchorRef = useRef<HTMLDivElement | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -177,7 +177,7 @@ export function FillView() {
       return;
     }
     const queued = queuedCellOpAt(
-      state,
+      { draft },
       selectedBlank.table,
       selectedBlank.row,
       selectedBlank.col,
@@ -193,7 +193,7 @@ export function FillView() {
           nextVal.includes("\n"),
       ),
     );
-  }, [selectedBlank?.key, draft.ops, inlineEdit, state]);
+  }, [selectedBlank?.key, draft.ops, inlineEdit, draft]);
 
   // Reset static selection if document switches.
   useEffect(() => {
@@ -227,13 +227,13 @@ export function FillView() {
 
   const commitCellValue = useCallback(
     async (table: number, row: number, col: number, value: string, focusEmptyUndo = false) => {
-      const hadQueued = Boolean(queuedCellOpAt(state, table, row, col));
+      const hadQueued = Boolean(queuedCellOpAt({ draft }, table, row, col));
       if (hadQueued && value === "") {
         setLastUndoReason(focusEmptyUndo ? "cleared" : "removed");
       }
       await commitEdit(value);
     },
-    [state],
+    [draft],
   );
 
   const handleCycleBlank = useCallback(
@@ -286,7 +286,7 @@ export function FillView() {
 
   const commitInspectorValue = useCallback(
     async (blank: BlankSlot, nextValue: string) => {
-      const queued = queuedCellOpAt(state, blank.table, blank.row, blank.col);
+      const queued = queuedCellOpAt({ draft }, blank.table, blank.row, blank.col);
       if (nextValue === "" && queued) {
         setLastUndoReason("cleared");
         await undoQueuedOp(queued.opId);
@@ -300,7 +300,26 @@ export function FillView() {
       }
       await commitEdit(nextValue);
     },
-    [state, inspectorMultiline],
+    [draft, inspectorMultiline],
+  );
+
+  const onCycleBlank = useCallback(
+    (tbl: number, r: number, c: number, dir: 1 | -1, cur: string) => {
+      void handleCycleBlank(tbl, r, c, dir, cur);
+    },
+    [handleCycleBlank],
+  );
+
+  const onAdvanceBlankAfterEnter = useCallback(
+    (tbl: number, r: number, c: number, cur: string) => {
+      void handleAdvanceAfterEnter(tbl, r, c, cur);
+    },
+    [handleAdvanceAfterEnter],
+  );
+
+  const originalToggle = useMemo(
+    () => (headTexts ? { showingOriginal: showOriginal } : undefined),
+    [headTexts, showOriginal],
   );
 
   const handleQueueDeleteGuides = async () => {
@@ -409,14 +428,12 @@ export function FillView() {
           blankFieldLabels={blankFieldLabels}
           sheetAnchorRef={sheetAnchorRef}
           language={language}
-          onSelectChange={() => {}}
+          onSelectChange={NOOP_SELECT_CHANGE}
           onSelectBlankCell={handleSelectBlankCell}
           onSelectStaticCell={handleSelectStaticCell}
-          onCycleBlank={(tbl, r, c, dir, cur) => void handleCycleBlank(tbl, r, c, dir, cur)}
+          onCycleBlank={onCycleBlank}
           onEscapeBlank={handleEscapeBlank}
-          onAdvanceBlankAfterEnter={(tbl, r, c, cur) =>
-            void handleAdvanceAfterEnter(tbl, r, c, cur)
-          }
+          onAdvanceBlankAfterEnter={onAdvanceBlankAfterEnter}
           subjectLabel={sheetSubjectLabel(
             {
               mode: "fill",
@@ -426,7 +443,7 @@ export function FillView() {
             },
             language,
           )}
-          originalToggle={headTexts ? { showingOriginal: showOriginal } : undefined}
+          originalToggle={originalToggle}
           sourceTexts={sourceTexts}
         />
       </section>
@@ -705,7 +722,7 @@ export function FillView() {
 
                 <div className="fill-header-actions">
                   {queuedCellOpAt(
-                    state,
+                    { draft },
                     selectedBlank.table,
                     selectedBlank.row,
                     selectedBlank.col,
@@ -740,7 +757,7 @@ export function FillView() {
               {blanks.length > 0 ? (
                 <div className="fill-chip-grid">
                   {blanks.map((slot) => {
-                    const queued = queuedCellOpAt(state, slot.table, slot.row, slot.col);
+                    const queued = queuedCellOpAt({ draft }, slot.table, slot.row, slot.col);
                     return (
                       <button
                         key={slot.key}

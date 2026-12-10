@@ -129,7 +129,7 @@ export function useChangeSet(sessionId: string): ChangeSetContext {
     if (!runId || !sessionId) return 0;
     return (
       revisionNumberFor(
-        { candidates: { [sessionId]: candidates ?? [] }, applied: appliedState } as unknown as Parameters<typeof revisionNumberFor>[0],
+        { candidates: { [sessionId]: candidates ?? [] }, applied: appliedState },
         sessionId,
         runId,
       ) ?? 0

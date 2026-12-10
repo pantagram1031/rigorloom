@@ -8,14 +8,16 @@ import { getSessionDisplayTitle, pathParentFolder } from "../workspace/openHelpe
 import { S } from "../i18n/v2/shell.ts";
 import { plainName } from "./names.ts";
 
-export function docTitle(s: WorkspaceState, sessionId: string): string {
+type DocTitleSlice = Pick<WorkspaceState, "sessions" | "openedPaths" | "corpusFiles" | "language">;
+
+export function docTitle(s: DocTitleSlice, sessionId: string): string {
   const session = s.sessions.find((x) => x.sessionId === sessionId) ?? null;
   if (!session) return S.t("shell_tab_untitled", s.language);
   return plainName(getSessionDisplayTitle(session, s.openedPaths, s.corpusFiles, s.language) || session.source.name);
 }
 
 /** Whether a title is a sample form's catalogue title rather than a file name. */
-export function isSampleTitle(s: WorkspaceState, sessionId: string): boolean {
+export function isSampleTitle(s: DocTitleSlice, sessionId: string): boolean {
   const session = s.sessions.find((x) => x.sessionId === sessionId);
   return Boolean(session && docTitle(s, sessionId) !== session.source.name);
 }

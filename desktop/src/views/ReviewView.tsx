@@ -454,6 +454,11 @@ export function ReviewView() {
     e.stopPropagation();
   };
 
+  const originalToggle = useMemo(
+    () => (headTexts ? { showingOriginal: showOriginal } : undefined),
+    [headTexts, showOriginal],
+  );
+
   if (!session || !inspect) {
     return (
       <section className="review-empty-view" data-testid="review-placeholder">
@@ -539,7 +544,7 @@ export function ReviewView() {
           language={language}
           onSelectChange={handleSelectChange}
           subjectLabel={subjectLabel}
-          originalToggle={headTexts ? { showingOriginal: showOriginal } : undefined}
+          originalToggle={originalToggle}
           sourceTexts={sourceTexts}
         />
       </div>

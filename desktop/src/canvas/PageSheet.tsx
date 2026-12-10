@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -412,7 +413,7 @@ export interface PageSheetProps {
   }) => void;
 }
 
-export function PageSheet({
+export const PageSheet = memo(function PageSheet({
   sessionId,
   inspect,
   texts,
@@ -1368,4 +1369,4 @@ export function PageSheet({
         margins={{ top: padTopPx, right: padRightPx, bottom: padBottomPx, left: padLeftPx }} />
     </div>
   );
-}
+});

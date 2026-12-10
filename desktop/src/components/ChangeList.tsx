@@ -103,9 +103,10 @@ export function ChangeList({
   const activeApplied = sessionOutcome?.applied ?? (applied?.sessionId === sessionId ? applied : null);
   const activeRecovery = sessionOutcome?.recovery ?? (draft.sessionId === sessionId ? recovery : null);
   const activeApplyError = sessionOutcome?.error ?? (draft.sessionId === sessionId ? applyError : null);
-  const workspaceState = useWorkspace((s) => s);
+  const candidates = useWorkspace((s) => s.candidates[sessionId]);
+  const revisionSlice = { candidates: { [sessionId]: candidates ?? [] }, applied };
   const exportRunId = activeApplied?.runId ?? head?.runId ?? null;
-  const exportRevNum = revisionNumberFor(workspaceState, sessionId, exportRunId) ?? 1;
+  const exportRevNum = revisionNumberFor(revisionSlice, sessionId, exportRunId) ?? 1;
 
   const isStale = Boolean(
     reapprovalPrompt ||
@@ -136,7 +137,7 @@ export function ChangeList({
 
   // An outdated plan: it was made before the head 수정본 and would drop it.
   const behindHead = behindHeadFinding(draft.validation);
-  const revisionOf = (runId: string) => revisionNumberFor(workspaceState, sessionId, runId);
+  const revisionOf = (runId: string) => revisionNumberFor(revisionSlice, sessionId, runId);
   const headRevision = head?.runId ? revisionOf(head.runId) : null;
   const returnedIds = new Set(returnedOps.map((op) => op.opId));
   const hardCount = changes.filter((ch) => ch.hasHardFailure).length;
