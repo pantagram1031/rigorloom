@@ -799,7 +799,8 @@ def test_ci_workflow_runs_dedicated_privacy_scan_job():
 
     job = workflow["jobs"]["privacy-scan"]
     assert job["runs-on"] == "ubuntu-latest"
-    assert job["permissions"] == {"contents": "read"}
+    effective_permissions = job.get("permissions", workflow.get("permissions"))
+    assert effective_permissions == {"contents": "read"}
     assert job.get("continue-on-error") is not True
 
     steps = job["steps"]
