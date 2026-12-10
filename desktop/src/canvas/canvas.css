@@ -724,10 +724,12 @@
   font-weight: var(--weight-regular);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  height: 20px;
+  min-width: var(--ctl-min, 24px);
+  min-height: var(--ctl-min, 24px);
   padding-inline: 5px;
 }
 
@@ -761,6 +763,7 @@
   right: 1px;
   border-inline-start: var(--border-strong-line);
   background: var(--chrome);
+  cursor: pointer;
 }
 
 .rl-scrollmap-thumb {
@@ -782,7 +785,7 @@
   border: 0;
   background: var(--mark-insert);
   opacity: 0.7;
-  cursor: pointer;
+  pointer-events: none;
 }
 
 .rl-scrollmap-tick--decided {
@@ -804,11 +807,6 @@
 .rl-scrollmap-tick--selected {
   height: 4px;
   opacity: 1;
-}
-
-.rl-scrollmap-tick:focus-visible {
-  outline: var(--focus-width) solid var(--focus);
-  outline-offset: var(--focus-offset);
 }
 
 /* ── Narrow (< 600 px) docked seat input bar ─────────────────────────────── */
@@ -900,7 +898,11 @@
 
 .rl-zoom-btn,
 .rl-zoom-pct {
-  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ctl-min, 24px);
+  min-height: var(--ctl-min, 24px);
   padding: 0 4px;
   border: 0;
   border-radius: var(--radius-sm);

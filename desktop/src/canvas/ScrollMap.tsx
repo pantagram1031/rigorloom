@@ -16,6 +16,24 @@ export interface ScrollMapProps {
   onSelect: (itemId: string) => void;
 }
 
+export function nearestScrollMapTick(
+  ticks: readonly ScrollMapTick[],
+  offsetPct: number,
+): ScrollMapTick | null {
+  if (ticks.length === 0) return null;
+  let nearest = ticks[0];
+  let bestDistance = Math.abs(Math.max(1, Math.min(98, nearest.topPct)) - offsetPct);
+  for (let i = 1; i < ticks.length; i += 1) {
+    const candidate = ticks[i];
+    const distance = Math.abs(Math.max(1, Math.min(98, candidate.topPct)) - offsetPct);
+    if (distance < bestDistance) {
+      nearest = candidate;
+      bestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
 export function ScrollMap({
   ticks,
   selectedChangeId,
@@ -31,6 +49,14 @@ export function ScrollMap({
       className="rl-scrollmap"
       data-testid="scroll-map"
       aria-label={wp3t("scrollmap_aria_label", language)}
+      onClick={(e) => {
+        e.stopPropagation();
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (rect.height <= 0) return;
+        const offsetPct = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+        const nearest = nearestScrollMapTick(ticks, offsetPct);
+        if (nearest) onSelect(nearest.item.id);
+      }}
     >
       <div
         className="rl-scrollmap-thumb"
@@ -51,9 +77,9 @@ export function ScrollMap({
               : "decided";
 
         return (
-          <button
+          <span
             key={item.id}
-            type="button"
+            aria-hidden="true"
             className={`rl-scrollmap-tick rl-scrollmap-tick--${kind}${
               isSelected ? " rl-scrollmap-tick--selected" : ""
             }`}
@@ -61,11 +87,6 @@ export function ScrollMap({
             data-testid={`scrollmap-tick-${item.n}`}
             data-fact={kind === "fact" ? "true" : undefined}
             data-source={kind === "pending" ? "agent" : undefined}
-            aria-label={wp3t("margin_mark_aria", language, [item.n])}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelect(item.id);
-            }}
           />
         );
       })}

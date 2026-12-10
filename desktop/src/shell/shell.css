@@ -243,8 +243,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  min-width: var(--ctl-min, 24px);
+  min-height: var(--ctl-min, 24px);
   border-radius: var(--radius-sm, 4px);
   color: var(--text-3);
   visibility: hidden;
@@ -916,7 +916,7 @@
   display: flex;
   align-items: center;
   width: 100%;
-  height: var(--row-tree, 28px);
+  min-height: var(--row-tree, 28px);
   padding: 0 12px;
   text-align: left;
   color: var(--ink);

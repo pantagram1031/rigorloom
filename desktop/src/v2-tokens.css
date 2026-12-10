@@ -7,9 +7,9 @@
   --text-base: 12.5px; --lh-base: 17px;
   --text-lg: 14px; --lh-lg: 20px;
   --text-display: 16px; --lh-display: 22px;
-  --h-titlebar: 28px; --h-tabrow: 26px; --h-status: 22px; --h-ruler: 20px;
-  --row-tree: 22px; --row: 26px; --row-change: 48px;
-  --ctl: 24px; --ctl-lg: 28px;
+  --h-titlebar: 28px; --h-tabrow: 26px; --h-status: 24px; --h-ruler: 20px;
+  --row-tree: 24px; --row: 26px; --row-change: 48px;
+  --ctl-min: 24px; --ctl: 24px; --ctl-lg: 28px;
   --w-left: 208px; --w-right: 388px;
   --radius-sm: 2px; --radius-md: 4px;
 
