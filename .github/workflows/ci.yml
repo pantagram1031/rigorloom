@@ -44,6 +44,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            .github/workflows/ci.yml
       - run: python -m pip install --upgrade pip pytest fastapi pymupdf pillow pyyaml jsonschema
       - uses: actions/setup-node@v4
         with:
@@ -79,11 +83,27 @@ jobs:
       # the gongmun walkthrough ...) skip without a browser locally. Here they
       # must run: RL_REQUIRE_BROWSER=1 turns a missing playwright or Chromium
       # into a failure, so the suite cannot pass on zero principle checks.
-      - name: Install playwright and headless Chromium
+      - name: Install playwright
+        id: playwright
         if: runner.os == 'Linux'
+        shell: bash
         run: |
           python -m pip install playwright
-          python -m playwright install --with-deps chromium
+          version="$(python -c 'import importlib.metadata; print(importlib.metadata.version("playwright"))')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium system dependencies (cache hit)
+        if: runner.os == 'Linux' && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: python -m playwright install-deps chromium
+      - name: Install headless Chromium (cache miss)
+        if: runner.os == 'Linux' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: python -m playwright install --with-deps chromium
       - name: Python tests
         run: python -m pytest -q
         env:
