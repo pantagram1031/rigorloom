@@ -2424,6 +2424,7 @@ _CORE_POST_API_PATHS = frozenset({
     "/api/prefs",
     "/api/open-upload",
     "/api/export",
+    "/api/export-pdf",
     "/api/run-mock-agent",
     "/api/agent-host/capabilities",
     "/api/agent-host/save-config",
