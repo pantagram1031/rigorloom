@@ -44,7 +44,7 @@ def test_no_engine_fallback_shows_builtin_source_and_font_guidance(browser, serv
         expect(panel.get_by_text("함초롬바탕", exact=True)).to_be_visible()
         expect(panel.get_by_text("공식 배포처에서 받아 설치", exact=False)).to_be_visible()
         link = panel.get_by_role("link", name="공식 배포처 열기")
-        url = json.loads((REPO / "desktop" / "src" / "model" / "hancomFontSource.json").read_text())
+        url = json.loads((REPO / "desktop" / "src" / "model" / "hancomFontSource.json").read_text(encoding="utf-8"))
         expect(link).to_have_attribute("href", url)
 
 
@@ -69,7 +69,7 @@ def test_engine_font_panel_lists_real_substitution_and_rechecks(browser, server,
         expect(panel.locator("dd")).to_contain_text("표시 글꼴 · ")
         expect(panel.get_by_text("공식 배포처에서 받아 설치", exact=False)).to_be_visible()
         link = panel.get_by_role("link", name="공식 배포처 열기")
-        url = json.loads((REPO / "desktop" / "src" / "model" / "hancomFontSource.json").read_text())
+        url = json.loads((REPO / "desktop" / "src" / "model" / "hancomFontSource.json").read_text(encoding="utf-8"))
         expect(link).to_have_attribute("href", url)
         expect(link).to_have_attribute("rel", "noopener noreferrer")
         expect(link).to_have_attribute("target", "_blank")
