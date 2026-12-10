@@ -59,7 +59,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rt_codes import CHILD_TIMEOUT_SECONDS, RpcError  # noqa: E402
-from rt_engine import child_python, run_child  # noqa: E402
+from rt_engine import child_python, is_bundled_root, run_child  # noqa: E402
 
 #: Where the distribution modules live, and which of them are enabled. Both
 #: default to the checkout; the overrides exist because a packaged host installs
@@ -143,6 +143,14 @@ def _module_registry(engine_root: Path):
     return module_registry
 
 
+def _bundled_version() -> str | None:
+    try:
+        from importlib.metadata import version
+        return version("rigorloom")
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def registry_facts(engine_root: Path, environ: dict | None = None) -> dict:
     """Where modules are read from and where enablement is read from."""
     environ = os.environ if environ is None else environ
@@ -150,13 +158,26 @@ def registry_facts(engine_root: Path, environ: dict | None = None) -> dict:
     override = (environ.get(MODULES_ROOT_ENV) or "").strip()
     modules_root = Path(override) if override else root / "modules"
     enabled_override = (environ.get(MODULES_ENABLED_ENV) or "").strip()
-    enabled_file = (Path(enabled_override) if enabled_override
-                    else modules_root / "enabled.yaml")
+    if enabled_override:
+        enabled_file = Path(enabled_override)
+        enabled_source = "override"
+    else:
+        default_enabled = modules_root / "enabled.yaml"
+        bundled_enabled = Path(__file__).resolve().parent / "bundled_enabled.yaml"
+        if (not default_enabled.is_file()
+                and not override
+                and is_bundled_root(root)
+                and bundled_enabled.is_file()):
+            enabled_file = bundled_enabled
+            enabled_source = "bundled"
+        else:
+            enabled_file = default_enabled
+            enabled_source = "modulesRoot"
     return {
         "modulesRoot": str(modules_root),
         "modulesRootSource": "override" if override else "engineRoot",
         "enabledFile": str(enabled_file),
-        "enabledFileSource": "override" if enabled_override else "modulesRoot",
+        "enabledFileSource": enabled_source,
         "enabledFilePresent": enabled_file.is_file(),
         "env": {"modulesRoot": MODULES_ROOT_ENV, "enabled": MODULES_ENABLED_ENV},
     }
@@ -166,10 +187,13 @@ def load_registry(engine_root: Path, environ: dict | None = None):
     """``(ModuleRegistry, facts)``. A broken declaration is loud, never a skip."""
     module_registry = _module_registry(engine_root)
     facts = registry_facts(engine_root, environ)
+    pyproject = Path(engine_root) / "pyproject.toml"
+    version = None if pyproject.is_file() else _bundled_version()
     registry = module_registry.ModuleRegistry(
         facts["modulesRoot"],
         enabled_file=facts["enabledFile"],
-        pyproject=Path(engine_root) / "pyproject.toml")
+        version=version,
+        pyproject=pyproject)
     return registry, facts
 
 

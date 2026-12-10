@@ -1015,11 +1015,38 @@ def _parser() -> argparse.ArgumentParser:
                     "예: claude mcp add rigorloom -- rigorloom mcp --allow \"$HOME/문서\"")
     p.add_argument("--allow", action="append", default=[], metavar="DIR",
                    help="에이전트가 읽고 쓸 수 있는 폴더 (폴더마다 --allow 지정)")
+    p.add_argument("--list-tools", action="store_true",
+                   help="등록된 MCP 도구 목록을 JSON으로 출력하고 종료합니다")
     return p
+
+
+def list_tools_payload() -> dict:
+    """Registered MCP tools in the same shape as ``tools/list``."""
+    return {
+        "tools": [
+            {
+                "name": tool.name,
+                "title": tool.title,
+                "description": tool.description,
+                "inputSchema": tool.input_schema,
+                "outputSchema": output_schema(tool),
+                "annotations": tool.annotations(),
+            }
+            for tool in rt_tools.surface("mcp")
+        ]
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    if args.list_tools:
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+        sys.stdout.write(json.dumps(list_tools_payload(), ensure_ascii=False, indent=2) + "\n")
+        sys.stdout.flush()
+        return 0
     try:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError, OSError):

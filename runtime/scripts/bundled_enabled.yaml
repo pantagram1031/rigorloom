@@ -1,0 +1,8 @@
+schema: rigorloom-enabled-modules/v1
+enabled:
+  - style
+  - report
+  - gongmun
+  - grant
+  - hr
+  - minwon

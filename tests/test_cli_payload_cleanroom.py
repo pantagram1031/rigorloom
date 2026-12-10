@@ -124,20 +124,18 @@ MAX_FILLED_CELLS = 3
 
 #: Wheel exclusions restated here rather than imported from
 #: tests/test_cli_distribution.py: this file must fail on its own if the
-#: wheel ever widens to swallow the ZIP payload it is supposed to complement.
+#: wheel ever widens into private, unreleased, or harness trees or ships
+#: corpus documents.
 FORBIDDEN_IN_WHEEL_DIRS = (
-    "engine", "pipeline", "modules", "skill", "evals", "qa", "tests",
-    "scripts", "studio", "adapters", "agenthost", "archive", "desktop",
+    "evals", "qa", "tests", "adapters", "agenthost", "archive", "desktop",
     "docs", "examples", "workspaces",
 )
 FORBIDDEN_IN_WHEEL_FILES = (
-    "package_module.py", "sync_local.py", "cleanroom.py", "SKILL.md",
-    "module.yaml", "enabled.yaml", "probe.py", "form_inspect.py",
-    "preedit.py", "check_residue.py", "module_registry.py",
+    "package_module.py", "sync_local.py", "cleanroom.py", "enabled.yaml",
 )
 FORBIDDEN_IN_WHEEL_SUFFIXES = (
     ".hwp", ".hwpx", ".docx", ".pdf", ".png", ".jpg", ".jpeg", ".zip",
-    ".jsonl", ".yaml", ".yml",
+    ".jsonl",
 )
 
 _TOOLCHAIN_PROBE = """
@@ -901,19 +899,19 @@ class TestContainmentAfterTheEdit:
             assert str(REPO_ROOT).replace("\\", "/") not in blob, name
 
     def test_checkout_fallback_is_off_when_no_engine_root_is_given(self, payload):
-        """The fallback is ``__file__``-derived; from site-packages it must
-        find nothing, and it must never find this checkout."""
+        """With no --engine-root, an installed wheel resolves to its own
+        bundled engine inside site-packages, and must never find this checkout."""
         code, bare = _cli(payload, "capabilities", engine_root=False)
         assert code == 0, bare
         result = bare["result"]
         for name in ENGINE_TOOLS:
             row = result["tools"][name]
-            assert row["state"] == "unavailable", (
-                f"with no --engine-root, {name} resolved anyway: {row}")
-            assert row["reason"], name
-            assert row["path"] is None, row
-        assert result["modules"]["state"] == "unavailable"
+            assert row["state"] == "available", (
+                f"with no --engine-root, {name} should resolve from the bundled wheel: {row}")
+            assert row["path"], row
+        assert result["modules"]["state"] == "ready", result["modules"]
         assert str(REPO_ROOT) not in json.dumps(bare, ensure_ascii=False)
+        assert str(REPO_ROOT).replace("\\", "/") not in json.dumps(bare, ensure_ascii=False)
 
     def test_the_document_and_every_artifact_live_inside_the_sandbox(
             self, flow, payload, document):
@@ -1005,14 +1003,20 @@ class TestWheelStayedNarrow:
             offenders = [name for name in names if name.endswith(suffix)]
             assert not offenders, f"the wheel ships {suffix}: {offenders[:5]}"
 
-    def test_the_two_distributions_stayed_separate(self, payload):
-        """The engine a buyer edits with came from the ZIP, not from the wheel."""
+    def test_the_two_distributions_stayed_separate(self, flow, payload):
+        """The wheel keeps its bundled engine namespaced under _bundled/, and
+        --engine-root still targets the unpacked ZIP install explicitly."""
         venv = payload["venv"]
-        assert not list(venv.rglob("form_inspect.py"))
-        assert not list(venv.rglob("check_residue.py"))
-        assert not list(venv.rglob("module_registry.py"))
+        for filename in ("form_inspect.py", "check_residue.py", "module_registry.py"):
+            matches = list(venv.rglob(filename))
+            assert matches, f"bundled wheel is missing {filename}"
+            for match in matches:
+                assert "_bundled" in match.parts, match
         assert (payload["install"] / "engine" / "scripts" / "form_inspect.py").is_file()
         assert (payload["install"] / "pipeline" / "scripts" / "check_residue.py").is_file()
+        assert sorted(flow["capabilities"]["payload"]["result"]["modules"]["enabled"]) == [
+            "report", "style",
+        ]
 
 
 # --------------------------------------------------------------------------- #

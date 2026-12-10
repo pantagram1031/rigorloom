@@ -212,6 +212,7 @@ def _discover_repo_root(engine_root: Path | None) -> Path | None:
         candidates.append(HERE.parents[1])
     if len(HERE.parents) >= 3:
         candidates.append(HERE.parents[2])
+    candidates.append(HERE / "_bundled")
     for candidate in candidates:
         if ((candidate / "modules").is_dir()
                 or (candidate / "runtime" / "scripts" / "serve.py").is_file()

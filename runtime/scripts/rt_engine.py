@@ -48,8 +48,30 @@ from rt_codes import (  # noqa: E402
     RpcError,
 )
 
-#: Repo root = runtime/scripts/../..
-DEFAULT_ENGINE_ROOT = Path(__file__).resolve().parents[2]
+#: Bundled engine root inside an installed wheel (site-packages/rigorloom_runtime/_bundled).
+BUNDLED_ENGINE_ROOT = Path(__file__).resolve().parent / "_bundled"
+
+
+def _default_engine_root() -> Path:
+    """Resolve checkout root first, then bundled wheel payload."""
+    checkout = Path(__file__).resolve().parents[2]
+    if (checkout / "engine" / "scripts" / "form_inspect.py").is_file():
+        return checkout
+    if (BUNDLED_ENGINE_ROOT / "engine" / "scripts" / "form_inspect.py").is_file():
+        return BUNDLED_ENGINE_ROOT
+    return checkout
+
+
+def is_bundled_root(path: Path | str) -> bool:
+    """True when ``path`` resolves to the wheel's bundled engine payload."""
+    try:
+        return Path(path).resolve() == BUNDLED_ENGINE_ROOT.resolve()
+    except OSError:
+        return False
+
+
+#: Repo root in a checkout, or bundled payload root in a wheel install.
+DEFAULT_ENGINE_ROOT = _default_engine_root()
 
 #: Environment allowlist, not inheritance. Same posture as
 #: ``renderer_runtime_v2.ENV_POLICY = "minimal_allowlist_v1"``
