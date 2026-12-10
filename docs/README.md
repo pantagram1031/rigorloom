@@ -46,6 +46,9 @@
   end-to-end 기안문 demo: flags, exit codes and what each artifact holds.
 - [web-ui.md](web-ui.md) — `rigorloom ui`, the local browser workspace: how
   to run it, its loopback token model, plan-bound approval and `APPROVALS.md`.
+- [mcp.md](mcp.md) — `rigorloom mcp` and `rigorloom mcp setup`: connecting
+  Claude Code, Codex CLI, Cursor, and Claude Desktop, root confinement, and
+  migrating from deprecated `mcp_server.py`.
 - [skills-install.md](skills-install.md) — installing this pipeline as a
   Claude-style skill directory via `sync_local`.
 - [archive-policy.md](archive-policy.md) — what gets archived vs. kept

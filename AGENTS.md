@@ -6,6 +6,11 @@ To check an edit you made to a document, run
 names the paragraphs where a number, date, quotation, negation or direction
 word changed; restore those paragraphs instead of arguing with the verdict.
 
+To connect an MCP client (Claude Code, Codex CLI, Cursor, or Claude Desktop),
+run `rigorloom mcp setup --client <client> --allow <folder>` and verify with
+`rigorloom mcp verify` (see `docs/mcp.md`; the legacy `mcp_server.py` adapter
+is deprecated and removed in `0.20`).
+
 Before product planning or orchestration, read
 `docs/archive/plans/rigorloom-master-execution-plan.md`. Its current status is authoritative for
 whether execution is active; the plan itself does not grant an assignment or resume a pause.
