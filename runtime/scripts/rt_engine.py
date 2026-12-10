@@ -33,18 +33,22 @@ worse than the gap.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import subprocess
 import sys
 import threading
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rt_codes import (  # noqa: E402
     CHILD_PYTHON_ENV,
     CHILD_TIMEOUT_SECONDS,
     MAX_CHILD_OUTPUT_BYTES,
+    Cancelled,
     RpcError,
 )
 
@@ -143,10 +147,108 @@ class ChildResult:
         return self.stdout.decode("utf-8", errors="replace")
 
 
+def _terminate_proc(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+class CancelRegistry:
+    """Thread-safe active child registry keyed by request ID."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cancelled: set = set()
+        self._procs: dict[Any, set[subprocess.Popen]] = {}
+
+    def is_cancelled(self, request_id: Any) -> bool:
+        if request_id is None:
+            return False
+        with self._lock:
+            return request_id in self._cancelled
+
+    def register(self, request_id: Any, proc: subprocess.Popen) -> bool:
+        """Register ``proc`` for ``request_id``.
+
+        Returns False without registering if ``request_id`` is already
+        cancelled so the caller can terminate ``proc`` immediately.
+        """
+        if request_id is None:
+            return True
+        with self._lock:
+            if request_id in self._cancelled:
+                return False
+            self._procs.setdefault(request_id, set()).add(proc)
+            return True
+
+    def unregister(self, request_id: Any, proc: subprocess.Popen) -> None:
+        if request_id is None:
+            return
+        with self._lock:
+            procs = self._procs.get(request_id)
+            if procs is not None:
+                procs.discard(proc)
+                if not procs:
+                    self._procs.pop(request_id, None)
+
+    def cancel(self, request_id: Any) -> int:
+        """Mark ``request_id`` cancelled and kill any active children."""
+        if request_id is None:
+            return 0
+        with self._lock:
+            self._cancelled.add(request_id)
+            procs = list(self._procs.get(request_id, ()))
+        for proc in procs:
+            _terminate_proc(proc)
+        return len(procs)
+
+    def cancel_all(self) -> int:
+        """Mark all active requests cancelled and kill all active children."""
+        with self._lock:
+            all_procs: list[subprocess.Popen] = []
+            for req_id, procs in self._procs.items():
+                self._cancelled.add(req_id)
+                all_procs.extend(procs)
+        for proc in all_procs:
+            _terminate_proc(proc)
+        return len(all_procs)
+
+
+_CANCEL_CONTEXT: contextvars.ContextVar[tuple[CancelRegistry, Any] | None] = (
+    contextvars.ContextVar("rigorloom_cancel_context", default=None)
+)
+
+
+@contextmanager
+def bind_cancel_context(registry: CancelRegistry | None, request_id: Any):
+    """Bind ``(registry, request_id)`` to the current execution context."""
+    if registry is None:
+        yield
+        return
+    token = _CANCEL_CONTEXT.set((registry, request_id))
+    try:
+        yield
+    finally:
+        _CANCEL_CONTEXT.reset(token)
+
+
 def run_child(argv: list[str], *, cwd: Path | None = None,
               timeout: float = CHILD_TIMEOUT_SECONDS,
-              max_output: int = MAX_CHILD_OUTPUT_BYTES) -> ChildResult:
+              max_output: int = MAX_CHILD_OUTPUT_BYTES,
+              cancel_registry: CancelRegistry | None = None,
+              request_id: Any = None) -> ChildResult:
     """One bounded child. stdin is closed; stdout and stderr are drained apart."""
+    if cancel_registry is None:
+        ctx = _CANCEL_CONTEXT.get()
+        if ctx is not None:
+            cancel_registry, request_id = ctx
+
+    if cancel_registry is not None and cancel_registry.is_cancelled(request_id):
+        raise Cancelled()
+
     try:
         proc = subprocess.Popen(
             argv,
@@ -160,6 +262,20 @@ def run_child(argv: list[str], *, cwd: Path | None = None,
         raise RpcError("capability_unavailable",
                        f"could not start {Path(argv[1]).name if len(argv) > 1 else argv[0]}",
                        detail=str(exc)) from exc
+
+    if cancel_registry is not None and not cancel_registry.register(request_id, proc):
+        _terminate_proc(proc)
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+        raise Cancelled()
 
     sinks: dict[str, list[bytes]] = {"out": [], "err": []}
     over = {"out": False, "err": False}
@@ -191,19 +307,26 @@ def run_child(argv: list[str], *, cwd: Path | None = None,
 
     timed_out = False
     try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
         try:
-            proc.kill()
-        except OSError:
-            pass
-        try:
-            proc.wait(timeout=10)
+            proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            pass
-    for thread in threads:
-        thread.join(timeout=10)
+            timed_out = True
+            _terminate_proc(proc)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+    finally:
+        if cancel_registry is not None:
+            cancel_registry.unregister(request_id, proc)
+        cancelled = (cancel_registry is not None
+                     and cancel_registry.is_cancelled(request_id))
+        join_timeout = 2 if cancelled else 10
+        for thread in threads:
+            thread.join(timeout=join_timeout)
+
+    if cancel_registry is not None and cancel_registry.is_cancelled(request_id):
+        raise Cancelled()
 
     return ChildResult(
         list(argv),

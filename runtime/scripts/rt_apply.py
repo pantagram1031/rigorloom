@@ -58,7 +58,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rt_codes import IMPL_VERSION, RECEIPT_SCHEMA, RpcError  # noqa: E402
+from rt_codes import Cancelled, IMPL_VERSION, RECEIPT_SCHEMA, RpcError  # noqa: E402
 from rt_jsonl import canonical_bytes  # noqa: E402
 from rt_session import atomic_write_bytes, now_utc, sha256_file  # noqa: E402
 
@@ -66,10 +66,6 @@ RECEIPT_NAME = "receipt.json"
 REQUIRED_CHECKS = ("check_residue",)
 #: Run-private input copies live in ``work/input-<label>/``.
 INPUT_DIR_PREFIX = "input-"
-
-
-class Cancelled(Exception):
-    """Raised by a checkpoint between steps. Cooperative, never a kill."""
 
 
 def _argv_for(kind: str, params: dict, source: Path, target: Path) -> list[str]:

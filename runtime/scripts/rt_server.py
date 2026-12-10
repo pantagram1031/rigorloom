@@ -19,6 +19,8 @@ CLI and the MCP adapter reach the same objects (Phase 2).
 """
 from __future__ import annotations
 
+import concurrent.futures
+import contextvars
 import queue
 import sys
 import threading
@@ -43,10 +45,15 @@ from rt_codes import (  # noqa: E402
 from rt_core import (  # noqa: E402
     AGENT_METHODS,
     HOST_ONLY_METHODS,
+    METHODS,
     PROTOCOL_ONLY_METHODS,
     RuntimeCore,
 )
-from rt_engine import validate_child_python  # noqa: E402
+from rt_engine import (  # noqa: E402
+    CancelRegistry,
+    bind_cancel_context,
+    validate_child_python,
+)
 from rt_jsonl import (  # noqa: E402
     READ_EOF,
     READ_LINE,
@@ -66,6 +73,50 @@ UNKNOWN_FIELD_POLICIES = ("reject", "ignore")
 
 _REQUEST_MEMBERS = {"kind", "id", "method", "params"}
 _CANCEL_MEMBERS = {"kind", "id"}
+
+#: Bounded worker pool defaults. Lightweight metadata and control RPCs run on
+#: the fast lane; subprocess-backed RPCs run on the slow lane so a long child
+#: never head-of-line blocks interactive UI traffic.
+DEFAULT_FAST_WORKERS = 4
+DEFAULT_SLOW_WORKERS = 4
+SHUTDOWN_TIMEOUT_SECONDS = 5.0
+
+#: Every method in ``rt_core.METHODS`` maps to one default lane.
+#: ``capabilities/list`` routes dynamically to ``slow`` when
+#: ``params.probeRenderers`` is ``True``.
+FAST_METHODS: frozenset[str] = frozenset({
+    "initialize",
+    "capabilities/list",
+    "session/list",
+    "plan/propose",
+    "plan/get",
+    "approval/request",
+    "approval/get",
+    "candidate/list",
+    "receipt/read",
+    "event/poll",
+    "module/list",
+    "event/subscribe",
+    "event/unsubscribe",
+    "workspace/openPath",
+    "approval/resolve",
+})
+
+SLOW_METHODS: frozenset[str] = frozenset({
+    "document/inspect",
+    "document/readRegion",
+    "plan/validate",
+    "plan/apply",
+    "candidate/compare",
+    "document/render",
+    "document/renderPrepare",
+    "document/pageGeometry",
+    "document/pageView",
+    "module/check",
+})
+
+_POST_SEND: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "rigorloom_post_send", default=None)
 
 
 def _object(value, allowed: set[str], *, required: tuple[str, ...] = (),
@@ -96,11 +147,15 @@ def _text(value, name: str) -> str:
 
 class RuntimeServer:
     def __init__(self, *, entry: str, root: Path, engine_root: Path | None = None,
-                 stdin=None, stdout=None, provider_identity: str | None = None):
+                 stdin=None, stdout=None, provider_identity: str | None = None,
+                 fast_workers: int = DEFAULT_FAST_WORKERS,
+                 slow_workers: int = DEFAULT_SLOW_WORKERS):
         if entry not in ENTRIES:
             raise ValueError(f"entry must be one of {ENTRIES}")
         if provider_identity is not None and provider_identity not in PROVIDER_IDENTITIES:
             raise ValueError(f"provider_identity must be one of {PROVIDER_IDENTITIES}")
+        if fast_workers < 1 or slow_workers < 1:
+            raise ValueError("fast_workers and slow_workers must be >= 1")
         self.entry = entry
         # The provenance every plan proposed on this connection carries. A
         # ``proposer`` string in a request is a label; this is the identity of
@@ -116,13 +171,22 @@ class RuntimeServer:
         self.client = None
         self._seen_ids: set = set()
         self._cancelled: set = set()
+        self._cancel_registry = CancelRegistry()
         self._state_lock = threading.Lock()
-        self._post_send: list = []
         self._subscriptions: dict = {}
         self._subscription_lock = threading.Lock()
         self._poller: threading.Thread | None = None
         self._stop = threading.Event()
+        self._shutdown_lock = threading.Lock()
+        self._shutdown_done = False
+        self._inflight: set[concurrent.futures.Future] = set()
+        self._inflight_lock = threading.Lock()
+        self._fast_pool = concurrent.futures.ThreadPoolExecutor(
+            max_workers=fast_workers, thread_name_prefix="rt-fast")
+        self._slow_pool = concurrent.futures.ThreadPoolExecutor(
+            max_workers=slow_workers, thread_name_prefix="rt-slow")
         self._methods = self._build_registry()
+        self._lanes = self._build_lanes()
 
     # -- registries ---------------------------------------------------------
     def _agent_methods(self) -> dict:
@@ -185,6 +249,28 @@ class RuntimeServer:
             methods.update(self._host_only_methods())
         return methods
 
+    def _build_lanes(self) -> dict[str, str]:
+        """Validate that every method in ``rt_core.METHODS`` maps to one lane."""
+        overlap = FAST_METHODS & SLOW_METHODS
+        assert not overlap, (
+            f"FAST_METHODS and SLOW_METHODS overlap: {sorted(overlap)}")
+        mapped = FAST_METHODS | SLOW_METHODS
+        assert mapped == set(METHODS), (
+            "lane map and rt_core.METHODS disagree: "
+            f"{sorted(mapped ^ set(METHODS))}")
+        lanes = {name: "fast" for name in FAST_METHODS}
+        lanes.update({name: "slow" for name in SLOW_METHODS})
+        return lanes
+
+    def _lane_for(self, frame: dict) -> str:
+        method = frame.get("method")
+        if method == "capabilities/list":
+            params = frame.get("params")
+            if isinstance(params, dict) and params.get("probeRenderers") is True:
+                return "slow"
+            return "fast"
+        return self._lanes.get(method, "fast")
+
     def host_method_names(self) -> list[str]:
         return sorted(self._host_only_methods())
 
@@ -224,10 +310,28 @@ class RuntimeServer:
                         "unknown_field", "cancel frames carry only kind and id",
                         unknown=unknown)))
                     continue
-                with self._state_lock:
-                    self._cancelled.add(frame.get("id"))
+                req_id = frame.get("id")
+                if isinstance(req_id, (str, int)) and not isinstance(req_id, bool):
+                    with self._state_lock:
+                        self._cancelled.add(req_id)
+                    self._cancel_registry.cancel(req_id)
                 continue
             inbox.put(("frame", frame))
+
+    def _submit(self, frame: dict) -> None:
+        pool = (self._slow_pool if self._lane_for(frame) == "slow"
+                else self._fast_pool)
+        try:
+            future = pool.submit(self._handle, frame)
+        except RuntimeError:
+            return
+        with self._inflight_lock:
+            self._inflight.add(future)
+        future.add_done_callback(self._discard_inflight)
+
+    def _discard_inflight(self, future: concurrent.futures.Future) -> None:
+        with self._inflight_lock:
+            self._inflight.discard(future)
 
     def serve(self) -> int:
         inbox: "queue.Queue" = queue.Queue()
@@ -241,17 +345,36 @@ class RuntimeServer:
                 if item[0] == "bad":
                     self.out.fail(item[1], item[2])
                     continue
-                self._handle(item[1])
+                frame = item[1]
+                if not self.initialized:
+                    # Execute initialize (and any pre-initialize refusals)
+                    # synchronously so self.initialized, self.unknown_field_policy,
+                    # and self.client are immutable during concurrent execution.
+                    self._handle(frame)
+                else:
+                    self._submit(frame)
         finally:
             self.shutdown()
         return 0
 
-    def shutdown(self) -> None:
-        """Stop the poller. A subscription outlives nothing."""
+    def shutdown(self, timeout: float = SHUTDOWN_TIMEOUT_SECONDS) -> None:
+        """Cancel active children, stop worker pools, and stop the poller."""
+        with self._shutdown_lock:
+            if self._shutdown_done:
+                return
+            self._shutdown_done = True
         self._stop.set()
-        poller = self._poller
+        self._cancel_registry.cancel_all()
+        self._fast_pool.shutdown(wait=False, cancel_futures=True)
+        self._slow_pool.shutdown(wait=False, cancel_futures=True)
+        with self._inflight_lock:
+            pending = list(self._inflight)
+        if pending:
+            concurrent.futures.wait(pending, timeout=timeout)
+        with self._subscription_lock:
+            poller = self._poller
         if poller is not None and poller.is_alive():
-            poller.join(timeout=5)
+            poller.join(timeout=timeout)
 
     # -- one request --------------------------------------------------------
     def _handle(self, frame: dict) -> None:
@@ -286,25 +409,27 @@ class RuntimeServer:
             self._seen_ids.add(frame_id)
             already_cancelled = frame_id in self._cancelled
 
-        self._post_send = []
+        post_send: list = []
+        post_send_token = _POST_SEND.set(post_send)
         try:
-            if already_cancelled:
-                raise Cancelled()
-            if not self.initialized and method != "initialize":
-                raise RpcError("not_initialized",
-                               "send initialize before any other method",
-                               method=method)
-            handler = self._methods.get(method)
-            if handler is None:
-                raise RpcError(
-                    "unknown_method", f"this build has no method {method!r}",
-                    method=method, entry=self.entry,
-                    known=sorted(self._methods),
-                    knownOnHostEntry=method in HOST_ONLY_METHODS)
-            params = frame.get("params")
-            if params is not None and not isinstance(params, dict):
-                raise RpcError("invalid_params", "params must be an object")
-            result = handler(params or {}, frame_id)
+            with bind_cancel_context(self._cancel_registry, frame_id):
+                if already_cancelled:
+                    raise Cancelled()
+                if not self.initialized and method != "initialize":
+                    raise RpcError("not_initialized",
+                                   "send initialize before any other method",
+                                   method=method)
+                handler = self._methods.get(method)
+                if handler is None:
+                    raise RpcError(
+                        "unknown_method", f"this build has no method {method!r}",
+                        method=method, entry=self.entry,
+                        known=sorted(self._methods),
+                        knownOnHostEntry=method in HOST_ONLY_METHODS)
+                params = frame.get("params")
+                if params is not None and not isinstance(params, dict):
+                    raise RpcError("invalid_params", "params must be an object")
+                result = handler(params or {}, frame_id)
         except Cancelled:
             self.out.fail(frame_id, RpcError("cancelled",
                                              "request cancelled by the client",
@@ -321,15 +446,18 @@ class RuntimeServer:
             # Anything that must reach the client AFTER its response — a
             # subscription's replay, for one. Starting a poller inside the
             # handler would race the response out of order.
-            hooks, self._post_send = self._post_send, []
-            for hook in hooks:
+            for hook in post_send:
                 try:
                     hook()
                 except Exception:  # noqa: BLE001
                     log("post-send hook failed:\n" + traceback.format_exc())
+        finally:
+            _POST_SEND.reset(post_send_token)
 
     def _checkpoint(self, request_id):
         def tick():
+            if self._cancel_registry.is_cancelled(request_id):
+                raise Cancelled()
             with self._state_lock:
                 cancelled = request_id in self._cancelled
             if cancelled:
@@ -594,7 +722,9 @@ class RuntimeServer:
             }
         # Replay and every later event go out AFTER this response, so a client
         # always learns its subscription id before the first event on it.
-        self._post_send.append(self._start_poller)
+        hooks = _POST_SEND.get()
+        if hooks is not None:
+            hooks.append(self._start_poller)
         return {"subscriptionId": subscription_id, "sessionId": session.id,
                 "after": after, "intervalMs": interval,
                 "delivery": "notification method 'event', seq-ordered, "
@@ -615,11 +745,17 @@ class RuntimeServer:
                 "deliveredThrough": removed["nextSeq"] - 1}
 
     def _start_poller(self) -> None:
-        if self._poller is not None and self._poller.is_alive():
+        should_drain = False
+        with self._subscription_lock:
+            if self._stop.is_set():
+                return
+            if self._poller is not None and self._poller.is_alive():
+                should_drain = True
+            else:
+                self._poller = threading.Thread(target=self._poll_loop, daemon=True)
+                self._poller.start()
+        if should_drain:
             self._drain_subscriptions()
-            return
-        self._poller = threading.Thread(target=self._poll_loop, daemon=True)
-        self._poller.start()
 
     def _poll_loop(self) -> None:
         """Poll and diff. Bounded interval, bounded burst, no busy loop."""
