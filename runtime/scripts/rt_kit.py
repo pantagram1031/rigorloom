@@ -42,7 +42,7 @@ MAX_RESULT_BYTES = 16 * 1024 * 1024
 
 #: The engine functions this adapter forwards (kit_api api 1).
 FUNCTIONS = ("to_hwpx", "analyze", "check_form", "fill", "build", "pages",
-             "pdf", "save", "edit", "features_used", "features")
+             "pdf", "save", "edit", "features_used", "features", "capabilities")
 
 #: What Rigorloom cannot do on its own, per function: the reason a caller gets
 #: when the engine is absent. Each line is a limit of the built-in path, not a
@@ -79,6 +79,8 @@ CANNOT: dict[str, tuple[str, str]] = {
                       "form_inspect inventory only."),
     "features": ("engine_features_unavailable",
                  "The engine is not installed, so it has no feature list."),
+    "capabilities": ("engine_capabilities_unavailable",
+                     "The engine is not installed, so it has no capability manifest."),
 }
 
 
@@ -191,7 +193,7 @@ def _parse_last_json(raw: bytes):
 
 
 def status(env: dict | None = None) -> dict:
-    """``detect`` plus the engine's own feature list when it is available."""
+    """``detect`` plus the engine's capabilities (falling back to ``features`` on older engines)."""
     found = detect(env)
     out = dict(found)
     out["functions"] = list(FUNCTIONS)
@@ -199,8 +201,27 @@ def status(env: dict | None = None) -> dict:
         out["withoutEngine"] = {fn: {"reason": r, "message": m}
                                 for fn, (r, m) in CANNOT.items()}
         return out
+    caps = call("capabilities", env=env)
+    if caps.get("ok") and isinstance(caps.get("backends"), dict):
+        backends = caps["backends"]
+        fns = caps.get("functions")
+        ops = caps.get("edit_ops")
+        out["engine"] = {
+            "ok": True,
+            "backend": backends.get("default") or caps.get("backend"),
+            "rust_available": backends.get("rust_available"),
+            "error": None,
+            "capabilities": {
+                "backends": backends,
+                "functions": sorted(fns) if isinstance(fns, dict) else [],
+                "edit_ops_count": len(ops) if isinstance(ops, dict) else 0,
+            },
+        }
+        return out
     feats = call("features", env=env)
     out["engine"] = {"ok": feats.get("ok", False),
                      "backend": feats.get("backend"),
-                     "error": feats.get("error")}
+                     "rust_available": None,
+                     "error": feats.get("error"),
+                     "capabilities": None}
     return out

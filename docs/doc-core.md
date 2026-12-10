@@ -58,8 +58,23 @@ doc_core `internal` for the runtime transport reports `internal_error`.
 
 If `RIGORLOOM_HWP_ENGINE` points at a folder with `kit_api.py` (or an
 `hwp_engine` package with one is importable), rt_doc starts one engine worker
-(`kit_api.py serve` on pipes, with its cache on) the first time it needs it and
-stops it when the process exits. Pipes work the same on Windows and Linux.
+(`kit_api.py serve` on pipes, with its cache on and `KIT_BACKEND=auto` by
+default so `hnc_rs` activates automatically when installed) the first time it
+needs it and stops it when the process exits. Pipes work the same on Windows
+and Linux.
+
+During the worker handshake, `rt_doc` inspects `ping` metadata
+(`backend_default`, `rust_available`, `capabilities_supported`) and calls
+`capabilities` once when supported, caching the manifest of available
+functions, option signatures, and `hnc_edit.Doc` edit operations for that
+worker generation. Optional arguments (`edit(draft=True)`,
+`png(notes="layout")`), missing functions, and unsupported edit steps or step
+keywords are checked against this manifest before sending calls. On older
+engines without `capabilities`, `rt_doc` falls back to its compatibility
+error-matching path (`_NO_OPT` and `engine_function_missing` detection).
+`rt_doc.engine_status()` and `rt_kit.status()` report the active backend,
+`rust_available`, and capability summary when available and degrade gracefully
+on older engines.
 
 Without the engine, `.hwpx` files still work for:
 
@@ -69,14 +84,10 @@ Without the engine, `.hwpx` files still work for:
 
 Everything else (`.hwp`, new paragraphs or tables, styles, pictures, equations,
 pages, rendering, conversion) answers `capability_unavailable` with a
-`reason`. `geometry`, `hit_test`, `caret_rect`, `png` rendering and `docx`/`md`
-conversion need engine functions that are still being added; until the engine
-has them they answer `capability_unavailable` with reason
-`engine_function_missing`, and they start working without a change here once
-it does. The same holds for an edit op whose engine step the installed engine
-predates (the engine answers "unknown hnc_edit operation"): the edit answers
-`capability_unavailable`, reason `engine_function_missing`, `fn` naming the
-step, and nothing is written.
+`reason`. When an installed engine lacks a function, edit operation, or step
+keyword, `rt_doc` refuses with `capability_unavailable`, reason
+`engine_function_missing`, `fn` naming the missing function or step, and
+`written: false` without modifying the document.
 
 ## Addresses
 

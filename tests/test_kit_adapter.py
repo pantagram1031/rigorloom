@@ -135,6 +135,62 @@ def test_status_with_engine_reports_backend(engine):
     st = rt_kit.status(env=engine)
     assert st["available"] is True
     assert st["engine"]["ok"] is True and st["engine"]["backend"] == "python"
+    assert st["engine"]["capabilities"] is None
+
+
+def test_status_prefers_capabilities_and_reports_summary(tmp_path):
+    root = tmp_path / "modern_engine"
+    root.mkdir()
+    (root / "kit_api.py").write_text(textwrap.dedent('''
+        import json, sys
+        fn = sys.argv[1]
+        if fn == "capabilities":
+            out = {
+                "api": 1, "ok": True, "backend": "python", "fn": fn,
+                "backends": {
+                    "configured": "auto", "default": "rust", "rust_available": True,
+                    "rust_kind": "module", "rust_functions": ["pages"], "hybrid_functions": ["analyze"],
+                },
+                "functions": {"pages": {"params": ["hwpx"], "positional": ["hwpx"]},
+                              "edit": {"params": ["path", "script", "draft"], "positional": ["path", "script"]}},
+                "edit_ops": {"goto": {"params": ["k"], "positional": ["k"], "var_keyword": False}},
+            }
+        else:
+            out = {"api": 1, "ok": False, "backend": "python", "fn": fn,
+                   "error": {"code": "internal", "message": "features should not be called"}}
+        print(json.dumps(out, ensure_ascii=False))
+    '''), encoding="utf-8")
+    st = rt_kit.status(env={rt_kit.ENGINE_ENV: str(root)})
+    assert st["available"] is True
+    assert st["engine"]["ok"] is True
+    assert st["engine"]["backend"] == "rust"
+    assert st["engine"]["rust_available"] is True
+    assert st["engine"]["capabilities"]["functions"] == ["edit", "pages"]
+    assert st["engine"]["capabilities"]["edit_ops_count"] == 1
+
+
+def test_status_falls_back_to_features_on_older_engine(tmp_path):
+    root = tmp_path / "older_engine"
+    root.mkdir()
+    (root / "kit_api.py").write_text(textwrap.dedent('''
+        import json, sys
+        fn = sys.argv[1]
+        if fn == "capabilities":
+            out = {"api": 1, "ok": False, "backend": "python", "fn": fn,
+                   "error": {"code": "unsupported", "message": "no such function: capabilities"}}
+        elif fn == "features":
+            out = {"api": 1, "ok": True, "backend": "python", "fn": fn, "features": ["fill"]}
+        else:
+            out = {"api": 1, "ok": True, "backend": "python", "fn": fn}
+        print(json.dumps(out, ensure_ascii=False))
+        sys.exit(0 if out["ok"] else 1)
+    '''), encoding="utf-8")
+    st = rt_kit.status(env={rt_kit.ENGINE_ENV: str(root)})
+    assert st["available"] is True
+    assert st["engine"]["ok"] is True
+    assert st["engine"]["backend"] == "python"
+    assert st["engine"]["rust_available"] is None
+    assert st["engine"]["capabilities"] is None
 
 
 @pytest.mark.parametrize("with_engine", [False, True])
