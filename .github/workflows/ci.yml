@@ -339,3 +339,83 @@ jobs:
             --outdir "$smoke_dir" "$smoke_dir/render-smoke.hwpx"
           test -s "$smoke_dir/render-smoke.pdf"
           pdftotext "$smoke_dir/render-smoke.pdf" - | grep -F "render smoke"
+
+  engine-integration:
+    name: engine-integration (ubuntu-latest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rigorloom
+    env:
+      RIGORLOOM_HWP_ENGINE: ${{ github.workspace }}/hwp-engine
+      RL_REQUIRE_BROWSER: "1"
+    steps:
+      - name: Checkout rigorloom
+        uses: actions/checkout@v4
+        with:
+          path: rigorloom
+      # Pin hwp-engine to an explicit commit SHA in a sibling directory so
+      # unrelated engine commits do not break rigorloom pull requests and
+      # hwp-engine stays outside the rigorloom git working tree.
+      # HWP_ENGINE_TOKEN (fine-grained PAT with Contents: Read on
+      # pantagram1031/hwp-engine) enables private-repo checkout on push and
+      # same-repo PRs; falls back to github.token when hwp-engine is public.
+      - name: Checkout pinned hwp-engine
+        uses: actions/checkout@v4
+        with:
+          repository: pantagram1031/hwp-engine
+          ref: a456d5bfb4f957d1d1aab2ec44f5efba1c39484a
+          path: hwp-engine
+          token: ${{ secrets.HWP_ENGINE_TOKEN || github.token }}
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils fontconfig
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python test and engine dependencies
+        run: |
+          python -m pip install --upgrade pip \
+            pytest fastapi pymupdf pillow pyyaml jsonschema \
+            fonttools pypdfium2 playwright
+          python -m playwright install --with-deps chromium
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: rigorloom/desktop/package-lock.json
+      - name: Install desktop test dependencies
+        run: npm ci --prefix desktop
+      - name: Preflight engine and rasterizer dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "${RIGORLOOM_HWP_ENGINE}/kit_api.py" || {
+            echo "::error::Missing ${RIGORLOOM_HWP_ENGINE}/kit_api.py" >&2
+            exit 1
+          }
+          command -v pdftoppm >/dev/null || {
+            echo "::error::pdftoppm (poppler-utils) is missing from PATH" >&2
+            exit 1
+          }
+          command -v fc-list >/dev/null || {
+            echo "::error::fc-list (fontconfig) is missing from PATH" >&2
+            exit 1
+          }
+          python -c "import fontTools, pypdfium2; print('Preflight OK:', fontTools.__file__, pypdfium2.__file__)"
+      - name: Engine integration tests
+        run: |
+          python -m pytest -q -rs \
+            tests/test_rt_doc.py \
+            tests/test_rt_doc_safety.py \
+            tests/test_rt_doc_contract.py \
+            tests/test_picture_scan_parity.py \
+            tests/test_runtime_queue_address_parity.py \
+            tests/test_ui_doc_canvas.py \
+            tests/test_ui_doc_fidelity.py \
+            tests/test_ui_doc_routes.py \
+            tests/test_ui_font_install.py \
+            tests/test_ui_v2_gongmun_typing_load.py \
+            tests/test_ui_wp3_canvas.py
+
