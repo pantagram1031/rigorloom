@@ -26,6 +26,7 @@ import {
 } from "./actions";
 import { ApprovalBox } from "../ui/ApprovalBox";
 import { buttonTitle } from "../ui/Button";
+import { LiveRegion } from "../ui";
 import { Parts, PlanHash, proposerLine, sourceLabel } from "./bits";
 import { ChangeItemRow } from "./ChangeItemRow";
 import { clockTime, revisionName, tp } from "./i18n";
@@ -230,16 +231,20 @@ function GateFooter({
           {tp("wp4_box_untied", lang, [view.untied.length])}
         </p>
       ) : null}
-      {reason ? (
-        <p className="rp-footer-reason" data-testid="gate-reason" data-pulse={pulse > 0 ? pulse % 2 : undefined} key={pulse}>
-          {reason}
-          {gate.block?.kind === "hard" ? (
-            <button type="button" className="rp-link" onClick={() => setTab("checks")}>
-              {tp("wp4_gate_hard_view", lang)}
-            </button>
-          ) : null}
-        </p>
-      ) : null}
+      <p
+        className={reason ? "rp-footer-reason" : "rl-sr-only"}
+        data-testid={reason ? "gate-reason" : undefined}
+        data-pulse={reason && pulse > 0 ? pulse % 2 : undefined}
+      >
+        <LiveRegion as="span" mode="status" data-testid="gate-reason-live">
+          {reason ?? ""}
+        </LiveRegion>
+        {reason && gate.block?.kind === "hard" ? (
+          <button type="button" className="rp-link" onClick={() => setTab("checks")}>
+            {tp("wp4_gate_hard_view", lang)}
+          </button>
+        ) : null}
+      </p>
       <div className="rp-footer-row">
         <button
           type="button"
@@ -269,6 +274,9 @@ function GateFooter({
 }
 
 export function AppliedFooter({ applied, lang }: { applied: AppliedRecord; lang: UiLanguage }) {
+  const appliedText = tp("wp4_applied_status", lang, [applied.revision]);
+  const toastText = useWorkspace((s) => s.toast?.text ?? null);
+  const toastDuplicatesApplied = toastText === appliedText;
   return (
     <footer className="rp-footer" data-testid="applied-footer">
       <ApprovalBox
@@ -289,8 +297,10 @@ export function AppliedFooter({ applied, lang }: { applied: AppliedRecord; lang:
       </details>
       <div className="rp-footer-row rp-footer-row--applied">
         <span className="rp-footer-status" data-testid="applied-status">
-          {tp("wp4_applied_status", lang, [applied.revision])}
-          <span className="rp-sep">·</span>
+          <LiveRegion as="span" mode="status" muted={toastDuplicatesApplied} data-testid="applied-status-live">
+            {appliedText}
+          </LiveRegion>
+          <span className="rp-sep" aria-hidden="true">·</span>
           <button
             type="button"
             className="rp-link"

@@ -11,7 +11,8 @@ import { useKeyHint } from "./keys";
 import { errorCodeMessage } from "../i18n/vocabulary";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
-import { useWorkspace } from "../store";
+import { getState, useWorkspace } from "../store";
+import { announce, LiveRegion } from "../ui";
 import { installShellBindings, openPalette, showRightTab, toggleLeft, toggleRight } from "./bindings";
 import { AppMenu } from "./AppMenu";
 import { docTitle, engineLabel, engineState, agentStatus, pendingCount } from "./docInfo";
@@ -552,6 +553,7 @@ function StatusBar({ sessionId, rightDocked }: { sessionId: string | null; right
   useEffect(() => {
     if (pulse === 0) return;
     setPulsing(true);
+    announce(S.t("shell_status_saved", getState().language), { politeness: "polite" });
     const id = window.setTimeout(() => setPulsing(false), 600);
     return () => window.clearTimeout(id);
   }, [pulse]);
@@ -561,11 +563,17 @@ function StatusBar({ sessionId, rightDocked }: { sessionId: string | null; right
       <div className="sh-status-side">
         {sessionId ? (
           <Slot name="statusLeft" sessionId={sessionId} quiet />
-        ) : statusNotice ? (
-          <span className="sh-status-item" data-attn="true" data-testid={statusTid("notice")}>
-            {statusNotice}
-          </span>
-        ) : null}
+        ) : (
+          <LiveRegion
+            as="span"
+            mode="status"
+            className={statusNotice ? "sh-status-item" : "rl-sr-only"}
+            data-attn={statusNotice ? "true" : undefined}
+            data-testid={statusNotice ? statusTid("notice") : undefined}
+          >
+            {statusNotice ?? ""}
+          </LiveRegion>
+        )}
       </div>
       <div className="sh-status-side sh-status-side--end">
         {sessionId ? <Slot name="statusRight" sessionId={sessionId} quiet /> : null}
@@ -575,13 +583,13 @@ function StatusBar({ sessionId, rightDocked }: { sessionId: string | null; right
           </button>
         ) : null}
         {tabKind === "doc" && !rightDocked ? (
-          <span className="sh-status-item" data-attn={agentAttn || undefined} data-testid={statusTid("agent")}>
+          <LiveRegion as="span" mode="status" className="sh-status-item" data-attn={agentAttn || undefined} data-testid={statusTid("agent")}>
             {agentText}
-          </span>
+          </LiveRegion>
         ) : null}
-        <span className="sh-status-item" data-attn={engine !== "ready" && engine !== "checking" ? true : undefined} data-testid={statusTid("engine")}>
+        <LiveRegion as="span" mode="status" className="sh-status-item" data-attn={engine !== "ready" && engine !== "checking" ? true : undefined} data-testid={statusTid("engine")}>
           {engineLabel(engine, lang)}
-        </span>
+        </LiveRegion>
         {tabKind === "doc" ? (
           <span className="sh-status-item" data-pulse={pulsing || undefined} data-testid={statusTid("saved")}>
             {S.t("shell_status_saved", lang)}

@@ -1,7 +1,26 @@
 export {
+  Announcer,
+  announce,
+  clearAnnouncements,
+  getAnnouncerState,
+  recordToastAnnouncement,
+  subscribeAnnouncer,
+  type AnnounceOptions,
+  type AnnouncerChannelState,
+  type AnnouncerPoliteness,
+  type AnnouncerState,
+} from "./Announcer";
+export {
   ApprovalBox,
   type ApprovalBoxProps,
 } from "./ApprovalBox";
+export {
+  LiveRegion,
+  liveRegionAttributes,
+  type LiveRegionElement,
+  type LiveRegionMode,
+  type LiveRegionProps,
+} from "./LiveRegion";
 export {
   Button,
   buttonTitle,
