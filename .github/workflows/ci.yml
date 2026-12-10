@@ -13,6 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  privacy-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run privacy scan
+        run: python pipeline/scripts/privacy_scan.py .
+
   test:
     # Two module-set points guard the Wave 3 distribution-module contract:
     # core-only proves "absence is not failure" (suite green with every
