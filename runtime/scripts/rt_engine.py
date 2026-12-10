@@ -432,6 +432,33 @@ class EngineTools:
             )
         return {"exitCode": result.returncode, "profile": str(out_path)}
 
+    def regions(self, source: Path, out_path: Path, *,
+                full_text: list[str] | None = None,
+                all_cells: bool = False) -> dict:
+        """Fast-path region extraction via ``form_inspect --regions-only``.
+
+        Preserves the B3 subprocess isolation boundary while skipping full
+        document profiling.
+        """
+        self._require("form_inspect", self.form_inspect)
+        argv = [child_python(), str(self.form_inspect), str(source),
+                "--regions-only", "--out", str(out_path)]
+        if all_cells:
+            argv.append("--all-cells")
+        for spec in (full_text or ()):
+            argv += ["--full-text", spec]
+        result = run_child(argv)
+        if result.returncode != 0 or not out_path.is_file():
+            raise RpcError(
+                "backend_refused",
+                "form_inspect refused this document",
+                tool="form_inspect", exitCode=result.returncode,
+                timedOut=result.timed_out,
+                stdout=result.text[:4000],
+                stderr=result.stderr.decode("utf-8", errors="replace")[:4000],
+            )
+        return {"exitCode": result.returncode, "profile": str(out_path)}
+
     # -- preedit ------------------------------------------------------------
     def preedit_run(self, argv_tail: list[str]) -> tuple[int, dict | None, str]:
         """Run one preedit subcommand. Returns (exit, parsed JSON or None, raw)."""

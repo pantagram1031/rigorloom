@@ -359,32 +359,41 @@ export async function selectSession(sessionId: string) {
         }
       : {}),
   });
+  const isCurrentSelection = () =>
+    eventSelection === eventSelectionGeneration &&
+    getState().activeSessionId === sessionId;
   const selectedDraft = getState().draft;
-  await rt.savePrefs({ lastSessionId: sessionId });
   if (Array.isArray(getState().corpusFiles) && getState().corpusFiles.length === 0) {
     void loadCorpusFiles();
   }
-  await loadInspect(sessionId);
-  await loadText(sessionId);
-  await loadCandidates(sessionId);
-  if (
-    eventSelection !== eventSelectionGeneration ||
-    getState().activeSessionId !== sessionId
-  ) {
+  const prefsPromise = rt.savePrefs({ lastSessionId: sessionId });
+  const candidatesPromise = loadCandidates(sessionId);
+  const eventsPromise = startEvents(sessionId);
+  const inspectAndTextPromise = (async () => {
+    await loadInspect(sessionId);
+    if (!isCurrentSelection()) return;
+    await loadText(sessionId);
+  })();
+  await Promise.all([
+    prefsPromise,
+    candidatesPromise,
+    eventsPromise,
+    inspectAndTextPromise,
+  ]);
+  if (!isCurrentSelection()) {
     return;
   }
   rememberRecent(sessionId);
-  await startEvents(sessionId);
   if (typeof loadHeadTexts === "function") {
     const headRun = headCandidate(getState())?.runId ?? null;
-    if (headRun && getState().activeSessionId === sessionId) {
+    if (headRun && isCurrentSelection()) {
       await loadHeadTexts(sessionId, headRun);
     }
   }
   // The canvas can receive edits while the document's open-time reads finish.
   // Restore only the draft that was selected, so a live edit's in-flight plan
   // never gets submitted again by the restore path.
-  if (typeof restoreSavedDraft === "function" && getState().activeSessionId === sessionId &&
+  if (typeof restoreSavedDraft === "function" && isCurrentSelection() &&
       (uiVariant() !== "v2" || getState().draft === selectedDraft)) {
     await restoreSavedDraft(sessionId);
   }

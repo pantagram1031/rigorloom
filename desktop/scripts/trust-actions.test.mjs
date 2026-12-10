@@ -452,3 +452,95 @@ ${stripTypeScriptTypes(source.slice(adoptStart, adoptEnd + 2))}\nglobalThis.adop
   assert.equal(s.read().draft.ops[0].provenance, "mock");
   assert.equal(s.read().draft.ops[0].origin, "agent");
 });
+
+test("selectSession starts savePrefs, loadCandidates, startEvents, and loadInspect in parallel and preserves cancellation", async () => {
+  const s = store({
+    activeSessionId: null,
+    draft: EMPTY_DRAFT,
+    approval: null,
+    approvalPhase: "idle",
+    redoStack: [],
+    parkedDrafts: {},
+    corpusFiles: ["x"],
+    editIntentGeneration: 0,
+    applyPhase: "idle",
+    applyOutcomes: {},
+  });
+  const started = [];
+  const deferred = {};
+  const gate = (name) =>
+    new Promise((resolve) => {
+      started.push(name);
+      deferred[name] = resolve;
+    });
+  const textLoads = [];
+  const recents = [];
+  const headLoads = [];
+  const restored = [];
+  const ctx = vm.createContext({
+    ...s,
+    EMPTY_DRAFT,
+    swapSessionDrafts,
+    uiVariant: () => "v2",
+    stopDocumentEvents: () => {},
+    cancelDraftValidateTimer: () => {},
+    applyPresentation: () => ({}),
+    rt: { savePrefs: async (prefs) => gate(`savePrefs:${prefs.lastSessionId}`) },
+    loadCorpusFiles: async () => {},
+    loadInspect: async (id) => gate(`inspect:${id}`),
+    loadText: async (id) => {
+      textLoads.push(id);
+    },
+    loadCandidates: async (id) => gate(`candidates:${id}`),
+    rememberRecent: (id) => {
+      recents.push(id);
+    },
+    startEvents: async (id) => gate(`events:${id}`),
+    headCandidate: () => ({ runId: "run-1" }),
+    loadHeadTexts: async (id, runId) => {
+      headLoads.push([id, runId]);
+    },
+    restoreSavedDraft: async (id) => {
+      restored.push(id);
+    },
+  });
+  vm.runInContext(
+    `${section("let eventSelectionGeneration", "export async function refreshSessions(")}\nglobalThis.select = selectSession;`,
+    ctx,
+  );
+
+  // Start selecting session A — all four independent requests must start
+  // immediately before any of them resolve.
+  const pendingA = ctx.select("A");
+  assert.deepEqual(started, [
+    "savePrefs:A",
+    "candidates:A",
+    "events:A",
+    "inspect:A",
+  ]);
+  assert.deepEqual(textLoads, [], "loadText waits for loadInspect");
+
+  // Switch to session B while A is still in flight; A must be cancelled.
+  const pendingB = ctx.select("B");
+  deferred["savePrefs:A"]();
+  deferred["candidates:A"]();
+  deferred["events:A"]();
+  deferred["inspect:A"]();
+  await pendingA;
+  assert.deepEqual(textLoads, [], "cancelled session A must not call loadText");
+  assert.deepEqual(recents, [], "cancelled session A must not call rememberRecent");
+  assert.deepEqual(headLoads, [], "cancelled session A must not call loadHeadTexts");
+  assert.deepEqual(restored, [], "cancelled session A must not restore draft");
+
+  // Now resolve session B's requests — B completes normally.
+  deferred["savePrefs:B"]();
+  deferred["candidates:B"]();
+  deferred["events:B"]();
+  deferred["inspect:B"]();
+  await pendingB;
+  assert.deepEqual(textLoads, ["B"]);
+  assert.deepEqual(recents, ["B"]);
+  assert.deepEqual(headLoads, [["B", "run-1"]]);
+  assert.deepEqual(restored, ["B"]);
+});
+
