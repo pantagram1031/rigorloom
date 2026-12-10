@@ -426,13 +426,15 @@ class RuntimeCore:
         if not isinstance(backend, str) or not backend:
             raise RpcError("invalid_params", "backend must be a non-empty string")
         base = None
+        subject_path = Path(session.source)
         bound = session.current_source_sha256()
         if base_run_id is not None:
-            _, base_receipt = candidate_artifact(session,
+            cand_path, base_receipt = candidate_artifact(session,
                                                  self._bare_run_id(base_run_id))
             base = {"runId": base_run_id,
                     "sha256": base_receipt["candidate"]["sha256"]}
             bound = base["sha256"]
+            subject_path = cand_path
         reversal = None
         if reverses is not None:
             reversal_id = reverses.get("runId") if isinstance(reverses, dict) else reverses
@@ -465,7 +467,7 @@ class RuntimeCore:
                           proposer=proposer, bound_sha256=bound,
                           base=base, reverses=reversal, declares=declares,
                           inventory=inventory, provenance=provenance,
-                          mock_ops=mock_ops)
+                          mock_ops=mock_ops, source_path=subject_path)
         self.save_plan(plan)
         if from_test_agent:
             self._remember_mock_ops(session, plan.payload["ops"])
@@ -584,7 +586,7 @@ class RuntimeCore:
                else f"cand-{plan.payload['base']['runId'][:12]}")
         base = load_profile(self.tools, session, tag=tag, subject=subject)
         profile = base
-        specs = safe_full_text_specs(wanted_full_text(plan), base)
+        specs = safe_full_text_specs(wanted_full_text(plan, source_path=subject), base)
         if specs:
             try:
                 profile = load_profile(self.tools, session,
@@ -595,7 +597,8 @@ class RuntimeCore:
                 # Degrade to the base profile; the validator then reports
                 # run_inventory_unavailable rather than assuming clean.
                 profile = base
-        report = validate_plan(plan, profile=profile, current_sha256=current)
+        report = validate_plan(plan, profile=profile, current_sha256=current,
+                               source_path=subject)
         behind = self.behind_head(session, plan)
         if behind is not None:
             report["hard"].append(behind)
@@ -917,7 +920,7 @@ class RuntimeCore:
             self.tools.profile(origin, base_profile_path)
             base = json.loads(base_profile_path.read_text(encoding="utf-8"))
             profile = base
-            specs = safe_full_text_specs(wanted_full_text(plan), base)
+            specs = safe_full_text_specs(wanted_full_text(plan, source_path=origin), base)
             if specs:
                 try:
                     ft_profile_path = tmp_dir / "profile-ft.json"
@@ -926,7 +929,8 @@ class RuntimeCore:
                 except RpcError:
                     profile = base
 
-            report = validate_plan(plan, profile=profile, current_sha256=current)
+            report = validate_plan(plan, profile=profile, current_sha256=current,
+                                   source_path=origin)
             if report["stale"]:
                 raise RpcError(
                     "plan_stale",

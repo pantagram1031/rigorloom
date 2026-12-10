@@ -83,15 +83,26 @@ step, and nothing is written.
 | Address | Means |
 |---|---|
 | `p12` | top-level paragraph 12, counting through all sections from 0 |
-| `p12:5-18` | code points 5 to 18 of its text (used by `replace` and in match lists) |
+| `p12:5-18` | code points 5 to 18 of its text (`end >= start`; used by `replace` and in match lists) |
+| `p12#L0` | line 0 (0-based) of paragraph `p12` (also valid on cell paragraphs such as `t3/r2/c1/p0#L0`; cannot be combined with `:start-end`) |
 | `t3` | top-level body table 3 in document order (nested tables not counted) |
 | `t3/r2/c1/t0` | the first table nested in that cell (`.../t0/r0/c0/p0` goes on below it) |
 | `t3/r2` | row 2 of it (for `table.add_row` / `table.delete_row`) |
 | `t3/r2/c1` | the cell at row 2, column 1; a covered (merged-away) coordinate means its top-left anchor cell |
-| `t3/r2/c1/p0` | paragraph 0 of that cell |
+| `t3/r2/c1/p0` | paragraph 0 of that cell (accepts `:start-end` or `#L<i>`, never both) |
 | `h:"제목"` | the heading with that text, or the only heading starting with it |
-| `place:<id>` | a fill seat from `outline()` |
-| `page:4` | page 4, counted from 1 (engine only) |
+| `place:<id>` | a fill seat from `outline()`; matching outer single or double quotes (`place:"<id>"`, `place:'<id>'`) are stripped |
+| `page:4` | page 4, counted from 1 (engine only; optional whitespace after `page:`, e.g. `page: 4`, is normalized to an integer page number) |
+
+Both `rt_doc.parse_address` and `hwp-engine`'s `hnc_addr.resolve` / `parse_page`
+accept this unified grammar and reject malformed or combined suffixes (such as
+`p0:5-2`, `p0#L0:0-2`, or `p0:0-2#L0`). The same canonical addresses are also
+accepted additively across legacy APIs without breaking existing callers:
+`form_model.py` structural keys (`p<N>`, `t<K>/r<R>/c<C>[/p<M>]`, `place:<id>`,
+`h:"..."`), `hwpx_kit.py` SPEC op `at` fields (`fill_cell`, `replace_paragraph`,
+`replace_text`, `write_section`, `delete_table`), and `rt_plan.py` op `at`
+fields (`fill_cell`, `replace_at_cell`, `set_run`, translated to `preedit.py`
+table/cell and flat `at_para` coordinates).
 
 Edit results carry `remap`: `{"from", "to"}` for every top-level paragraph,
 table, table row and cell paragraph whose address changed (`to` is `null`
