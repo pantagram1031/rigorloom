@@ -47,3 +47,18 @@ To match `.github/workflows/desktop-native.yml` locally on Windows:
 Remove `desktop/src-tauri/resources/rigorloomd/README.txt` after local runs (or
 keep it untracked) because `desktop/src-tauri/tauri.conf.json` bundles
 `resources/rigorloomd/**/*` during packaging.
+
+## Local wheel build and distribution check
+
+Before releasing or changing packaging metadata in `pyproject.toml`, verify the
+Python distribution contract and build the wheel and source archive locally
+(requires `build`, `pytest`, and `setuptools>=70.1`, or `setuptools` plus
+`wheel`):
+
+```bash
+python -m pytest -q tests/test_cli_distribution.py
+python -m build --sdist --wheel --no-isolation --outdir dist
+```
+
+`dist/` is gitignored and should contain one `.whl` file and one `.tar.gz`
+source archive.
