@@ -14,7 +14,7 @@
       ],
       "implementation_reference": {
         "path": "engine/scripts/preedit.py",
-        "line": 1677,
+        "line": 1841,
         "symbol": "fill_cells"
       },
       "test_references": [
@@ -50,7 +50,7 @@
       ],
       "implementation_reference": {
         "path": "engine/scripts/preedit.py",
-        "line": 2118,
+        "line": 2292,
         "symbol": "replace_at_cells"
       },
       "test_references": [
@@ -85,7 +85,7 @@
       ],
       "implementation_reference": {
         "path": "engine/scripts/preedit.py",
-        "line": 1052,
+        "line": 1125,
         "symbol": "set_runs"
       },
       "test_references": [
@@ -120,7 +120,7 @@
       ],
       "implementation_reference": {
         "path": "engine/scripts/preedit.py",
-        "line": 2365,
+        "line": 2460,
         "symbol": "delete_guide_paragraphs"
       },
       "test_references": [
@@ -1158,7 +1158,7 @@
         "symbol": "PREEDIT_NOT_IMPLEMENTED"
       },
       "status": "unimplemented_constant",
-      "description": "Preedit subcommand normalize-clones for header-level charPr rewrite with post-check (engine/scripts/preedit.py:2581), deliberately not exposed in runtime plan slice.",
+      "description": "Preedit subcommand normalize-clones for header-level charPr rewrite with post-check (engine/scripts/preedit.py:2623), deliberately not exposed in runtime plan slice.",
       "minimum_closure_evidence": [
         "dedicated_plan_shape",
         "header_charpr_rewrite_verification",

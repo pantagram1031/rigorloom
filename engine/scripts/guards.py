@@ -126,6 +126,7 @@ def charpr_id_present(header_xml, cpr_id):
 
 
 CHARPR_IDREF_RE = re.compile(r'\bcharPrIDRef="(\d+)"')
+_CHARPR_DEF_ID_RE = re.compile(r'<' + NS + r':charPr\b[^>]*\bid="(\d+)"')
 
 
 def dangling_charpr_refs(section_xml, header_xml):
@@ -135,8 +136,10 @@ def dangling_charpr_refs(section_xml, header_xml):
     비었으면 공중 참조 없음.
     """
     used = set(CHARPR_IDREF_RE.findall(section_xml))
-    return sorted((cid for cid in used
-                   if not charpr_id_present(header_xml, cid)), key=int)
+    if not used:
+        return []
+    defined = set(_CHARPR_DEF_ID_RE.findall(header_xml))
+    return sorted(used - defined, key=int)
 
 
 def assert_no_dangling_charpr(section_xml, header_xml):
@@ -165,13 +168,16 @@ def parapr_id_present(header_xml, ppr_id):
 
 
 PARAPR_IDREF_RE = re.compile(r'\bparaPrIDRef="(\d+)"')
+_PARAPR_DEF_ID_RE = re.compile(r'<' + NS + r':paraPr\b[^>]*\bid="(\d+)"')
 
 
 def dangling_parapr_refs(section_xml, header_xml):
     """section이 참조하는 paraPrIDRef 중 header에 정의가 없는 id들(정렬 리스트)."""
     used = set(PARAPR_IDREF_RE.findall(section_xml))
-    return sorted((pid for pid in used
-                   if not parapr_id_present(header_xml, pid)), key=int)
+    if not used:
+        return []
+    defined = set(_PARAPR_DEF_ID_RE.findall(header_xml))
+    return sorted(used - defined, key=int)
 
 
 def assert_no_dangling_parapr(section_xml, header_xml):

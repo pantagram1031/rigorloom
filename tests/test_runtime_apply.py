@@ -534,7 +534,7 @@ def test_execute_preedit_steps_matches_apply_plan_bytes_and_receipt(tmp_path):
     )
     assert final_path.read_bytes() == art_a.read_bytes()
     assert _scrub_generated_receipt_fields(direct_steps, {}) == _scrub_generated_receipt_fields(receipt_a["steps"], {})
-    assert ticks == len(plan_a["ops"]) + 1
+    assert ticks == 2  # 1 chunk for 3 ops: 1 tick before + 1 tick after
     _ = rt_core  # ensure rt_core remains compatible with extracted helper
 
 
@@ -612,8 +612,30 @@ def test_execute_preedit_steps_refusal_and_cancellation_parity(tmp_path):
         )
     assert cancel_direct_exc.value.code == cancel_apply_exc.value.code
     assert cancel_direct_exc.value.message == cancel_apply_exc.value.message
-    assert (cancel_work / "step1.hwpx").is_file()
-    assert not (cancel_work / "step2.hwpx").exists()
+    assert (cancel_work / "batch1.hwpx").is_file()
+    assert not (cancel_work / "batch2.hwpx").exists()
+
+    # 3. Multi-chunk cooperative cancellation stops before launching chunk 2
+    chunk_work = tmp_path / "direct_chunk_cancel_work"
+    chunk_work.mkdir(parents=True)
+    chunk_tools = rt_engine.EngineTools(engine_root)
+    chunk_calls = []
+    real_run = chunk_tools.preedit_run
+
+    def _counting_run(argv_tail):
+        chunk_calls.append(argv_tail)
+        return real_run(argv_tail)
+
+    chunk_tools.preedit_run = _counting_run
+    with pytest.raises(rt_codes.RpcError) as chunk_cancel_exc:
+        rt_apply._execute_preedit_steps(
+            chunk_tools, plan_c["ops"], source, chunk_work, ".hwpx",
+            checkpoint=cancel_after_first_step(), chunk_size=2,
+        )
+    assert chunk_cancel_exc.value.code == "cancelled"
+    assert len(chunk_calls) == 1
+    assert (chunk_work / "batch1.hwpx").is_file()
+    assert not (chunk_work / "batch2.hwpx").exists()
 
 
 @pytest.mark.parametrize(
@@ -859,3 +881,270 @@ def test_apply_fill_cell_below_label_maps_to_preedit_flags(tmp_path):
     assert "6,1=성명(법인ㆍ단체명 및 대표자 성명)" in argv
     assert "--below-label-previous" in argv
     assert "6,1=옛이름" in argv
+
+
+def test_multi_op_plan_spawns_bounded_preedit_subprocesses_apply_and_preview(tmp_path):
+    """Regression guard: 25-op plans must run in 1 preedit.py batch subprocess."""
+    from pathlib import Path
+    import shutil
+    import sys
+
+    runtime_scripts_on_path()
+    import rt_core
+
+    engine_root = Path(__file__).resolve().parents[1]
+    engine_scripts = str(engine_root / "engine" / "scripts")
+    if engine_scripts not in sys.path:
+        sys.path.insert(0, engine_scripts)
+    import preedit  # noqa: E402
+
+    corpus_form = (
+        engine_root / "tests" / "corpus" / "forms" / "converted"
+        / "saeopja-deungnok-sinchengseo.hwpx"
+    )
+    source = tmp_path / corpus_form.name
+    shutil.copyfile(corpus_form, source)
+
+    # Collect 25 empty cells on saeopja form
+    infos, contents = preedit._read_zip(source)
+    section_names = preedit._section_names(contents)
+    profiles, baseline_id, baseline_profile = preedit._script_baseline(
+        contents, section_names)
+    ops = []
+    total_tables = 0
+    for sname in section_names:
+        xml = contents[sname].decode("utf-8")
+        for tbl in preedit.scan_tables(xml):
+            for cell in tbl["cells"]:
+                addr = cell.get("addr")
+                if not addr:
+                    continue
+                body = xml[cell["body_start"]:cell["body_end"]]
+                if preedit._strip_tags(preedit._strip_nested_tbls(body)).strip():
+                    continue
+                try:
+                    cprs = preedit.fill_target_run_charprs(body, 1)
+                except Exception:
+                    continue
+                op = {
+                    "kind": "fill_cell",
+                    "table": total_tables,
+                    "row": addr[0],
+                    "col": addr[1],
+                    "text": f"값{len(ops) + 1}",
+                }
+                if baseline_profile is not None:
+                    for cp in cprs:
+                        if cp is not None and preedit._script_anomaly(
+                                profiles.get(cp), baseline_profile, baseline_id):
+                            op["charPr"] = str(baseline_id)
+                            break
+                ops.append(op)
+                if len(ops) >= 25:
+                    break
+            if len(ops) >= 25:
+                break
+            total_tables += 1
+    assert len(ops) == 25
+
+    core = rt_core.RuntimeCore(tmp_path / "root", engine_root=engine_root)
+    opened = core.open_path(str(source))
+    s_id = (opened.get("session") or opened)["sessionId"]
+    plan = core.plan_propose(s_id, "preedit", ops, proposer="test-builder")["plan"]
+    assert core.plan_validate(plan["planId"])["validation"]["ok"] is True
+    app = core.approval_request(plan["planId"], requested_by="test-builder")["approval"]
+    core.approval_resolve(app["approvalId"], plan["planId"], plan["planHash"],
+                          "approved", "test-operator")
+
+    calls = []
+    real_preedit_run = core.tools.preedit_run
+
+    def _counting_preedit_run(argv_tail):
+        calls.append(list(argv_tail))
+        return real_preedit_run(argv_tail)
+
+    core.tools.preedit_run = _counting_preedit_run
+
+    # plan_preview: 1 preedit.py batch subprocess
+    preview_out = tmp_path / "preview.hwpx"
+    preview_res = core.plan_preview(s_id, plan["planId"], out_path=preview_out)
+    assert len(calls) == 1, f"expected 1 preedit subprocess, got {len(calls)}"
+    assert calls[0][0] == "batch"
+    assert len(preview_res["steps"]) == 25
+
+    # plan_apply: 1 preedit.py batch subprocess
+    calls.clear()
+    applied = core.plan_apply(plan["planId"], app["approvalId"])
+    assert len(calls) == 1, f"expected 1 preedit subprocess, got {len(calls)}"
+    assert calls[0][0] == "batch"
+
+    run_id = applied["candidate"]["runId"]
+    receipt = core.receipt_read(s_id, run_id)["receipt"]
+    assert len(receipt["steps"]) == 25
+    assert [s["opId"] for s in receipt["steps"]] == [op["opId"] for op in plan["ops"]]
+    assert all(s["kind"] == "fill_cell" and s["subcommand"] == "fill-cells"
+               and s["exitCode"] == 0 and s["result"]["ok"] is True
+               for s in receipt["steps"])
+
+    artifact = (tmp_path / "root" / "sessions" / s_id / "candidates"
+                / run_id / applied["candidate"]["candidate"]["path"])
+    assert preedit.content_fingerprint(artifact) == preedit.content_fingerprint(preview_out)
+
+
+def test_heterogeneous_plan_batch_matches_sequential_and_preserves_receipt_steps(tmp_path):
+    """Mixed fill_cell, replace_at_cell, set_run, delete_guides run in 1 batch subprocess."""
+    from pathlib import Path
+    import sys
+    import zipfile
+
+    runtime_scripts_on_path()
+    import rt_core
+
+    engine_root = Path(__file__).resolve().parents[1]
+    engine_scripts = str(engine_root / "engine" / "scripts")
+    if engine_scripts not in sys.path:
+        sys.path.insert(0, engine_scripts)
+    import preedit  # noqa: E402
+
+    header = (
+        '<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head">'
+        '<hh:refList>'
+        '<hh:charProperties itemCnt="3">'
+        '<hh:charPr id="0" height="1000" textColor="#000000"/>'
+        '<hh:charPr id="1" height="1000" textColor="#0000FF"/>'
+        '<hh:charPr id="2" height="1000" textColor="#000000"/>'
+        '</hh:charProperties>'
+        '<hh:paraProperties itemCnt="1">'
+        '<hh:paraPr id="0" tabPrIDRef="0"/>'
+        '</hh:paraProperties></hh:refList></hh:head>'
+    )
+    def _tc(r, c, body):
+        return (f'<hp:tc><hp:subList>{body}</hp:subList>'
+                f'<hp:cellAddr colAddr="{c}" rowAddr="{r}"/>'
+                f'<hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc>')
+    empty_p = '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="2"/></hp:p>'
+    tbl0 = (
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">'
+        '<hp:tbl id="1" rowCnt="1" colCnt="2"><hp:tr>'
+        + _tc(0, 0, empty_p)
+        + _tc(0, 1, '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0"><hp:t>자리표</hp:t></hp:run></hp:p>')
+        + '</hp:tr></hp:tbl></hp:run></hp:p>'
+    )
+    tbl1 = (
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">'
+        '<hp:tbl id="2" rowCnt="1" colCnt="1"><hp:tr>'
+        + _tc(0, 0, empty_p)
+        + '</hp:tr></hp:tbl></hp:run></hp:p>'
+    )
+    sec = (
+        '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section"'
+        ' xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0"><hp:t>제목: </hp:t></hp:run>'
+        '<hp:run charPrIDRef="0"><hp:t>미입력</hp:t></hp:run></hp:p>'
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="1"><hp:t>파랑 가이드</hp:t></hp:run></hp:p>'
+        + tbl0 + tbl1 + '</hs:sec>'
+    )
+    source = tmp_path / "hetero.hwpx"
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("mimetype", "application/hwp+zip")
+        zf.writestr("Contents/header.xml", header)
+        zf.writestr("Contents/section0.xml", sec)
+
+    ops = [
+        {"opId": "h-1", "kind": "fill_cell", "table": 0, "row": 0, "col": 0, "text": "값A"},
+        {"opId": "h-2", "kind": "fill_cell", "table": 1, "row": 0, "col": 0, "text": "값B"},
+        {"opId": "h-3", "kind": "replace_at_cell", "table": 0, "row": 0, "col": 1,
+         "expect": "자리표", "text": "교체됨"},
+        {"opId": "h-4", "kind": "set_run", "atPara": 0, "run": 1, "text": "완료"},
+        {"opId": "h-5", "kind": "delete_guides", "color": "blue"},
+    ]
+
+    # Sequential reference
+    s1 = tmp_path / "s1.hwpx"
+    s2 = tmp_path / "s2.hwpx"
+    s3 = tmp_path / "s3.hwpx"
+    s4 = tmp_path / "s4.hwpx"
+    s5 = tmp_path / "s5.hwpx"
+    preedit.fill_cells(source, s1, [(0, 0, "값A")], table=0)
+    preedit.fill_cells(s1, s2, [(0, 0, "값B")], table=1)
+    preedit.replace_at_cells(s2, s3, [(0, 1, None, "교체됨", "replace")],
+                             table=0, expects={(0, 1, None): "자리표"})
+    preedit.set_runs(s3, s4, [(0, 1, "완료")])
+    preedit.delete_guide_paragraphs(s4, s5, color="blue")
+    seq_fp = preedit.content_fingerprint(s5)
+
+    core = rt_core.RuntimeCore(tmp_path / "root", engine_root=engine_root)
+    opened = core.open_path(str(source))
+    s_id = (opened.get("session") or opened)["sessionId"]
+    plan = core.plan_propose(s_id, "preedit", ops, proposer="test-builder")["plan"]
+    assert core.plan_validate(plan["planId"])["validation"]["ok"] is True
+    app = core.approval_request(plan["planId"], requested_by="test-builder")["approval"]
+    core.approval_resolve(app["approvalId"], plan["planId"], plan["planHash"],
+                          "approved", "test-operator")
+
+    calls = []
+    real_run = core.tools.preedit_run
+
+    def _counting_run(argv_tail):
+        calls.append(list(argv_tail))
+        return real_run(argv_tail)
+
+    core.tools.preedit_run = _counting_run
+
+    applied = core.plan_apply(plan["planId"], app["approvalId"])
+    assert len(calls) == 1
+    assert calls[0][0] == "batch"
+
+    run_id = applied["candidate"]["runId"]
+    receipt = core.receipt_read(s_id, run_id)["receipt"]
+    assert [s["opId"] for s in receipt["steps"]] == ["h-1", "h-2", "h-3", "h-4", "h-5"]
+    assert [s["kind"] for s in receipt["steps"]] == [
+        "fill_cell", "fill_cell", "replace_at_cell", "set_run", "delete_guides",
+    ]
+    assert [s["subcommand"] for s in receipt["steps"]] == [
+        "fill-cells", "fill-cells", "replace", "set-runs", "delete-guides",
+    ]
+    assert all(s["exitCode"] == 0 and s["result"]["ok"] is True for s in receipt["steps"])
+
+    artifact = (tmp_path / "root" / "sessions" / s_id / "candidates"
+                / run_id / applied["candidate"]["candidate"]["path"])
+    assert preedit.content_fingerprint(artifact) == seq_fp
+
+
+def test_mid_plan_refusal_in_batch_raises_backend_refused_and_cleans_work(tmp_path):
+    """A failing op mid-plan raises backend_refused with exact opId and leaves work/ empty."""
+    from pathlib import Path
+
+    runtime_scripts_on_path()
+    import rt_codes
+    import rt_core
+
+    engine_root = Path(__file__).resolve().parents[1]
+    source = _source(tmp_path, "mid_refusal.hwpx")
+    ops = [
+        {"opId": "step-1", "kind": "fill_cell", "table": 0, "row": 5, "col": 1, "text": "하나"},
+        {"opId": "step-2", "kind": "fill_cell", "table": 0, "row": 5, "col": 2, "text": "둘"},
+        {"opId": "step-3-fail", "kind": "replace_at_cell", "table": 0, "row": 5, "col": 1,
+         "expect": "MISMATCHED_EXPECT", "text": "셋"},
+        {"opId": "step-4", "kind": "fill_cell", "table": 0, "row": 5, "col": 4, "text": "넷"},
+    ]
+    core = rt_core.RuntimeCore(tmp_path / "root", engine_root=engine_root)
+    opened = core.open_path(str(source))
+    s_id = (opened.get("session") or opened)["sessionId"]
+    plan = core.plan_propose(s_id, "preedit", ops, proposer="test-builder")["plan"]
+    core.plan_validate(plan["planId"])
+    app = core.approval_request(plan["planId"], requested_by="test-builder")["approval"]
+    core.approval_resolve(app["approvalId"], plan["planId"], plan["planHash"],
+                          "approved", "test-operator")
+
+    with pytest.raises(rt_codes.RpcError) as exc_info:
+        core.plan_apply(plan["planId"], app["approvalId"])
+    assert exc_info.value.code == "backend_refused"
+    assert exc_info.value.data["opId"] == "step-3-fail"
+    assert exc_info.value.data["kind"] == "replace_at_cell"
+    assert exc_info.value.data["backend"] == "preedit"
+    assert exc_info.value.data["refusal"]["opId"] == "step-3-fail"
+    assert "MISMATCHED_EXPECT" in exc_info.value.data["refusal"]["error"]
+    assert core.candidate_list(s_id)["candidates"] == []
+    work_dir = tmp_path / "root" / "sessions" / s_id / "work"
+    assert list(work_dir.iterdir()) == []
