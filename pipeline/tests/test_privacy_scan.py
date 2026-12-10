@@ -783,3 +783,37 @@ def test_a_real_mailbox_beside_a_retina_name_still_catches(tmp_path: Path):
 
     assert code == 3
     assert "email_address" in rules(payload)
+
+
+def test_ci_workflow_runs_dedicated_privacy_scan_job():
+    import yaml
+
+    repo_root = Path(__file__).parents[2]
+    workflow = yaml.safe_load(
+        (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    # PyYAML 1.1 parses bare `on:` as boolean True.
+    triggers = workflow.get("on", workflow.get(True))
+    assert "pull_request" in triggers
+    assert "main" in triggers["push"]["branches"]
+
+    job = workflow["jobs"]["privacy-scan"]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["permissions"] == {"contents": "read"}
+    assert job.get("continue-on-error") is not True
+
+    steps = job["steps"]
+    assert any(s.get("uses") == "actions/checkout@v4" for s in steps)
+    assert any(
+        s.get("uses") == "actions/setup-python@v5"
+        and str(s.get("with", {}).get("python-version")) == "3.11"
+        for s in steps
+    )
+    run_steps = [s.get("run", "") for s in steps if "run" in s]
+    assert any(cmd.strip() == "python pipeline/scripts/privacy_scan.py ." for cmd in run_steps)
+    assert not any("pip install" in cmd or "npm " in cmd for cmd in run_steps)
+
+    agents_md = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
+    assert "python pipeline/scripts/privacy_scan.py ." in agents_md
+    assert "exit code 0" in agents_md
+

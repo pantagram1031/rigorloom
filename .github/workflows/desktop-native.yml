@@ -5,12 +5,9 @@ name: Desktop native
 # Python sidecar is not built here: an empty placeholder stands in for
 # resources/rigorloomd, which only the packaging step fills.
 on:
+  push:
+    branches: [main]
   pull_request:
-    paths:
-      - "desktop/src-tauri/**"
-      - "desktop/package.json"
-      - "desktop/package-lock.json"
-      - ".github/workflows/desktop-native.yml"
   workflow_dispatch:
 
 concurrency:
