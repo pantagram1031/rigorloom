@@ -38,6 +38,7 @@ import hashlib
 import re
 import sys
 import uuid
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -94,13 +95,152 @@ DEFERRED_REFUSALS = (
 _OP_FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     # kind: (required, optional)
     "fill_cell": (("row", "col"),
-                  ("table", "text", "lines", "charPr", "paraPr", "overwrite",
+                  ("table", "at", "text", "lines", "charPr", "paraPr", "overwrite",
                    "belowLabel")),
     "replace_at_cell": (("row", "col", "text"),
-                        ("table", "run", "mode", "expect", "charPr")),
-    "set_run": (("atPara", "run", "text"), ()),
+                        ("table", "at", "run", "mode", "expect", "charPr")),
+    "set_run": (("atPara", "run", "text"), ("at",)),
     "delete_guides": ((), ("color", "charPrIds")),
 }
+
+_AT_CONFLICT_FIELDS: dict[str, tuple[str, ...]] = {
+    "fill_cell": ("table", "row", "col"),
+    "replace_at_cell": ("table", "row", "col"),
+    "set_run": ("atPara",),
+}
+
+_SEC_RE = re.compile(r"^Contents/section(\d+)\.xml$")
+_P_OPEN_TAG_RE = re.compile(r"<hp:p(?:\s|>|/)")
+_TBL_OPEN_TAG_RE = re.compile(r"<hp:tbl(?:\s|>)")
+
+
+def _section_xmls(source_path: Path | str) -> list[tuple[int, str]]:
+    """Read Contents/sectionN.xml strings in numeric order, matching preedit.py."""
+    with zipfile.ZipFile(source_path, "r") as zf:
+        names = [n for n in zf.namelist() if _SEC_RE.match(n)]
+        names.sort(key=lambda n: int(_SEC_RE.match(n).group(1)))
+        return [(i, zf.read(n).decode("utf-8")) for i, n in enumerate(names)]
+
+
+def _strip_xml_comments_same_len(xml: str) -> str:
+    """Replace <!-- ... --> with spaces of equal length so tag offsets stay exact."""
+    if "<!--" not in xml:
+        return xml
+    out: list[str] = []
+    pos = 0
+    while True:
+        c = xml.find("<!--", pos)
+        if c < 0:
+            out.append(xml[pos:])
+            return "".join(out)
+        out.append(xml[pos:c])
+        e = xml.find("-->", c + 4)
+        e = len(xml) if e < 0 else e + 3
+        out.append(" " * (e - c))
+        pos = e
+
+
+def _flat_para_index_map(source_path: Path | str) -> dict[tuple[int, int], int]:
+    """Map (section_index, byte_offset) -> flat preedit at_para index across sections."""
+    mapping: dict[tuple[int, int], int] = {}
+    flat_idx = 0
+    for si, xml in _section_xmls(source_path):
+        clean = _strip_xml_comments_same_len(xml)
+        for m in _P_OPEN_TAG_RE.finditer(clean):
+            mapping[(si, m.start())] = flat_idx
+            flat_idx += 1
+    return mapping
+
+
+def _flat_table_index_map(source_path: Path | str) -> dict[tuple[int, int], int]:
+    """Map (section_index, byte_offset) -> flat preedit --table index across sections."""
+    mapping: dict[tuple[int, int], int] = {}
+    flat_idx = 0
+    for si, xml in _section_xmls(source_path):
+        clean = _strip_xml_comments_same_len(xml)
+        for m in _TBL_OPEN_TAG_RE.finditer(clean):
+            mapping[(si, m.start())] = flat_idx
+            flat_idx += 1
+    return mapping
+
+
+def resolve_at_to_preedit(kind: str, at_value: object,
+                          source_path: Path | str | None = None, *,
+                          op_at: str = "op") -> dict:
+    """Validate canonical doc-core `at` via rt_doc.parse_address and translate to preedit coords.
+
+    For `fill_cell` / `replace_at_cell`: returns `{"table": K, "row": R, "col": C}`.
+    For `set_run`: returns `{"atPara": flat_idx}` when `source_path` is given, or `{}`
+    when deferred until validation/apply has the document bytes.
+    """
+    import rt_doc
+
+    try:
+        parsed = rt_doc.parse_address(at_value)
+    except rt_doc.DocError as exc:
+        raise RpcError("bad_address", str(exc), at=op_at, address=at_value) from exc
+
+    pkind = parsed["kind"]
+    if kind in ("fill_cell", "replace_at_cell"):
+        if pkind not in ("cell", "place"):
+            raise RpcError(
+                "bad_address",
+                f"{op_at}.at for {kind} must name a cell (e.g. t0/r0/c1), got {pkind!r}",
+                at=op_at, address=at_value, kind=kind)
+        if source_path is not None:
+            try:
+                doc = rt_doc._load(str(source_path))
+                res = rt_doc.resolve(doc, at_value, allow=("cell", "place"))
+            except rt_doc.DocError as exc:
+                raise RpcError("bad_address", str(exc), at=op_at, address=at_value) from exc
+            cell = res.get("cell")
+            tbl = res.get("table")
+            if cell is None or tbl is None:
+                raise RpcError(
+                    "bad_address",
+                    f"{op_at}.at {at_value!r} did not resolve to a table cell",
+                    at=op_at, address=at_value, kind=kind)
+            tbl_map = _flat_table_index_map(source_path)
+            flat_t = tbl_map.get((tbl.si, tbl.start))
+            if flat_t is None:
+                raise RpcError(
+                    "bad_address",
+                    f"{op_at}.at {at_value!r} table offset not found in document",
+                    at=op_at, address=at_value, kind=kind)
+            return {"table": flat_t, "row": cell.row, "col": cell.col}
+        if pkind == "cell" and not parsed.get("nest"):
+            return {"table": parsed["t"], "row": parsed["r"], "col": parsed["c"]}
+        return {}
+
+    if kind == "set_run":
+        if pkind not in ("para", "cellpara", "heading", "place"):
+            raise RpcError(
+                "bad_address",
+                f"{op_at}.at for set_run must name a paragraph (e.g. p0 or t0/r0/c0/p0), got {pkind!r}",
+                at=op_at, address=at_value, kind=kind)
+        if source_path is not None:
+            try:
+                doc = rt_doc._load(str(source_path))
+                res = rt_doc.resolve(doc, at_value)
+            except rt_doc.DocError as exc:
+                raise RpcError("bad_address", str(exc), at=op_at, address=at_value) from exc
+            para = res.get("para")
+            if para is None:
+                raise RpcError(
+                    "bad_address",
+                    f"{op_at}.at {at_value!r} did not resolve to a paragraph",
+                    at=op_at, address=at_value, kind=kind)
+            para_map = _flat_para_index_map(source_path)
+            flat_p = para_map.get((para.si, para.start))
+            if flat_p is None:
+                raise RpcError(
+                    "bad_address",
+                    f"{op_at}.at {at_value!r} paragraph offset not found in document",
+                    at=op_at, address=at_value, kind=kind)
+            return {"atPara": flat_p}
+        return {}
+
+    raise RpcError("unknown_field", f"{op_at} does not support 'at'", at=op_at, kind=kind)
 
 
 #: The declaration a plan may carry beside its ops. Exactly the three inputs
@@ -376,7 +516,8 @@ def build_plan(*, session_id: str, backend: str, ops: list, proposer: str,
                reverses: dict | None = None, declares=None,
                inventory: dict | None = None,
                provenance: str | None = None,
-               mock_ops: list[str] | None = None) -> OperationPlan:
+               mock_ops: list[str] | None = None,
+               source_path: Path | str | None = None) -> OperationPlan:
     """Create a plan. Refuses an unservable backend or op kind before anything else.
 
     ``base`` is the published candidate these ops are chained onto, or ``None``
@@ -434,10 +575,27 @@ def build_plan(*, session_id: str, backend: str, ops: list, proposer: str,
                            f"{at} carries fields this op kind does not define",
                            at=at, kind=kind, unknown=unknown,
                            allowed=sorted(allowed))
-        missing = [name for name in required if name not in op]
-        if missing:
-            raise RpcError("invalid_params", f"{at} is missing required fields",
-                           at=at, kind=kind, missing=missing)
+        translated_at: dict | None = None
+        if "at" in op:
+            conflict_fields = _AT_CONFLICT_FIELDS.get(kind, ())
+            conflicts = [name for name in conflict_fields if name in op]
+            if conflicts:
+                raise RpcError(
+                    "invalid_params",
+                    f"{at} cannot mix 'at' with legacy target fields: {', '.join(conflicts)}",
+                    at=at, kind=kind, conflicts=conflicts)
+            eff_required = [name for name in required if name not in conflict_fields]
+            missing = [name for name in eff_required if name not in op]
+            if missing:
+                raise RpcError("invalid_params", f"{at} is missing required fields",
+                               at=at, kind=kind, missing=missing)
+            translated_at = resolve_at_to_preedit(
+                kind, op["at"], source_path=source_path, op_at=at)
+        else:
+            missing = [name for name in required if name not in op]
+            if missing:
+                raise RpcError("invalid_params", f"{at} is missing required fields",
+                               at=at, kind=kind, missing=missing)
         op_id = op.get("opId") or f"op-{index + 1}"
         if not isinstance(op_id, str) or op_id in seen_ids:
             raise RpcError("invalid_params",
@@ -446,6 +604,9 @@ def build_plan(*, session_id: str, backend: str, ops: list, proposer: str,
         seen_ids.add(op_id)
         params = {key: value for key, value in op.items()
                   if key not in ("kind", "opId")}
+        if translated_at:
+            params.pop("at", None)
+            params.update(translated_at)
         normalised.append({"opId": op_id, "kind": kind, "params": params})
 
     payload = {
@@ -527,11 +688,18 @@ def _cell_index(profile: dict) -> dict[tuple[int, int, int], dict]:
     return index
 
 
-def wanted_full_text(plan: OperationPlan) -> list[str]:
+def wanted_full_text(plan: OperationPlan, *,
+                     source_path: Path | str | None = None) -> list[str]:
     """--full-text specs the profile-derived checks need, deduplicated."""
     specs: list[str] = []
     for op in plan.payload["ops"]:
         kind, params = op["kind"], op["params"]
+        if "at" in params and source_path is not None:
+            try:
+                resolved = resolve_at_to_preedit(kind, params["at"], source_path=source_path)
+                params = {**params, **resolved}
+            except RpcError:
+                pass
         entry = None
         if kind == "replace_at_cell":
             entry = {"table": params.get("table", 0),
@@ -600,7 +768,8 @@ def safe_full_text_specs(specs: list[str], base_profile: dict) -> list[str]:
 
 
 def validate_plan(plan: OperationPlan, *, profile: dict,
-                  current_sha256: str) -> dict:
+                  current_sha256: str,
+                  source_path: Path | str | None = None) -> dict:
     """PlanValidation (§3.7). Never executes anything."""
     hard: list[dict] = []
     warn: list[dict] = []
@@ -620,6 +789,15 @@ def validate_plan(plan: OperationPlan, *, profile: dict,
     for op in plan.payload["ops"]:
         at = f"ops[{op['opId']}]"
         kind, params = op["kind"], op["params"]
+        if "at" in params:
+            try:
+                resolved = resolve_at_to_preedit(
+                    kind, params["at"], source_path=source_path, op_at=at)
+            except RpcError as exc:
+                hard.append(_finding("op_field_invalid", exc.message, at,
+                                     address=params["at"]))
+                continue
+            params = {**params, **resolved}
 
         if kind in ("fill_cell", "replace_at_cell"):
             table = params.get("table", 0)

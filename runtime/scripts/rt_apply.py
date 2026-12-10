@@ -74,6 +74,9 @@ class Cancelled(Exception):
 
 def _argv_for(kind: str, params: dict, source: Path, target: Path) -> list[str]:
     """One preedit invocation per op. Chained by the caller through work files."""
+    if "at" in params and kind in ("fill_cell", "replace_at_cell", "set_run"):
+        from rt_plan import resolve_at_to_preedit
+        params = {**params, **resolve_at_to_preedit(kind, params["at"], source_path=source)}
     if kind == "fill_cell":
         table = int(params.get("table", 0))
         row, col = int(params["row"]), int(params["col"])

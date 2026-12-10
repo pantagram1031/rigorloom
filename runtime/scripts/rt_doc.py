@@ -1614,10 +1614,10 @@ def _ensure_meta(d, e, places=True):
 
 
 # ============================================================================ addresses
-_ADDR = re.compile(r"^(?:p(?P<p>\d+)(?P<rng>:\d+-\d+)?"
+_ADDR = re.compile(r"^(?:p(?P<p>\d+)(?:(?P<rng>:\d+-\d+)|#L(?P<line>\d+))?"
                    r"|t(?P<t>\d+)(?P<nest>(?:/r\d+/c\d+/t\d+)*)"
-                   r"(?:/r(?P<r>\d+)(?:/c(?P<c>\d+)(?:/p(?P<cp>\d+)(?P<crng>:\d+-\d+)?)?)?)?"
-                   r"|h:(?P<h>.+)|place:(?P<place>.+)|page:(?P<page>\d+))$", re.S)
+                   r"(?:/r(?P<r>\d+)(?:/c(?P<c>\d+)(?:/p(?P<cp>\d+)(?:(?P<crng>:\d+-\d+)|#L(?P<cline>\d+))?)?)?)?"
+                   r"|h:(?P<h>.+)|place:(?P<place>.+)|page:\s*(?P<page>\d+))$", re.S)
 
 
 def parse_address(addr):
@@ -1628,7 +1628,7 @@ def parse_address(addr):
     a = addr.strip()
     m = _ADDR.match(a)
     if not m:
-        raise DocError("bad_address", "not an address: %r (p12, t3, t3/r2/c1, t3/r2/c1/p0, h:\"...\", "
+        raise DocError("bad_address", "not an address: %r (p12, p12#L0, t3, t3/r2/c1, t3/r2/c1/p0, h:\"...\", "
                        "place:<id>, page:4)" % a, at=a)
     g = m.groupdict()
     rng = g.get("rng") or g.get("crng")
@@ -1637,8 +1637,12 @@ def parse_address(addr):
         if y < x:
             raise DocError("bad_address", "a character range is start-end with end >= start", at=a)
         rng = (x, y)
+    line_raw = g.get("line") if g.get("line") is not None else g.get("cline")
+    line = int(line_raw) if line_raw is not None else None
     if g["p"] is not None:
-        return {"kind": "para", "p": int(g["p"]), **({"range": rng} if rng else {})}
+        return {"kind": "para", "p": int(g["p"]),
+                **({"range": rng} if rng else {}),
+                **({"line": line} if line is not None else {})}
     if g["t"] is not None:
         t = {"t": int(g["t"])}
         if g["nest"]:       # t0/r1/c2/t0: the first table in cell (1, 2) of t0
@@ -1650,7 +1654,8 @@ def parse_address(addr):
         if g["cp"] is None:
             return {"kind": "cell", **t, "r": int(g["r"]), "c": int(g["c"])}
         return {"kind": "cellpara", **t, "r": int(g["r"]), "c": int(g["c"]), "k": int(g["cp"]),
-                **({"range": rng} if rng else {})}
+                **({"range": rng} if rng else {}),
+                **({"line": line} if line is not None else {})}
     if g["h"] is not None:
         h = g["h"].strip()
         if len(h) >= 2 and h[0] == h[-1] and h[0] in "\"'":
@@ -2136,6 +2141,8 @@ def _with_range(res, a, addr):
             raise DocError("bad_address", "%s is %d characters long" % (addr.split(":")[0], len(res["para"].text)),
                            at=addr, range=[0, len(res["para"].text)])
         res["range"] = (x, y)
+    if "line" in a:
+        res["line"] = a["line"]
     return res
 
 
