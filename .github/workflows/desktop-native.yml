@@ -8,14 +8,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths:
-      - "desktop/src-tauri/**"
-      - "desktop/sidecar/**"
-      - "desktop/src/**"
-      - "desktop/package.json"
-      - "desktop/package-lock.json"
-      - "runtime/scripts/**"
-      - ".github/workflows/desktop-native.yml"
   workflow_dispatch:
 
 concurrency:
