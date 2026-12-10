@@ -131,7 +131,7 @@
 .rl-strip-export {
   height: 24px;
   padding: 0 var(--s-8);
-  border: 1px solid var(--line-strong);
+  border: var(--border-control);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink);
@@ -685,7 +685,7 @@
 /* The control's own text is transparent; its placeholder is not part of
    the mirror, so it keeps a visible colour of its own. */
 .rl-seat-input--mirrored::placeholder {
-  color: color-mix(in srgb, var(--paper-ink) 45%, transparent);
+  color: var(--paper-placeholder);
 }
 
 /* ── Floating Mark Toolbar (outside changed text) ────────────────────────── */
@@ -780,30 +780,25 @@
   height: 2px;
   padding: 0;
   border: 0;
-  background: var(--mark-insert);
-  opacity: 0.7;
+  background: var(--scrollmap-pending, var(--mark-insert));
   cursor: pointer;
 }
 
 .rl-scrollmap-tick--decided {
-  background: var(--text-3);
-  opacity: 0.5;
+  background: var(--scrollmap-decided, var(--line-control));
 }
 
 .rl-scrollmap-tick--attn {
   background: var(--attn-line);
-  opacity: 0.9;
 }
 
 .rl-scrollmap-tick--fact {
-  background: var(--mark-fact);
+  background: var(--scrollmap-fact, var(--mark-fact));
   height: 3px;
-  opacity: 1;
 }
 
 .rl-scrollmap-tick--selected {
   height: 4px;
-  opacity: 1;
 }
 
 .rl-scrollmap-tick:focus-visible {
@@ -850,7 +845,7 @@
 .rl-narrow-seat-btn {
   min-height: var(--ctl-touch);
   padding: 0 var(--s-12);
-  border: 1px solid var(--line-strong);
+  border: var(--border-control);
   border-radius: var(--radius-sm);
   background: var(--field);
   color: var(--ink);
@@ -1013,7 +1008,7 @@ span.rl-font-trigger--narrow {
   display: inline-flex;
   align-items: center;
   padding: var(--s-4) var(--s-8);
-  border: 1px solid var(--line-strong);
+  border: var(--border-control);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink);

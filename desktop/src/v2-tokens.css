@@ -30,6 +30,9 @@
   --mark-delete: #545963; --mark-selected-tint: rgb(0 0 0 / 12%);
   --focus-paper: #1d4ed8;
   --mark-fact: #a61b1b; --mark-fact-tint: rgb(166 27 27 / 10%);
+  --scrollmap-pending: var(--mark-insert);
+  --scrollmap-decided: var(--line-control);
+  --scrollmap-fact: var(--mark-fact);
   --crop-ink: #777;
   --paper-veil: transparent;
   --shadow-paper: 0 0 0 1px #8d95a5;
@@ -37,11 +40,14 @@
 
 :root[data-ui="v2"][data-theme="dark"] {
   --desk: #0d0e11; --chrome: #17191d; --panel: #262a32; --field: #1b1e25; --raised: #2e323c;
-  --ink: #e6e8ee; --on-ink: #131519; --text-2: #bfc4d0; --text-3: #a2a9b9; --text-disabled: #768094;
+  --ink: #e6e8ee; --on-ink: #131519; --text-2: #bfc4d0; --text-3: #abb2c2; --text-disabled: #768094;
   --line: #373d4a; --line-strong: #555e70; --line-control: #7a849a;
   --review-accent: #8ab4f8; --attn: #f5c26b; --attn-tint: #30230e; --attn-line: #bb8940;
   --fact: #ff9a8d; --fact-tint: #3e201e;
   --diff-ins-fg: #a2dcb3; --diff-ins-bg: #163021;
+  --scrollmap-pending: var(--text-3);
+  --scrollmap-decided: var(--line-control);
+  --scrollmap-fact: var(--fact);
   --paper-veil: rgb(0 0 0 / 7%);
   --shadow-paper: 0 0 0 1px #666e81;
 }
@@ -49,11 +55,14 @@
 @media (prefers-color-scheme: dark) {
   :root[data-ui="v2"]:not([data-theme]) {
     --desk: #0d0e11; --chrome: #17191d; --panel: #262a32; --field: #1b1e25; --raised: #2e323c;
-    --ink: #e6e8ee; --on-ink: #131519; --text-2: #bfc4d0; --text-3: #a2a9b9; --text-disabled: #768094;
+    --ink: #e6e8ee; --on-ink: #131519; --text-2: #bfc4d0; --text-3: #abb2c2; --text-disabled: #768094;
     --line: #373d4a; --line-strong: #555e70; --line-control: #7a849a;
     --review-accent: #8ab4f8; --attn: #f5c26b; --attn-tint: #30230e; --attn-line: #bb8940;
     --fact: #ff9a8d; --fact-tint: #3e201e;
     --diff-ins-fg: #a2dcb3; --diff-ins-bg: #163021;
+    --scrollmap-pending: var(--text-3);
+    --scrollmap-decided: var(--line-control);
+    --scrollmap-fact: var(--fact);
     --paper-veil: rgb(0 0 0 / 7%);
     --shadow-paper: 0 0 0 1px #666e81;
   }

@@ -371,7 +371,7 @@
 .rl-pane-btn {
   height: var(--ctl);
   padding: 0 var(--s-8);
-  border: 1px solid var(--line-strong);
+  border: var(--border-control);
   border-radius: var(--radius-sm);
   background: var(--field);
   color: var(--ink);

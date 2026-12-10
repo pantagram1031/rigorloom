@@ -13,6 +13,7 @@
     "test:owner-fence": "node --experimental-strip-types --test scripts/draft-owner-fence.test.mjs",
     "test:review-freshness": "node --experimental-strip-types --test scripts/review-apply-freshness.test.mjs",
     "test:view-state": "node --experimental-strip-types --test scripts/view-state.test.mjs",
+    "test:contrast": "node --experimental-strip-types --test scripts/v2-contrast.test.mjs",
     "test:headless": "npm test",
     "tauri": "tauri"
   },

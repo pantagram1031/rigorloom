@@ -137,6 +137,12 @@
 }
 /* --- End J1 §4 design tokens --- */
 
+/* Semantic control border and paper placeholder tokens (WCAG 2.2 AA). */
+:root {
+  --border-control: 1px solid var(--line-control);
+  --paper-placeholder: color-mix(in srgb, var(--paper-ink) 62%, transparent);
+}
+
 /* Guard against frozen v1 styles.css :root re-declarations (--line: var(--border-subtle),
    --line-strong: var(--border-strong), --accent-line: var(--accent), --text-xs: var(--text-sm))
    which otherwise cycle when data-theme is unset (theme="auto"). Specificity (0,1,1) beats
