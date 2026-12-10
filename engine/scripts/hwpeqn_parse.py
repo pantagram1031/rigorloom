@@ -40,6 +40,11 @@ from __future__ import annotations
 import re
 
 PARSER_VERSION = "hwpeqn-parse/0.1.0"
+MAX_PARSE_DEPTH = 128
+
+
+class EquationDepthError(ValueError):
+    """Raised when an HwpEqn script nests deeper than MAX_PARSE_DEPTH."""
 
 OVER_BINDING = (
     "over/atop take the immediately preceding primary as numerator, not the "
@@ -395,11 +400,23 @@ _OP_GLYPHS = {"-": "−", "*": "∗"}
 
 
 class _Parser:
-    def __init__(self, tokens):
+    def __init__(self, tokens, max_depth=MAX_PARSE_DEPTH):
         self.tokens = tokens
         self.i = 0
+        self.max_depth = max_depth
+        self._depth = 0
         self.unsupported = {}
         self.constructs = {}
+
+    def _enter(self):
+        self._depth += 1
+        if self._depth > self.max_depth:
+            raise EquationDepthError(
+                f"equation nesting depth exceeds limit ({self.max_depth})"
+            )
+
+    def _exit(self):
+        self._depth -= 1
 
     # -- bookkeeping --
     def _note(self, name):
@@ -424,33 +441,37 @@ class _Parser:
         return row
 
     def expression(self, stop_words=()):
-        items = []
-        while True:
-            kind, text = self.peek()
-            if kind == "end":
-                break
-            if kind == "brace" and text == "}":
-                break
-            if kind == "sep":
-                break
-            if kind == "word" and text in stop_words:
-                break
-            if kind == "word" and text in ("over", "atop"):
-                self.next()
-                self._note(text)
-                num = self._pop_primary(items)
-                den = self.primary()
-                items.append(Frac(num, den, rule=(text == "over")))
-                continue
-            if kind == "script":
-                self.next()
-                self._note("superscript" if text == "^" else "subscript")
-                target = self._pop_primary(items)
-                arg = self.primary()
-                items.append(self._attach_script(target, text, arg))
-                continue
-            items.append(self.primary())
-        return Row(items)
+        self._enter()
+        try:
+            items = []
+            while True:
+                kind, text = self.peek()
+                if kind == "end":
+                    break
+                if kind == "brace" and text == "}":
+                    break
+                if kind == "sep":
+                    break
+                if kind == "word" and text in stop_words:
+                    break
+                if kind == "word" and text in ("over", "atop"):
+                    self.next()
+                    self._note(text)
+                    num = self._pop_primary(items)
+                    den = self.primary()
+                    items.append(Frac(num, den, rule=(text == "over")))
+                    continue
+                if kind == "script":
+                    self.next()
+                    self._note("superscript" if text == "^" else "subscript")
+                    target = self._pop_primary(items)
+                    arg = self.primary()
+                    items.append(self._attach_script(target, text, arg))
+                    continue
+                items.append(self.primary())
+            return Row(items)
+        finally:
+            self._exit()
 
     def _pop_primary(self, items):
         if not items:
@@ -471,29 +492,33 @@ class _Parser:
         return Script(target, sup=arg, limits=limits)
 
     def primary(self):
-        kind, text = self.next()
-        if kind == "end":
-            return Row([])
-        if kind == "brace":
-            if text == "{":
-                inner = self.expression()
-                closing = self.peek()
-                if closing[0] == "brace" and closing[1] == "}":
-                    self.next()
-                return inner
-            return Row([])
-        if kind == "sep":
-            return Row([])
-        if kind == "space":
-            return Space(SPACE_EM[text])
-        if kind == "str":
-            self._note("literal")
-            return Atom(text, "text")
-        if kind == "num":
-            return Atom(text, "num")
-        if kind == "op":
-            return Atom(_OP_GLYPHS.get(text, text), "op")
-        return self.word(text)
+        self._enter()
+        try:
+            kind, text = self.next()
+            if kind == "end":
+                return Row([])
+            if kind == "brace":
+                if text == "{":
+                    inner = self.expression()
+                    closing = self.peek()
+                    if closing[0] == "brace" and closing[1] == "}":
+                        self.next()
+                    return inner
+                return Row([])
+            if kind == "sep":
+                return Row([])
+            if kind == "space":
+                return Space(SPACE_EM[text])
+            if kind == "str":
+                self._note("literal")
+                return Atom(text, "text")
+            if kind == "num":
+                return Atom(text, "num")
+            if kind == "op":
+                return Atom(_OP_GLYPHS.get(text, text), "op")
+            return self.word(text)
+        finally:
+            self._exit()
 
     def word(self, text):
         if text == "sqrt":
@@ -546,60 +571,68 @@ class _Parser:
         return Row([Atom(ch, "num" if ch.isdigit() else "var") for ch in text])
 
     def fence(self, which):
-        delim = ""
-        kind, text = self.peek()
-        if kind in ("op", "brace") and text in DELIMITERS:
-            self.next()
-            delim = "" if text == "." else text
-        elif kind == "word" and text in ("VERT", "vert"):
-            self.next()
-            delim = "|"
-        if which == "right":
-            # A ``right`` with no matching ``left`` — the caller consumed the
-            # pair, so reaching here means the script is unbalanced.
-            self._unsupported("right-without-left")
-            return Raw(("right " + delim).strip(), "right-without-left")
-        self._note("fence")
-        body = self.expression(stop_words=("right",))
-        close = ""
-        nxt = self.peek()
-        if nxt[0] == "word" and nxt[1] == "right":
-            self.next()
+        self._enter()
+        try:
+            delim = ""
             kind, text = self.peek()
             if kind in ("op", "brace") and text in DELIMITERS:
                 self.next()
-                close = "" if text == "." else text
+                delim = "" if text == "." else text
             elif kind == "word" and text in ("VERT", "vert"):
                 self.next()
-                close = "|"
-        else:
-            self._unsupported("left-without-right")
-        return Fence(delim, close, body)
+                delim = "|"
+            if which == "right":
+                # A ``right`` with no matching ``left`` — the caller consumed the
+                # pair, so reaching here means the script is unbalanced.
+                self._unsupported("right-without-left")
+                return Raw(("right " + delim).strip(), "right-without-left")
+            self._note("fence")
+            body = self.expression(stop_words=("right",))
+            close = ""
+            nxt = self.peek()
+            if nxt[0] == "word" and nxt[1] == "right":
+                self.next()
+                kind, text = self.peek()
+                if kind in ("op", "brace") and text in DELIMITERS:
+                    self.next()
+                    close = "" if text == "." else text
+                elif kind == "word" and text in ("VERT", "vert"):
+                    self.next()
+                    close = "|"
+            else:
+                self._unsupported("left-without-right")
+            return Fence(delim, close, body)
+        finally:
+            self._exit()
 
     def grid(self, name):
-        self._note("grid:" + name)
-        nxt = self.peek()
-        if not (nxt[0] == "brace" and nxt[1] == "{"):
-            self._unsupported(name + "-without-body")
-            return Raw(name, name)
-        self.next()
-        rows = [[]]
-        while True:
-            cell = self.expression()
-            rows[-1].append(cell)
-            kind, text = self.peek()
-            if kind == "sep" and text == "&":
-                self.next()
-                continue
-            if kind == "sep" and text == "#":
-                self.next()
-                rows.append([])
-                continue
-            if kind == "brace" and text == "}":
-                self.next()
-            break
-        left, right = GRIDS[name]
-        return Grid(rows, left, right, GRID_ALIGN.get(name, "c"))
+        self._enter()
+        try:
+            self._note("grid:" + name)
+            nxt = self.peek()
+            if not (nxt[0] == "brace" and nxt[1] == "{"):
+                self._unsupported(name + "-without-body")
+                return Raw(name, name)
+            self.next()
+            rows = [[]]
+            while True:
+                cell = self.expression()
+                rows[-1].append(cell)
+                kind, text = self.peek()
+                if kind == "sep" and text == "&":
+                    self.next()
+                    continue
+                if kind == "sep" and text == "#":
+                    self.next()
+                    rows.append([])
+                    continue
+                if kind == "brace" and text == "}":
+                    self.next()
+                break
+            left, right = GRIDS[name]
+            return Grid(rows, left, right, GRID_ALIGN.get(name, "c"))
+        finally:
+            self._exit()
 
 
 # Constructs whose HwpEqn surface needs a grammar this tier does not have.

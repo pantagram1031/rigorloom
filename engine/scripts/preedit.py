@@ -88,6 +88,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from pathlib import Path
 from xml.sax.saxutils import escape, unescape
 
@@ -362,9 +363,14 @@ class _ReplaceCtx:
 
 def _read_zip(path):
     """hwpx zip을 통째로 메모리에 — (infolist 순서 보존, {name: bytes})."""
-    with zipfile.ZipFile(path) as z:
-        infos = z.infolist()
-        contents = {i.filename: z.read(i.filename) for i in infos}
+    try:
+        with zipfile.ZipFile(path) as z:
+            infos = z.infolist()
+            contents = {i.filename: z.read(i.filename) for i in infos}
+    except (zipfile.BadZipFile, OSError, zlib.error, EOFError) as exc:
+        raise PreeditError(
+            f"유효한 zip(.hwpx)을 읽을 수 없음({path}): {exc}"
+        ) from exc
     return infos, contents
 
 
@@ -416,9 +422,14 @@ def content_fingerprint(path):
 
     멱등성 계약 검증용: 두 파일의 fingerprint가 같으면 content-identical.
     """
-    with zipfile.ZipFile(path) as z:
-        return {n: hashlib.sha256(z.read(n)).hexdigest()
-                for n in sorted(z.namelist())}
+    try:
+        with zipfile.ZipFile(path) as z:
+            return {n: hashlib.sha256(z.read(n)).hexdigest()
+                    for n in sorted(z.namelist())}
+    except (zipfile.BadZipFile, OSError, zlib.error, EOFError) as exc:
+        raise PreeditError(
+            f"유효한 zip(.hwpx)을 읽을 수 없음({path}): {exc}"
+        ) from exc
 
 
 def _strip_tags(xml_text):

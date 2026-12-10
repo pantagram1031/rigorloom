@@ -23,7 +23,15 @@ import statistics
 import sys
 from pathlib import Path
 
-import fitz  # pymupdf
+def _import_fitz():
+    try:
+        import fitz  # pymupdf
+    except ImportError as exc:
+        raise ImportError(
+            "PyMuPDF (fitz) is required for PDF layout analysis; "
+            "install it with `pip install pymupdf`."
+        ) from exc
+    return fitz
 
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
@@ -487,6 +495,7 @@ def run_new_checks(pdf_path, expect_eq=0, guide_strings=None, spacing_skip_pages
     spacing_skip_pages(1-based page 번호 집합) 생략 시 line_spacing_uniformity
     체크는 기존 동작과 완전히 동일(가산적) — 지정 시 해당 페이지를 건너뛴다.
     """
+    fitz = _import_fitz()
     doc = fitz.open(pdf_path)
     checks = {
         "line_spacing_uniformity": [],
@@ -531,6 +540,7 @@ def analyze(pdf_path, bottom_thr=25.0, gap_thr=3.0, expect_eq=0, guide_strings=N
     bottom_skip_pages: bottom_white flag 면제 페이지(측정값은 보존) — 요약처럼
     양식 고정 셀이 페이지 하단 공백을 강제하는 구조 페이지용(§P rubric: 양식
     구조 공백은 결함 아님). 마지막 쪽은 기존대로 항상 면제."""
+    fitz = _import_fitz()
     doc = fitz.open(pdf_path)
     pages, n = [], doc.page_count
     for i, page in enumerate(doc):

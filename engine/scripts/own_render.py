@@ -4964,7 +4964,7 @@ class OwnRenderer:
             return False
         try:
             tree, info = hwpeqn_parse.parse(script)
-        except RecursionError:
+        except (RecursionError, hwpeqn_parse.EquationDepthError):
             self._skip("hp:equation",
                        "the hp:script nests deeper than the parser's "
                        "recursion budget; placeholder box drawn")
