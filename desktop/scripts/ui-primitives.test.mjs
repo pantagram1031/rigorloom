@@ -435,6 +435,7 @@ test("ChangeItemRow, MarkToolbar, ApprovalSheet, and Composer render 'Label · C
     "../ui/ApprovalBox": { ApprovalBox: () => null },
     "../ui/Button": buttonMod,
     "../ui/icons": { Icon: () => null },
+    "../ui/useDialogFocus": { useDialogFocus: () => {} },
     "./bits": { Parts: () => null },
     "./ChangesPane": { checkText: () => "", proposerText: () => "" },
     "./i18n": panelI18nMod,
@@ -565,4 +566,138 @@ test("MarginMarks.tsx does not exist, is not exported, and its CSS rules are rem
   assert.doesNotMatch(canvasIndex, /MarginMarks/);
   const canvasCss = fs.readFileSync(path.join(SRC_DIR, "canvas/canvas.css"), "utf8");
   assert.doesNotMatch(canvasCss, /\.rl-margin-(?:layer|mark|num|bar)\b/);
+});
+
+test("WCAG 2.2: Segmented testId, Menu testId/selected, FilesPane semantic lists, ChangeItemRow data-selected/aria-current, and ApprovalSheet focus-visible outline", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+
+  // 1. Segmented emits data-testid on radiogroup and radio buttons with roving tabIndex
+  const { Segmented } = await loadTsx("ui/Segmented.tsx", {
+    "./attributes": { isImeComposing, principleAttributes },
+  });
+  const segHtml = renderToStaticMarkup(
+    createElement(Segmented, {
+      ariaLabel: "Language",
+      testId: "settings-language",
+      value: "ko",
+      onChange: () => {},
+      options: [
+        { value: "ko", label: "한국어" },
+        { value: "en", label: "영어" },
+      ],
+    }),
+  );
+  assert.match(segHtml, /role="radiogroup"[^>]*aria-label="Language"[^>]*data-testid="settings-language"/);
+  assert.match(segHtml, /role="radio"[^>]*aria-checked="true"[^>]*tabindex="0"[^>]*data-testid="settings-language-ko"/);
+  assert.match(segHtml, /role="radio"[^>]*aria-checked="false"[^>]*tabindex="-1"[^>]*data-testid="settings-language-en"/);
+
+  // 2. Menu emits testId, aria-label, data-selected, and aria-current on selected item
+  const { Menu } = await loadTsx("ui/Menu.tsx", {
+    "./attributes": { isImeComposing, principleAttributes },
+  });
+  const menuHtml = renderToStaticMarkup(
+    createElement(Menu, {
+      open: true,
+      onOpenChange: () => {},
+      ariaLabel: "열린 문서 목록",
+      testId: "tab-list-menu",
+      items: [
+        { id: "a", label: "문서 A", selected: true },
+        { id: "b", label: "문서 B", selected: false },
+      ],
+    }),
+  );
+  assert.match(menuHtml, /role="menu"[^>]*aria-label="열린 문서 목록"[^>]*data-testid="tab-list-menu"/);
+  assert.match(menuHtml, /role="menuitem"[^>]*data-selected="true"[^>]*aria-current="true"/);
+
+  // 3. FilesPane uses semantic ul/li with aria-labelledby and aria-current, no role=tree/treeitem
+  const { FilesPane } = await loadTsx("shell/FilesPane.tsx", {
+    "../i18n/v2/shell": await import("../src/i18n/v2/shell.ts"),
+    "../store": {
+      showToast: () => {},
+      useWorkspace: (sel) =>
+        sel({
+          language: "ko",
+          corpusFiles: [{ path: "/sample.hwpx", name: "sample.hwpx" }],
+          capabilities: {},
+          sessions: [{ sessionId: "s1", source: { name: "doc1.hwpx" } }],
+        }),
+    },
+    "../workspace/openHelpers": {
+      corpusFormDisplayInfo: () => ({ title: "예시", filename: "sample.hwpx" }),
+      filterCorpusEntries: (entries) => entries,
+      isHwpBackendAvailable: () => true,
+    },
+    "./docInfo": { docTitle: () => "doc1.hwpx" },
+    "./open": { isOpenable: () => true, openSample: async () => {} },
+    "./parts": { FileName: ({ name }) => createElement("span", null, name) },
+    "./rpc": { listWorkspace: async () => null, resolveWorkspaceFile: async () => null },
+    "./shellState": {
+      getShell: () => ({ activeTab: "doc:s1" }),
+      useShell: (sel) => sel({ tabs: [{ id: "doc:s1", kind: "doc", sessionId: "s1" }], activeTab: "doc:s1" }),
+    },
+    "./tabs": { activateTab: () => {}, openDocumentPath: async () => {}, pinTab: () => {} },
+    "./testids": await import("../src/shell/testids.ts"),
+  });
+  const filesHtml = renderToStaticMarkup(createElement(FilesPane, { sessionId: "s1" }));
+  assert.doesNotMatch(filesHtml, /role="tree"|role="treeitem"|aria-selected=/);
+  assert.match(filesHtml, /<ul[^>]*aria-labelledby="/);
+  assert.match(filesHtml, /<button[^>]*aria-current="true"/);
+
+  // 4. ChangeItemRow omits aria-selected on li, sets data-selected="true" and aria-current="true" on button
+  const keysMod = await import("../src/shell/keys.ts");
+  const keymapMod = await import("../src/shell/keymap.ts");
+  const testidsMod = await import("../src/shell/testids.ts");
+  const changesMod = await import("../src/model/changes.ts");
+  const panelI18nMod = await import("../src/panel/i18n.ts");
+  const buttonMod = await loadTsx("ui/Button.tsx", { "./attributes": { principleAttributes } });
+  const { ChangeItemRow } = await loadTsx("panel/ChangeItemRow.tsx", {
+    "../canvas/actions": { beginCellEditV2: () => false },
+    "../canvas/controller": { getPublishedChanges: () => [] },
+    "../shell/keys": keysMod,
+    "../shell/keymap": keymapMod,
+    "../shell/testids": testidsMod,
+    "../actions": { editOpValue: async () => {} },
+    "../model/changes": changesMod,
+    "../ui/Button": buttonMod,
+    "./actions": { decide: () => {}, select: () => {} },
+    "./bits": { SourceText: () => null },
+    "./i18n": panelI18nMod,
+  });
+  const rowHtml = renderToStaticMarkup(
+    createElement(ChangeItemRow, {
+      item: {
+        id: "op-1",
+        n: 1,
+        at: "t0/r1/c0",
+        kind: "fill",
+        label: "기관명",
+        opName: "빈칸 채움",
+        before: "",
+        after: "가온공공기록원",
+        page: 1,
+        source: "agent",
+        decision: "pending",
+        contentHash: "h1",
+        guard: { status: "none", facts: [] },
+        hard: [],
+      },
+      selected: true,
+      lang: "ko",
+      locked: false,
+    }),
+  );
+  assert.doesNotMatch(rowHtml, /aria-selected=/);
+  assert.match(rowHtml, /<li[^>]*data-selected="true"/);
+  assert.match(rowHtml, /<button[^>]*class="rp-row-head"[^>]*aria-current="true"/);
+
+  // 5. panel.css restores inset --focus outline on .rp-sheet:focus-visible and uses data-selected on .rp-row
+  const panelCss = fs.readFileSync(path.join(SRC_DIR, "panel/panel.css"), "utf8");
+  const sheetFocus = panelCss.match(/\.rp-sheet:focus-visible\s*\{([^}]+)\}/)?.[1] ?? "";
+  assert.ok(sheetFocus, "Expected .rp-sheet:focus-visible rule in panel.css");
+  assert.doesNotMatch(sheetFocus, /outline:\s*none/);
+  assert.match(sheetFocus, /var\(--focus\)/);
+  assert.match(sheetFocus, /outline-offset:\s*-/);
+  assert.doesNotMatch(panelCss, /\.rp-row[^\n]*aria-selected/);
 });

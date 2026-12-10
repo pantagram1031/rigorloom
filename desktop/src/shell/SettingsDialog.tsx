@@ -11,6 +11,7 @@ import { t as vt } from "../i18n/vocabulary";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
 import { hasUnsavedWorkForReload, useWorkspace } from "../store";
+import { Segmented } from "../ui/Segmented";
 import { openV1 } from "./bindings";
 import { Btn } from "./parts";
 import { setShell, useShell, type SettingsSection } from "./shellState";
@@ -109,38 +110,6 @@ function SettingsBody() {
   );
 }
 
-function Segmented<T extends string>({
-  value,
-  options,
-  onChange,
-  label,
-  testId,
-}: {
-  value: T;
-  options: Array<{ value: T; label: string }>;
-  onChange: (v: T) => void;
-  label: string;
-  testId: string;
-}) {
-  return (
-    <div className="sh-seg" role="radiogroup" aria-label={label} data-testid={testId}>
-      {options.map((o) => (
-        <button
-          type="button"
-          key={o.value}
-          role="radio"
-          aria-checked={value === o.value}
-          className="sh-seg-item"
-          data-testid={`${testId}-${o.value}`}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function GeneralSection() {
   const lang = useWorkspace((s) => s.language);
   const theme = useWorkspace((s) => s.theme);
@@ -158,7 +127,7 @@ function GeneralSection() {
         <span className="sh-settings-label">{S.t("shell_settings_language", lang)}</span>
         <Segmented
           value={lang}
-          label={S.t("shell_settings_language", lang)}
+          ariaLabel={S.t("shell_settings_language", lang)}
           testId="settings-language"
           options={[
             { value: "ko", label: S.t("shell_settings_lang_ko", lang) },
@@ -171,7 +140,7 @@ function GeneralSection() {
         <span className="sh-settings-label">{S.t("shell_settings_theme", lang)}</span>
         <Segmented
           value={theme}
-          label={S.t("shell_settings_theme", lang)}
+          ariaLabel={S.t("shell_settings_theme", lang)}
           testId="settings-theme"
           options={[
             { value: "auto", label: S.t("shell_settings_theme_system", lang) },
@@ -186,7 +155,7 @@ function GeneralSection() {
           <span className="sh-settings-label">{S.t("shell_settings_editor", lang)}</span>
           <Segmented
             value="v2"
-            label={S.t("shell_settings_editor", lang)}
+            ariaLabel={S.t("shell_settings_editor", lang)}
             testId="settings-editor"
             options={[
               { value: "v2", label: S.t("shell_settings_editor_v2", lang) },

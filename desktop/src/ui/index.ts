@@ -54,6 +54,11 @@ export {
   type TooltipProps,
 } from "./Tooltip";
 export {
+  getFocusableElements,
+  useDialogFocus,
+  type UseDialogFocusOptions,
+} from "./useDialogFocus";
+export {
   isImeComposing,
   principleAttributes,
   type ComposingLikeEvent,

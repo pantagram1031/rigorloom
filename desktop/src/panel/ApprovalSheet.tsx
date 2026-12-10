@@ -20,6 +20,7 @@ import { closeApproval, confirmApproval, prepareConfirmation, select, toggleTick
 import { ApprovalBox } from "../ui/ApprovalBox";
 import { buttonTitle } from "../ui/Button";
 import { Icon } from "../ui/icons";
+import { useDialogFocus } from "../ui/useDialogFocus";
 import { Parts } from "./bits";
 import { checkText, proposerText } from "./ChangesPane";
 import { revisionName, tp } from "./i18n";
@@ -172,8 +173,13 @@ export function ApprovalSheet({ view, lang, guardState }: { view: ChangeSetView;
   const rootRef = useRef<HTMLElement | null>(null);
   const resultRevision = Math.max(view.base.revision, view.stale?.current ?? 0) + 1;
 
+  useDialogFocus(rootRef, {
+    open: true,
+    initialFocus: "container",
+    returnFocusTo: () => document.querySelector<HTMLElement>('[data-testid="approve"]'),
+  });
+
   useEffect(() => {
-    rootRef.current?.focus();
     let next = 0;
     const frame = requestAnimationFrame(() => {
       next = requestAnimationFrame(() => setShown(true));

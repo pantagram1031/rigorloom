@@ -82,11 +82,17 @@ function RowImpl({ item, selected, lang, locked }: RowProps) {
       data-decision={item.decision}
       data-hue={hue}
       data-locked={locked || undefined}
-      aria-selected={selected}
+      data-selected={selected ? "true" : undefined}
       {...(isChangedFact(item) ? { "data-fact": "" } : {})}
       {...(item.source === "agent" && item.decision === "pending" ? { "data-source": "agent" } : {})}
     >
-      <button type="button" className="rp-row-head" onClick={() => select(item.id)} data-testid={`change-summary-${item.n}`}>
+      <button
+        type="button"
+        className="rp-row-head"
+        aria-current={selected ? "true" : undefined}
+        onClick={() => select(item.id)}
+        data-testid={`change-summary-${item.n}`}
+      >
         <span className="rp-row-line1">
           <span className="rp-row-n">{String(item.n).padStart(2, "0")}</span>
           <span className="rp-row-label">{item.label}</span>

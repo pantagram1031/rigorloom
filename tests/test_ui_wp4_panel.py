@@ -68,13 +68,15 @@ def test_panel_keys_share_changes_and_apply_only_the_reviewed_subset(browser, se
         expect(first.get_by_test_id("act-accept")).to_have_attribute("title", "받아들이기 · Y")
         expect(first.locator("button kbd")).to_have_count(0)
         page.keyboard.press("j")
-        expect(second).to_have_attribute("aria-selected", "true")
+        expect(second).to_have_attribute("data-selected", "true")
+        expect(second.get_by_test_id("change-summary-2")).to_have_attribute("aria-current", "true")
         page.keyboard.press("k")
-        expect(first).to_have_attribute("aria-selected", "true")
+        expect(first).to_have_attribute("data-selected", "true")
+        expect(first.get_by_test_id("change-summary-1")).to_have_attribute("aria-current", "true")
         page.keyboard.press("y")
         expect(first).to_have_attribute("data-decision", "accepted")
         expect(page.locator('[data-mark-item="keeper"][data-mark-state="accepted"]').first).to_be_visible()
-        expect(second).to_have_attribute("aria-selected", "true")
+        expect(second).to_have_attribute("data-selected", "true")
 
         # The panel is still on 변경, but the canvas has focus.
         page.get_by_test_id("canvas-scroll").evaluate("(el) => { el.tabIndex = -1; el.focus(); }")
