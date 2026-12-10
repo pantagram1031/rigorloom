@@ -166,9 +166,16 @@ def _parse_region(spec: str) -> dict:
         raise UsageError(f"--region {spec!r}: row and col must be integers") from exc
 
 
+def _prog_name() -> str:
+    arg0 = Path(sys.argv[0]).name if sys.argv else ""
+    if arg0.lower() in ("rigorloom", "rigorloom.exe"):
+        return "rigorloom"
+    return "runtime/scripts/cli.py"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="runtime/scripts/cli.py",
+        prog=_prog_name(),
         description="Drive the Runtime domain layer from the command line. "
                     "One JSON document per invocation on stdout.")
     parser.add_argument("--root", default=None,
@@ -538,6 +545,60 @@ def _legacy_commands() -> frozenset[str]:
     return frozenset()
 
 
+def _hoist_global_options(argv: list[str]) -> list[str]:
+    """Move global --root / --engine-root placed after a protocol verb to the front.
+
+    Subcommands that define their own --root (ui) or --engine-root (doctor,
+    install) keep those options in place.
+    """
+    cmd = None
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "--":
+            break
+        if token in ("--root", "--engine-root"):
+            index += 2
+            continue
+        if token.startswith("--root=") or token.startswith("--engine-root="):
+            index += 1
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        cmd = token
+        break
+    if cmd is None:
+        return argv
+    hoist_flags: set[str] = set()
+    if cmd != "ui":
+        hoist_flags.add("--root")
+    if cmd not in ("doctor", "install"):
+        hoist_flags.add("--engine-root")
+    if not hoist_flags:
+        return argv
+
+    globals_out: list[str] = []
+    rest_out: list[str] = []
+    i = 0
+    while i < len(argv):
+        token = argv[i]
+        if token == "--":
+            rest_out.extend(argv[i:])
+            break
+        if token in hoist_flags and i + 1 < len(argv):
+            globals_out.extend((token, argv[i + 1]))
+            i += 2
+            continue
+        if any(token.startswith(flag + "=") for flag in hoist_flags):
+            globals_out.append(token)
+            i += 1
+            continue
+        rest_out.append(token)
+        i += 1
+    return globals_out + rest_out
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     # Product verbs (open FILE, read, edit, save, ...) and the top-level help
@@ -546,15 +607,20 @@ def main(argv: list[str] | None = None) -> int:
     # byte. ``rigorloom protocol ...`` is an explicit way into that parser.
     try:
         from .rt_cli_product import is_product, is_unknown, main as product_main, \
-            wants_product_help
+            strip_lang, wants_product_help
     except ImportError:
         from rt_cli_product import is_product, is_unknown, main as product_main, \
-            wants_product_help
-    if raw_argv[:1] == ["protocol"]:
-        raw_argv = raw_argv[1:]
+            strip_lang, wants_product_help
+    no_lang_argv, _lang_opt, lang_err = strip_lang(raw_argv)
+    if no_lang_argv[:1] == ["protocol"]:
+        if lang_err:
+            return product_main(raw_argv)
+        raw_argv = _hoist_global_options(no_lang_argv[1:])
     elif wants_product_help(raw_argv) or is_product(raw_argv) \
-            or is_unknown(raw_argv, _legacy_commands()):
+            or is_unknown(no_lang_argv, _legacy_commands()):
         return product_main(raw_argv)
+    else:
+        raw_argv = _hoist_global_options(no_lang_argv if _lang_opt is not None else raw_argv)
     utf8_stdio()
     parser = build_parser()
     try:

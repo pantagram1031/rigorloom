@@ -81,27 +81,29 @@ not rely on it as shipped software.
 
 ## Quick start
 
-Only Python 3.10+ (standard library) is required.
+Only Python 3.10+ (standard library) is required. From a checkout (or after `pip install -e .`), run the workflow through the unified `rigorloom` CLI (`rigorloom --lang en --help` for English help):
 
 ```sh
 git clone https://github.com/pantagram1031/rigorloom.git
 cd rigorloom
 
 # Enable the distribution modules shipped in modules/
-python pipeline/scripts/module_registry.py write-enabled --all
+rigorloom workflow modules write-enabled --all
 
 # Bootstrap: verifies interpreter, provisions profile, runs smoke test.
 # It writes outside the checkout, under ~/.rigorloom (profile and workspaces).
-python3 scripts/bootstrap.py
+rigorloom workflow bootstrap
 
 # Create and run a report workspace
-python scripts/new_report.py \
+rigorloom workflow new-report \
   --slug demo --subject math \
   --topic "A testable question" \
   --form /path/to/form.hwpx
 
-python modules/report/scripts/pipeline_ctl.py resume ~/.rigorloom/workspaces/report-demo
+rigorloom workflow pipeline resume ~/.rigorloom/workspaces/report-demo
 ```
+
+Without installing the `rigorloom` entry point, prefix the commands with `python runtime/scripts/cli.py` (for example, `python runtime/scripts/cli.py workflow bootstrap`). The underlying checkout scripts (`python pipeline/scripts/module_registry.py`, `python3 scripts/bootstrap.py`, `python scripts/new_report.py`, and `python modules/report/scripts/pipeline_ctl.py`) remain intact for backwards compatibility.
 
 The pipeline drives entirely through CLIs. Stage playbooks under
 `modules/report/references/playbooks/` explain each step; see

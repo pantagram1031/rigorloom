@@ -53,8 +53,30 @@ def _default_profile_root() -> Path:
     return profile
 
 
+def _wants_help(argv: list[str]) -> bool:
+    for token in argv:
+        if token == "--":
+            return False
+        if token in ("-h", "--help"):
+            return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     forwarded = list(sys.argv[1:] if argv is None else argv)
+    if _wants_help(forwarded):
+        direct_script = REPO_ROOT / "modules" / "report" / "scripts" / "new_report.py"
+        if direct_script.is_file():
+            completed = subprocess.run([sys.executable, str(direct_script), *forwarded])
+            return completed.returncode
+        print(
+            "usage: new_report.py [-h] --slug SLUG --subject SUBJECT --topic TOPIC --form FORM\n"
+            "\n"
+            "Checkout convenience shim for the report module's new-report command.\n"
+            "Enable the report distribution module first:\n"
+            "  python pipeline/scripts/module_registry.py write-enabled --all"
+        )
+        return 0
     try:
         script = _module_cli_script("new-report")
         if not _has_option(forwarded, "--workspace-root"):
