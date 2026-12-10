@@ -90,10 +90,51 @@ def _refusal(fn: str, reason: str, message: str, **extra) -> dict:
     return out
 
 
-def detect(env: dict | None = None) -> dict:
+def _prefs_hwp_engine(
+    *,
+    env: dict | None = None,
+    prefs_path: Path | str | None = None,
+) -> str:
+    """Read saved ``hwpEngine`` from user preferences when env is unset."""
+    if prefs_path is not None:
+        path: Path | None = Path(prefs_path).expanduser().resolve()
+    elif env is None:
+        xdg = (os.environ.get("XDG_DATA_HOME") or "").strip()
+        base = Path(xdg).expanduser() if xdg else (Path.home() / ".local" / "share")
+        path = (base / "rigorloom" / "ui-prefs.json").resolve()
+    else:
+        xdg = (env.get("XDG_DATA_HOME") or "").strip()
+        home = (env.get("HOME") or "").strip()
+        if xdg:
+            path = (Path(xdg).expanduser() / "rigorloom" / "ui-prefs.json").resolve()
+        elif home:
+            path = (Path(home).expanduser() / ".local" / "share" / "rigorloom" / "ui-prefs.json").resolve()
+        else:
+            path = None
+    if path is None or not path.is_file():
+        return ""
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(loaded, dict):
+        return ""
+    for key in ("hwpEngine", "hwp_engine"):
+        val = loaded.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
+def detect(env: dict | None = None, *, prefs_path: Path | str | None = None) -> dict:
     """Where the engine is, or why it is not available. Never raises."""
-    env = os.environ if env is None else env
-    raw = env.get(ENGINE_ENV, "").strip()
+    active_env = os.environ if env is None else env
+    raw = (active_env.get(ENGINE_ENV) or "").strip()
+    source = "env" if raw else None
+    if not raw:
+        raw = _prefs_hwp_engine(env=env, prefs_path=prefs_path)
+        if raw:
+            source = "prefs"
     if not raw:
         return {"schema": ADAPTER_SCHEMA, "available": False,
                 "reason": "engine_not_configured",
@@ -103,13 +144,15 @@ def detect(env: dict | None = None) -> dict:
     root = Path(raw).expanduser()
     entry = root / ENGINE_ENTRY
     if not entry.is_file():
+        origin = ENGINE_ENV if source == "env" else "Saved HWP engine preference"
         return {"schema": ADAPTER_SCHEMA, "available": False,
                 "reason": "engine_path_missing",
-                "message": f"{ENGINE_ENV} is set, but {ENGINE_ENTRY} is not "
+                "message": f"{origin} is set, but {ENGINE_ENTRY} is not "
                            "in that directory.",
-                "path": str(root)}
+                "path": str(root),
+                "source": source}
     return {"schema": ADAPTER_SCHEMA, "available": True, "path": str(root),
-            "entry": str(entry)}
+            "entry": str(entry), "source": source}
 
 
 def _python() -> str:

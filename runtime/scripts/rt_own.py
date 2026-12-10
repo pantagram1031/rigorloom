@@ -90,9 +90,9 @@ OWN_UNAVAILABLE_REASONS = (
 def own_render_script(tools=None) -> Path:
     """``tools`` may be None: ``capabilities/list`` asks before a session exists."""
     if tools is None:
-        from rt_engine import DEFAULT_ENGINE_ROOT
+        from rt_engine import resolve_engine_root
 
-        root = Path(DEFAULT_ENGINE_ROOT)
+        root, _source = resolve_engine_root()
     else:
         root = tools.root
     return root.joinpath(*OWN_RENDER_SCRIPT)

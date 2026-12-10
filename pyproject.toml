@@ -79,7 +79,12 @@ markers = [
 # (scripts/package_module.py, scripts/sync_local.py, evals/cleanroom.py). That
 # path ships module payloads and skill fragments; this one ships a command.
 [tool.setuptools]
-packages = ["rigorloom_runtime", "rigorloom_runtime.style_packs"]
+packages = [
+    "rigorloom_runtime",
+    "rigorloom_runtime.style_packs",
+    "rigorloom_runtime._bundled.engine.scripts",
+    "rigorloom_runtime._bundled.pipeline.scripts",
+]
 # Explicitly false: the package list is the whole allowlist, and data sweeping
 # would quietly widen it again.
 include-package-data = false
@@ -87,6 +92,8 @@ include-package-data = false
 [tool.setuptools.package-dir]
 rigorloom_runtime = "runtime/scripts"
 "rigorloom_runtime.style_packs" = "runtime/style_packs"
+"rigorloom_runtime._bundled.engine.scripts" = "engine/scripts"
+"rigorloom_runtime._bundled.pipeline.scripts" = "pipeline/scripts"
 
 [tool.setuptools.package-data]
 # knowledge/*.md: the guide tool's topics and the MCP server instructions.

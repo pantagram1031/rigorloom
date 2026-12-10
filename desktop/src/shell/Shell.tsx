@@ -8,13 +8,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { Mark } from "../brand";
 import { useKeyHint } from "./keys";
-import { errorCodeMessage } from "../i18n/vocabulary";
+import { capabilityUnavailableMessage, errorCodeMessage } from "../i18n/vocabulary";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
 import { useWorkspace } from "../store";
 import { installShellBindings, openPalette, showRightTab, toggleLeft, toggleRight } from "./bindings";
 import { AppMenu } from "./AppMenu";
-import { docTitle, engineLabel, engineState, agentStatus, pendingCount } from "./docInfo";
+import { docTitle, engineLabel, engineState, agentStatus, hwpEngineStatus, pendingCount } from "./docInfo";
 import { NarrowShell } from "./NarrowShell";
 import { pickAndOpenFile } from "./open";
 import { Palette } from "./Palette";
@@ -492,13 +492,19 @@ function FailedCanvas({ tab }: { tab: Extract<Tab, { kind: "failed" }> }) {
   const [open, setOpen] = useState(false);
   const isHwp = /\.hwp$/i.test(tab.name);
   const code = tab.error?.code ?? "";
-  const known = code ? errorCodeMessage(code, lang) : "";
+  const known = code === "capability_unavailable"
+    ? capabilityUnavailableMessage(tab.error, lang)
+    : code ? errorCodeMessage(code, lang) : "";
   return (
     <div className="sh-canvas sh-canvas--state" data-testid={TID.docFailed}>
       <div className="sh-desk sh-desk--message">
         <div className="sh-message">
           <p className="sh-message-text">{S.t("shell_doc_failed", lang)}</p>
-          {isHwp ? <p className="sh-message-sub">{S.t("shell_doc_failed_hwp", lang)}</p> : null}
+          {code === "capability_unavailable" && known ? (
+            <p className="sh-message-sub" data-testid="doc-failed-guidance">{known}</p>
+          ) : isHwp ? (
+            <p className="sh-message-sub">{S.t("shell_doc_failed_hwp", lang)}</p>
+          ) : null}
           <div className="sh-message-actions">
             <Btn
               testId="doc-failed-open-other"
@@ -541,6 +547,10 @@ function DropOutline({ lang }: { lang: "ko" | "en" }) {
 function StatusBar({ sessionId, rightDocked }: { sessionId: string | null; rightDocked: boolean }) {
   const lang = useWorkspace((s) => s.language);
   const engine = useWorkspace((s) => engineState(s));
+  const engineSource = useWorkspace((s) => s.status?.engine?.source ?? null);
+  const engineRoot = useWorkspace((s) => s.status?.engine?.root ?? null);
+  const hwpText = useWorkspace((s) => hwpEngineStatus(s)?.text ?? null);
+  const hwpTitle = useWorkspace((s) => hwpEngineStatus(s)?.title ?? null);
   const agentText = useWorkspace((s) => agentStatus(s).text);
   const agentAttn = useWorkspace((s) => agentStatus(s).attn);
   const count = useWorkspace((s) => (sessionId ? pendingCount(s, sessionId) : 0));
@@ -579,8 +589,22 @@ function StatusBar({ sessionId, rightDocked }: { sessionId: string | null; right
             {agentText}
           </span>
         ) : null}
-        <span className="sh-status-item" data-attn={engine !== "ready" && engine !== "checking" ? true : undefined} data-testid={statusTid("engine")}>
-          {engineLabel(engine, lang)}
+        {hwpText ? (
+          <span
+            className="sh-status-item"
+            title={hwpTitle ?? undefined}
+            data-testid={statusTid("hwp-engine")}
+          >
+            {hwpText}
+          </span>
+        ) : null}
+        <span
+          className="sh-status-item"
+          data-attn={engine !== "ready" && engine !== "checking" ? true : undefined}
+          title={engineRoot ?? undefined}
+          data-testid={statusTid("engine")}
+        >
+          {engineLabel(engine, lang, engineSource)}
         </span>
         {tabKind === "doc" ? (
           <span className="sh-status-item" data-pulse={pulsing || undefined} data-testid={statusTid("saved")}>

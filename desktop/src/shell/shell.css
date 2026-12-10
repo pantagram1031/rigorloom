@@ -805,6 +805,21 @@
 .sh-start-filter:focus-visible { outline-color: var(--review-accent); }
 .sh-start-filter::placeholder { color: var(--text-3); }
 .sh-start-empty { margin: 6px 0 0; color: var(--text-3); }
+.sh-start-onboarding {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.sh-start-onboarding-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--ink);
+}
+.sh-start-onboarding-actions {
+  display: flex;
+  gap: 14px;
+  margin-top: 10px;
+}
 
 .sh-start-h {
   margin: 0 0 8px;

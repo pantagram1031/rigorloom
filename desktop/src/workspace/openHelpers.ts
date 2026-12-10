@@ -9,6 +9,7 @@ import type {
 } from "../types";
 import type { Draft, WorkspaceState } from "../store";
 import {
+  capabilityUnavailableMessage,
   errorCodeMessage,
   planStateLabel,
   t,
@@ -180,6 +181,9 @@ export function resolveOpenErrorMessage(
   language: UiLanguage,
 ): string {
   if (!err) return errorCodeMessage("internal_error", language);
+  if (err.code === "capability_unavailable") {
+    return capabilityUnavailableMessage(err, language);
+  }
   return errorCodeMessage(err.code, language);
 }
 

@@ -95,18 +95,24 @@ export function FilesPane(_props: SlotProps) {
       ) : null}
 
       <h3 className="sh-tree-head">{S.t("shell_files_samples", lang)}</h3>
-      <ul className="sh-tree" role="tree">
-        {samples.map((entry) => {
-          const info = corpusFormDisplayInfo(entry, lang);
-          return (
-            <li key={entry.path} role="treeitem">
-              <button type="button" className="sh-tree-row" onClick={() => void openSample(entry)} title={info.filename}>
-                <span className="sh-fname">{info.title}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {samples.length === 0 ? (
+        <p className="sh-tree-empty" data-testid="files-samples-empty">
+          {S.t("shell_files_samples_empty", lang)}
+        </p>
+      ) : (
+        <ul className="sh-tree" role="tree">
+          {samples.map((entry) => {
+            const info = corpusFormDisplayInfo(entry, lang);
+            return (
+              <li key={entry.path} role="treeitem">
+                <button type="button" className="sh-tree-row" onClick={() => void openSample(entry)} title={info.filename}>
+                  <span className="sh-fname">{info.title}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

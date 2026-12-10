@@ -91,11 +91,38 @@ export function StartTab() {
 
       <section className="sh-start-col sh-start-col--side" data-testid={TID.startSamples} aria-labelledby="sh-samples-h">
         <h2 className="sh-start-h" id="sh-samples-h">{S.t("shell_start_samples", lang)}</h2>
-        <ul className="sh-start-list" data-testid="start-sample-list">
-          {filteredSamples.map((entry, i) => (
-            <SampleRow key={entry.path} entry={entry} index={i} disabled={missing} />
-          ))}
-        </ul>
+        {samples.length === 0 && !needle ? (
+          <div className="sh-start-onboarding" data-testid="start-empty-corpus">
+            <p className="sh-start-onboarding-title">{S.t("shell_start_empty_corpus_title", lang)}</p>
+            <p className="sh-start-empty">{S.t("shell_start_empty_corpus_body", lang)}</p>
+            <div className="sh-start-onboarding-actions">
+              <button
+                type="button"
+                className="sh-link"
+                disabled={missing}
+                data-testid="start-empty-open-file"
+                onClick={() => void pickAndOpenFile()}
+              >
+                {S.t("shell_start_open_file", lang)}
+              </button>
+              <button
+                type="button"
+                className="sh-link"
+                disabled={missing}
+                data-testid="start-empty-open-folder"
+                onClick={() => void pickFolder()}
+              >
+                {S.t("shell_start_open_folder", lang)}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <ul className="sh-start-list" data-testid="start-sample-list">
+            {filteredSamples.map((entry, i) => (
+              <SampleRow key={entry.path} entry={entry} index={i} disabled={missing} />
+            ))}
+          </ul>
+        )}
         {needle && filteredSamples.length === 0 && filteredRecents.length === 0 ? (
           <p className="sh-start-empty" role="status">{S.t("shell_start_no_matches", lang)}</p>
         ) : null}

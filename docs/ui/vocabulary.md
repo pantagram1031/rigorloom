@@ -140,7 +140,7 @@
 | `artifact_missing` | 문서 파일을 찾을 수 없습니다. 문서를 다시 열어야 합니다. | Could not find the document file. Reopen the document. |
 | `candidate_hash_mismatch` | 저장된 수정본이나 검증 기록이 일치하지 않습니다. | The saved revision or verification record does not match. |
 | `receipt_body_mismatch` | 저장된 수정본이나 검증 기록이 일치하지 않습니다. | The saved revision or verification record does not match. |
-| `capability_unavailable` | 현재 환경에서는 이 편집을 지원하지 않습니다. | This edit is not supported in the current environment. |
+| `capability_unavailable` | 이 기능에 필요한 엔진이 준비되지 않았습니다. 엔진 경로 설정을 확인하거나 고급 한글 문서 기능은 외부 한글 엔진을 연결하세요. | The required engine capability is unavailable. Check --engine-root or set RIGORLOOM_HWP_ENGINE for optional HWP engine features. |
 | `publication_failed` | 작업을 처리하지 못했습니다. 자세히에서 원인을 확인할 수 있습니다. | Could not complete the task. See details for the cause. |
 | `backend_refused` | 현재 환경에서는 이 편집을 지원하지 않습니다. | This edit is not supported in the current environment. |
 | `child_python_invalid` | 작업을 처리하지 못했습니다. 자세히에서 원인을 확인할 수 있습니다. | Could not complete the task. See details for the cause. |

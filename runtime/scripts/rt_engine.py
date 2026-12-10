@@ -50,6 +50,95 @@ from rt_codes import (  # noqa: E402
 
 #: Repo root = runtime/scripts/../..
 DEFAULT_ENGINE_ROOT = Path(__file__).resolve().parents[2]
+#: Bundled core engine root inside an installed wheel (rigorloom_runtime/_bundled).
+BUNDLED_ENGINE_ROOT = Path(__file__).resolve().parent / "_bundled"
+#: Environment override for the core engine root.
+ENGINE_ROOT_ENV = "RIGORLOOM_ENGINE_ROOT"
+#: Relative paths to the three core engine scripts.
+CORE_ENGINE_SCRIPTS = (
+    ("engine", "scripts", "form_inspect.py"),
+    ("engine", "scripts", "preedit.py"),
+    ("pipeline", "scripts", "check_residue.py"),
+)
+
+
+def default_prefs_path(environ: dict | None = None) -> Path | None:
+    """Resolve the user preferences file path (ui-prefs.json).
+
+    When an explicit ``environ`` mapping is supplied without ``XDG_DATA_HOME``
+    or ``HOME``, returns ``None`` so hermetically isolated callers/tests do not
+    accidentally pick up ambient host preferences.
+    """
+    if environ is None:
+        env = os.environ
+        xdg = (env.get("XDG_DATA_HOME") or "").strip()
+        base = Path(xdg).expanduser() if xdg else (Path.home() / ".local" / "share")
+        return (base / "rigorloom" / "ui-prefs.json").resolve()
+    xdg = (environ.get("XDG_DATA_HOME") or "").strip()
+    if xdg:
+        return (Path(xdg).expanduser() / "rigorloom" / "ui-prefs.json").resolve()
+    home = (environ.get("HOME") or "").strip()
+    if home:
+        return (Path(home).expanduser() / ".local" / "share" / "rigorloom" / "ui-prefs.json").resolve()
+    return None
+
+
+def read_user_prefs(*, prefs_path: Path | str | None = None,
+                    environ: dict | None = None) -> dict:
+    """Read saved user preferences from ui-prefs.json, returning {} on absence/error."""
+    path = Path(prefs_path).expanduser().resolve() if prefs_path is not None else default_prefs_path(environ)
+    if path is None or not path.is_file():
+        return {}
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def has_core_engine_scripts(root: Path) -> bool:
+    """True when all three core engine scripts exist under ``root``."""
+    return all(root.joinpath(*rel).is_file() for rel in CORE_ENGINE_SCRIPTS)
+
+
+def resolve_engine_root(
+    explicit: Path | str | None = None,
+    *,
+    environ: dict | None = None,
+    prefs_path: Path | str | None = None,
+) -> tuple[Path, str]:
+    """Resolve the active engine root and its source in strict precedence order:
+
+    1. explicit ``--engine-root`` (``"explicit"``)
+    2. ``RIGORLOOM_ENGINE_ROOT`` environment variable (``"env"``)
+    3. saved user preference ``engineRoot`` in ``ui-prefs.json`` (``"prefs"``)
+    4. repository checkout root (``"checkout"``)
+    5. bundled wheel engine directory (``"bundled"``)
+    6. fallback ``DEFAULT_ENGINE_ROOT`` (``"default"``)
+    """
+    if explicit is not None and str(explicit).strip():
+        return Path(explicit).expanduser().resolve(), "explicit"
+
+    env = os.environ if environ is None else environ
+    env_root = (env.get(ENGINE_ROOT_ENV) or "").strip()
+    if env_root:
+        return Path(env_root).expanduser().resolve(), "env"
+
+    prefs = read_user_prefs(prefs_path=prefs_path, environ=environ)
+    for key in ("engineRoot", "engine_root"):
+        raw = prefs.get(key)
+        if isinstance(raw, str) and raw.strip():
+            candidate = Path(raw).expanduser().resolve()
+            if has_core_engine_scripts(candidate) or (candidate / "engine" / "scripts").is_dir():
+                return candidate, "prefs"
+
+    if has_core_engine_scripts(DEFAULT_ENGINE_ROOT):
+        return DEFAULT_ENGINE_ROOT.resolve(), "checkout"
+
+    if has_core_engine_scripts(BUNDLED_ENGINE_ROOT):
+        return BUNDLED_ENGINE_ROOT.resolve(), "bundled"
+
+    return DEFAULT_ENGINE_ROOT.resolve(), "default"
 
 #: Environment allowlist, not inheritance. Same posture as
 #: ``renderer_runtime_v2.ENV_POLICY = "minimal_allowlist_v1"``
@@ -279,8 +368,16 @@ print(json.dumps({"ok": True, "verdict": verdict, "exitCode": code,
 class EngineTools:
     """Resolved paths to the shipped entrypoints, with honest availability."""
 
-    def __init__(self, root: Path | str | None = None):
-        self.root = Path(root or DEFAULT_ENGINE_ROOT).resolve()
+    def __init__(
+        self,
+        root: Path | str | None = None,
+        *,
+        environ: dict | None = None,
+        prefs_path: Path | str | None = None,
+    ):
+        resolved, source = resolve_engine_root(root, environ=environ, prefs_path=prefs_path)
+        self.root = resolved
+        self.source = source
         self.form_inspect = self.root / "engine" / "scripts" / "form_inspect.py"
         self.preedit = self.root / "engine" / "scripts" / "preedit.py"
         self.check_residue = self.root / "pipeline" / "scripts" / "check_residue.py"
