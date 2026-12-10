@@ -32,6 +32,9 @@ jobs:
         run: |
           mkdir -p desktop/src-tauri/resources/rigorloomd
           echo "placeholder for cargo check" > desktop/src-tauri/resources/rigorloomd/README.txt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
       - name: cargo check
         working-directory: desktop/src-tauri
         run: cargo check --locked
