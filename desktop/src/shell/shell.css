@@ -100,7 +100,7 @@
 }
 
 .sh-btn--outline {
-  border: 1px solid var(--line-strong);
+  border: var(--border-control);
   background: transparent;
 }
 
@@ -762,7 +762,7 @@
   gap: 8px;
   height: var(--ctl-lg);
   padding-inline: 6px;
-  border: var(--border-strong-line);
+  border: var(--border-control);
   border-radius: var(--radius-sm);
   color: var(--ink);
 }
@@ -1032,6 +1032,10 @@
   font-size: 12px;
 }
 
+.sh-palette-row[data-cursor] .sh-palette-sub {
+  color: var(--text-2);
+}
+
 .sh-palette-empty {
   padding: 12px;
   color: var(--text-3);
@@ -1204,7 +1208,7 @@
 
 .sh-seg {
   display: inline-flex;
-  border: 1px solid var(--line);
+  border: var(--border-control);
   border-radius: var(--radius-sm, 4px);
   overflow: hidden;
 }
@@ -1222,7 +1226,7 @@
 .sh-seg-item[aria-checked="true"] {
   background: var(--field);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  box-shadow: inset 0 0 0 1px var(--line-control);
 }
 
 /* Under 600 px the settings dialog is the touch layout too: its nav rows,
@@ -1351,7 +1355,7 @@
   width: 32px;
   height: 4px;
   border-radius: var(--radius-sm, 4px);
-  background: var(--line-strong);
+  background: var(--line-control);
 }
 
 .sh-narrow-sheet-handle:hover .sh-narrow-sheet-grip {
