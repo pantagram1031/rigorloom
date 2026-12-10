@@ -191,18 +191,37 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   height: var(--h-titlebar);
   min-width: 112px;
   max-width: 224px;
   flex: 0 1 224px;
   margin-bottom: -1px;
-  padding: 0 4px 0 12px;
+  padding: 0 4px 0 0;
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: 0;
   color: var(--text-2);
   cursor: default;
+}
+
+.sh-tab-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 0 0 12px;
+  text-align: left;
+  color: inherit;
+  cursor: default;
+}
+
+.sh-tab-btn:focus-visible,
+.sh-tab-close:focus-visible {
+  outline: var(--focus-width, 2px) solid var(--focus);
+  outline-offset: -2px;
 }
 
 .sh-tab:hover {
@@ -252,7 +271,8 @@
 }
 
 .sh-tab:hover .sh-tab-close,
-.sh-tab[data-active] .sh-tab-close {
+.sh-tab[data-active] .sh-tab-close,
+.sh-tab:focus-within .sh-tab-close {
   visibility: visible;
 }
 
@@ -481,6 +501,18 @@
   min-width: 0;
   min-height: 0;
   background: var(--desk);
+}
+
+.sh-center:focus {
+  outline: none;
+}
+
+.sh-tabpanel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 .sh-strip {
@@ -979,8 +1011,12 @@
   color: var(--ink);
   font: inherit;
   font-size: 15px;
-  outline: none;
   flex: none;
+}
+
+.sh-palette-input:focus-visible {
+  outline: var(--focus-width, 2px) solid var(--focus);
+  outline-offset: -2px;
 }
 
 .sh-palette-input::placeholder {

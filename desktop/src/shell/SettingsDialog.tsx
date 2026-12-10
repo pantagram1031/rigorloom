@@ -11,6 +11,8 @@ import { t as vt } from "../i18n/vocabulary";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
 import { hasUnsavedWorkForReload, useWorkspace } from "../store";
+import { useModalFocusTrap } from "../ui/focusTrap";
+import { useRovingTablist } from "../ui/Tabs";
 import { openV1 } from "./bindings";
 import { Btn } from "./parts";
 import { setShell, useShell, type SettingsSection } from "./shellState";
@@ -39,15 +41,36 @@ function SettingsBody() {
   const ref = useRef<HTMLDivElement>(null);
   const extra = slotNames("settings:");
 
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[data-settings-nav] button[aria-selected="true"]')?.focus();
-  }, [section]);
-
   const sections: Array<{ id: SettingsSection; label: string }> = [
     { id: "general", label: S.t("shell_settings_general", lang) },
     ...extra.map((name) => ({ id: name as SettingsSection, label: sectionLabel(name, lang) })),
     { id: "folders", label: S.t("shell_settings_folders", lang) },
   ];
+
+  useModalFocusTrap({
+    active: true,
+    containerRef: ref,
+    initialFocus: () =>
+      ref.current?.querySelector<HTMLElement>('[data-settings-nav] button[aria-selected="true"]') ?? null,
+  });
+
+  // When an already-open dialog switches section (e.g. Ctrl+, while on Agent),
+  // move focus to the newly selected nav tab.
+  const prevSectionRef = useRef(section);
+  useEffect(() => {
+    if (prevSectionRef.current === section) return;
+    prevSectionRef.current = section;
+    ref.current?.querySelector<HTMLElement>('[data-settings-nav] button[aria-selected="true"]')?.focus();
+  }, [section]);
+
+  const { getTablistProps, getTabProps, getPanelProps } = useRovingTablist({
+    items: sections,
+    value: section,
+    onChange: (next) => setShell({ settingsSection: next }),
+    orientation: "vertical",
+    idPrefix: "sh-settings",
+    panelId: "sh-settings-panel",
+  });
 
   return (
     <div className="sh-scrim" onMouseDown={(e) => e.target === e.currentTarget && setShell({ settingsOpen: false })}>
@@ -58,23 +81,6 @@ function SettingsBody() {
         aria-labelledby="sh-settings-title"
         data-testid={TID.settingsDialog}
         ref={ref}
-        onKeyDown={(e) => {
-          if (e.key !== "Tab") return;
-          // Keep focus inside the dialog.
-          const items = Array.from(ref.current?.querySelectorAll<HTMLElement>("button, input, select, [tabindex='0']") ?? []).filter(
-            (el) => !el.hasAttribute("disabled"),
-          );
-          if (items.length === 0) return;
-          const first = items[0];
-          const last = items[items.length - 1];
-          if (e.shiftKey && document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-          } else if (!e.shiftKey && document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-          }
-        }}
       >
         <header className="sh-dialog-head">
           <h2 id="sh-settings-title" className="sh-dialog-title">{S.t("shell_settings_title", lang)}</h2>
@@ -83,22 +89,24 @@ function SettingsBody() {
           </Btn>
         </header>
         <div className="sh-dialog-body">
-          <nav className="sh-settings-nav" data-settings-nav role="tablist" aria-orientation="vertical">
-            {sections.map((s) => (
+          <nav
+            className="sh-settings-nav"
+            data-settings-nav
+            {...getTablistProps(S.t("shell_settings_title", lang))}
+          >
+            {sections.map((s, idx) => (
               <button
                 type="button"
                 key={s.id}
-                role="tab"
-                aria-selected={section === s.id}
+                {...getTabProps(s.id, idx)}
                 className="sh-settings-navrow"
                 data-testid={`settings-nav-${String(s.id).replace(":", "-")}`}
-                onClick={() => setShell({ settingsSection: s.id })}
               >
                 {s.label}
               </button>
             ))}
           </nav>
-          <div className="sh-settings-content" role="tabpanel">
+          <div className="sh-settings-content" {...getPanelProps(section)}>
             {section === "general" ? <GeneralSection /> : null}
             {section === "folders" ? <FolderSection /> : null}
             {section !== "general" && section !== "folders" ? <Slot name={section as SlotName} sessionId={null} /> : null}

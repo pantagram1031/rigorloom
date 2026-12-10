@@ -7,6 +7,7 @@ import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { Mark } from "../brand";
 import { S } from "../i18n/v2/shell";
 import { useWorkspace } from "../store";
+import { useRovingTablist } from "../ui/Tabs";
 import { openSettings, toggleRight } from "./bindings";
 import { docTitle, pendingCount } from "./docInfo";
 import { Icon } from "./parts";
@@ -168,6 +169,16 @@ function Drawer({ sessionId }: { sessionId: string | null }) {
   const active = useShell((s) => s.activeTab);
   const pane = docLayout.use(sessionId, (l) => l.leftPane);
   const workspace = useWorkspace((s) => s);
+  const { getTablistProps, getTabProps, getPanelProps } = useRovingTablist<LeftPaneId>({
+    items: LEFT_PANES.map((id) => ({ id })),
+    value: pane,
+    onChange: (id) => {
+      if (sessionId) docLayout.patch(sessionId, { leftPane: id, landed: true });
+    },
+    orientation: "horizontal",
+    idPrefix: "sh-narrow-pane",
+    panelId: "sh-narrow-pane-panel",
+  });
   return (
     <div className="sh-scrim" onMouseDown={(e) => e.target === e.currentTarget && setShell({ narrowDrawerOpen: false })}>
       <aside className="sh-drawer" data-testid="narrow-drawer">
@@ -219,22 +230,20 @@ function Drawer({ sessionId }: { sessionId: string | null }) {
         </div>
         {sessionId ? (
           <>
-            <div className="sh-pane-tabs" role="tablist">
-              {LEFT_PANES.map((id) => (
+            <div className="sh-pane-tabs" {...getTablistProps(S.t("shell_panes_label", lang))}>
+              {LEFT_PANES.map((id, idx) => (
                 <button
                   type="button"
                   key={id}
-                  role="tab"
+                  {...getTabProps(id, idx)}
                   data-testid={paneTabTid(id)}
-                  aria-selected={pane === id}
                   className="sh-pane-tab sh-pane-tab--touch"
-                  onClick={() => docLayout.patch(sessionId, { leftPane: id, landed: true })}
                 >
                   {S.t(LABEL[id], lang)}
                 </button>
               ))}
             </div>
-            <div className="sh-pane-body">
+            <div className="sh-pane-body" {...getPanelProps(pane)}>
               <Slot name={`pane:${pane}`} sessionId={sessionId} />
             </div>
           </>

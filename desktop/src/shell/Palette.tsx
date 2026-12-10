@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { S } from "../i18n/v2/shell";
 import { getState, useWorkspace } from "../store";
+import { useModalFocusTrap } from "../ui/focusTrap";
 import { corpusFormDisplayInfo } from "../workspace/openHelpers";
 import { closePalette } from "./bindings";
 import { commandTitle, matchScore, runCommand, useCommandsVersion, visibleCommands } from "./commands";
@@ -41,12 +42,18 @@ function PaletteBody() {
   const tabs = useShell((s) => s.tabs);
   const query = useShell((s) => s.paletteQuery);
   const [cursor, setCursor] = useState(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
+  useModalFocusTrap({
+    active: true,
+    containerRef: dialogRef,
+    initialFocusRef: inputRef,
+  });
+
   // Budget measure: keydown to the committed palette frame.
   useLayoutEffect(() => {
-    inputRef.current?.focus();
     try {
       if (performance.getEntriesByName("palette-open-start", "mark").length > 0) {
         performance.measure("palette-open", "palette-open-start");
@@ -131,12 +138,20 @@ function PaletteBody() {
 
   return (
     <div className="sh-scrim sh-scrim--clear" onMouseDown={(e) => e.target === e.currentTarget && closePalette()}>
-      <div className="sh-palette" role="dialog" aria-modal="true" aria-label={S.t("shell_palette_label", lang)} data-testid={TID.palette}>
+      <div
+        ref={dialogRef}
+        className="sh-palette"
+        role="dialog"
+        aria-modal="true"
+        aria-label={S.t("shell_palette_label", lang)}
+        data-testid={TID.palette}
+      >
         <input
           ref={inputRef}
           className="sh-palette-input"
           data-testid={TID.paletteInput}
           placeholder={S.t("shell_palette_placeholder", lang)}
+          aria-label={S.t("shell_palette_label", lang)}
           value={query}
           role="combobox"
           aria-expanded="true"

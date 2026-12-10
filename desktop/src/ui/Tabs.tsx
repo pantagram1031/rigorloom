@@ -1,14 +1,20 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { Tag } from "./Tag";
 import { isImeComposing, principleAttributes } from "./attributes";
 
-export interface TabItem<T extends string = string> {
+export type TabOrientation = "horizontal" | "vertical";
+
+export interface RovingTabItem<T extends string = string> {
   id: T;
+  disabled?: boolean;
+}
+
+export interface TabItem<T extends string = string> extends RovingTabItem<T> {
   label: ReactNode;
   count?: number;
   countTone?: "accent" | "attn" | "neutral";
-  disabled?: boolean;
+  testId?: string;
 }
 
 export interface TabsProps<T extends string = string> {
@@ -16,7 +22,195 @@ export interface TabsProps<T extends string = string> {
   value: T;
   onChange: (next: T) => void;
   ariaLabel: string;
+  orientation?: TabOrientation;
+  idPrefix?: string;
+  panelId?: string;
+  testId?: string;
   className?: string;
+}
+
+export interface UseRovingTablistOptions<T extends string = string> {
+  items: readonly RovingTabItem<T>[];
+  value: T;
+  onChange: (next: T) => void;
+  orientation?: TabOrientation;
+  idPrefix?: string;
+  panelId?: string;
+  /**
+   * When true (default), arrow/Home/End keys activate the focused tab immediately.
+   * When false, arrow/Home/End move focus only and Enter/Space activate the focused tab.
+   */
+  activateOnFocus?: boolean;
+}
+
+function sanitizeIdPart(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, "-");
+}
+
+export function tabElementId(idPrefix: string | undefined, id: string): string | undefined {
+  return idPrefix ? `${idPrefix}-tab-${sanitizeIdPart(id)}` : undefined;
+}
+
+export function tabPanelId(
+  idPrefix: string | undefined,
+  id: string,
+  explicitPanelId?: string,
+): string | undefined {
+  if (explicitPanelId) return explicitPanelId;
+  return idPrefix ? `${idPrefix}-panel-${sanitizeIdPart(id)}` : undefined;
+}
+
+/**
+ * Shared roving-tabindex hook for horizontal and vertical `role="tablist"` widgets
+ * (WCAG 2.2 SC 2.1.1 / G202, SC 4.1.2 / ARIA14 & ARIA16).
+ */
+export function useRovingTablist<T extends string = string>({
+  items,
+  value,
+  onChange,
+  orientation = "horizontal",
+  idPrefix,
+  panelId: explicitPanelId,
+  activateOnFocus = true,
+}: UseRovingTablistOptions<T>) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [focusedId, setFocusedId] = useState<T>(value);
+
+  refs.current.length = items.length;
+
+  useEffect(() => {
+    setFocusedId(value);
+  }, [value]);
+
+  const enabledIndices = items
+    .map((item, idx) => (item.disabled ? -1 : idx))
+    .filter((idx) => idx >= 0);
+
+  const effectiveFocusedId =
+    activateOnFocus
+      ? value
+      : items.some((item) => item.id === focusedId && !item.disabled)
+        ? focusedId
+        : value;
+
+  const hasMatchingFocusable = items.some(
+    (item) => item.id === effectiveFocusedId && !item.disabled,
+  );
+  const fallbackFocusId = !hasMatchingFocusable && enabledIndices.length > 0
+    ? items[enabledIndices[0]!]!.id
+    : effectiveFocusedId;
+
+  const moveFocus = useCallback(
+    (nextIdx: number) => {
+      const item = items[nextIdx];
+      if (!item || item.disabled) return;
+      setFocusedId(item.id);
+      refs.current[nextIdx]?.focus();
+      if (activateOnFocus) {
+        onChange(item.id);
+      }
+    },
+    [items, activateOnFocus, onChange],
+  );
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
+      if (isImeComposing(event) || enabledIndices.length === 0) return;
+      const pos = enabledIndices.indexOf(currentIdx);
+      if (pos === -1) return;
+
+      const nextKey = orientation === "vertical" ? "ArrowDown" : "ArrowRight";
+      const prevKey = orientation === "vertical" ? "ArrowUp" : "ArrowLeft";
+
+      if (event.key === nextKey) {
+        event.preventDefault();
+        moveFocus(enabledIndices[(pos + 1) % enabledIndices.length]!);
+      } else if (event.key === prevKey) {
+        event.preventDefault();
+        moveFocus(enabledIndices[(pos - 1 + enabledIndices.length) % enabledIndices.length]!);
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        moveFocus(enabledIndices[0]!);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        moveFocus(enabledIndices[enabledIndices.length - 1]!);
+      } else if (!activateOnFocus && (event.key === "Enter" || event.key === " ")) {
+        const item = items[currentIdx];
+        if (!item || item.disabled) return;
+        event.preventDefault();
+        onChange(item.id);
+      }
+    },
+    [enabledIndices, orientation, moveFocus, activateOnFocus, items, onChange],
+  );
+
+  const focusTabByIndex = useCallback((idx: number) => {
+    const item = items[idx];
+    if (!item || item.disabled) return;
+    setFocusedId(item.id);
+    refs.current[idx]?.focus();
+  }, [items]);
+
+  const resetFocusToActive = useCallback(() => {
+    setFocusedId(value);
+  }, [value]);
+
+  const getTablistProps = useCallback(
+    (ariaLabel: string) => ({
+      role: "tablist" as const,
+      "aria-label": ariaLabel,
+      "aria-orientation": orientation,
+    }),
+    [orientation],
+  );
+
+  const getTabProps = useCallback(
+    (id: T, idx: number, disabled?: boolean) => {
+      const selected = id === value;
+      const isRovingTarget = !disabled && id === fallbackFocusId;
+      return {
+        id: tabElementId(idPrefix, id),
+        ref: (el: HTMLButtonElement | null) => {
+          refs.current[idx] = el;
+        },
+        role: "tab" as const,
+        "aria-selected": selected,
+        "aria-controls": tabPanelId(idPrefix, id, explicitPanelId),
+        disabled,
+        tabIndex: isRovingTarget ? 0 : -1,
+        onFocus: () => {
+          if (!disabled) setFocusedId(id);
+        },
+        onClick: () => {
+          if (!disabled) {
+            setFocusedId(id);
+            onChange(id);
+          }
+        },
+        onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => handleKeyDown(e, idx),
+      };
+    },
+    [value, fallbackFocusId, idPrefix, explicitPanelId, onChange, handleKeyDown],
+  );
+
+  const getPanelProps = useCallback(
+    (id: T = value) => ({
+      id: tabPanelId(idPrefix, id, explicitPanelId),
+      role: "tabpanel" as const,
+      "aria-labelledby": tabElementId(idPrefix, id),
+    }),
+    [value, idPrefix, explicitPanelId],
+  );
+
+  return {
+    focusedId: fallbackFocusId,
+    setFocusedId,
+    focusTabByIndex,
+    resetFocusToActive,
+    getTablistProps,
+    getTabProps,
+    getPanelProps,
+  };
 }
 
 /**
@@ -29,45 +223,25 @@ export function Tabs<T extends string = string>({
   value,
   onChange,
   ariaLabel,
+  orientation = "horizontal",
+  idPrefix,
+  panelId,
+  testId,
   className = "",
 }: TabsProps<T>) {
-  const refs = useRef<Array<HTMLButtonElement | null>>([]);
-
-  const enabledIndices = items
-    .map((item, idx) => (item.disabled ? -1 : idx))
-    .filter((idx) => idx >= 0);
-
-  const moveFocus = (nextIdx: number) => {
-    const item = items[nextIdx];
-    if (!item || item.disabled) return;
-    refs.current[nextIdx]?.focus();
-    onChange(item.id);
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
-    if (isImeComposing(event) || enabledIndices.length === 0) return;
-    const pos = enabledIndices.indexOf(currentIdx);
-    if (pos === -1) return;
-
-    if (event.key === "ArrowRight") {
-      event.preventDefault();
-      moveFocus(enabledIndices[(pos + 1) % enabledIndices.length]!);
-    } else if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      moveFocus(enabledIndices[(pos - 1 + enabledIndices.length) % enabledIndices.length]!);
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      moveFocus(enabledIndices[0]!);
-    } else if (event.key === "End") {
-      event.preventDefault();
-      moveFocus(enabledIndices[enabledIndices.length - 1]!);
-    }
-  };
+  const { getTablistProps, getTabProps } = useRovingTablist({
+    items,
+    value,
+    onChange,
+    orientation,
+    idPrefix,
+    panelId,
+  });
 
   return (
     <div
-      role="tablist"
-      aria-label={ariaLabel}
+      {...getTablistProps(ariaLabel)}
+      data-testid={testId}
       className={`rl-tabs ${className}`.trim()}
       {...principleAttributes({ docked: true })}
     >
@@ -75,22 +249,14 @@ export function Tabs<T extends string = string>({
         const selected = item.id === value;
         const showCount = item.count !== undefined && item.count > 0;
         const countTone = item.countTone ?? "neutral";
+        const tabProps = getTabProps(item.id, idx, item.disabled);
         return (
           <button
             key={item.id}
-            ref={(el) => {
-              refs.current[idx] = el;
-            }}
             type="button"
-            role="tab"
-            aria-selected={selected}
-            disabled={item.disabled}
-            tabIndex={selected ? 0 : -1}
+            data-testid={item.testId}
             className={`rl-tab${selected ? " rl-tab--active" : ""}`}
-            onClick={() => {
-              if (!item.disabled) onChange(item.id);
-            }}
-            onKeyDown={(e) => handleKeyDown(e, idx)}
+            {...tabProps}
           >
             <span className="rl-tab-label">{item.label}</span>
             {showCount ? (

@@ -29,6 +29,7 @@ import {
 } from "../store";
 import { buildRegionTextMap } from "../workspace/externalPlan";
 import { deriveBlankCellLabel } from "../workspace/fieldLabels";
+import { tabElementId } from "../ui/Tabs";
 import { useCanvasChanges } from "./changes";
 import {
   beginCellEditV2,
@@ -236,6 +237,9 @@ export function CanvasPane() {
 
   return (
     <section
+      id="canvas-view-panel"
+      role={changes.length > 0 ? "tabpanel" : undefined}
+      aria-labelledby={changes.length > 0 ? tabElementId("canvas-view", slice.view) : undefined}
       className="rl-canvas-col"
       data-testid="canvas-pane"
       data-effective-zoom={String(Math.round(measured.effectiveZoom * 100))}

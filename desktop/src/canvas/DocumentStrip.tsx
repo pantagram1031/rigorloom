@@ -14,6 +14,7 @@ import {
   useWorkspace,
 } from "../store";
 import { buildRegionTextMap } from "../workspace/externalPlan";
+import { useRovingTablist } from "../ui/Tabs";
 import { stepCanvasChange } from "./actions";
 import { useCanvasChanges } from "./changes";
 import { canvas, useCanvasSlice } from "./controller";
@@ -71,6 +72,22 @@ export function DocumentStrip({ sessionId }: SlotProps) {
   const baseName = useCanvasBaseName();
   const selectedIdx = changes.findIndex((c) => c.id === selectedChangeId);
   const currentPos = Math.max(1, selectedIdx + 1);
+  const viewTabs = useMemo(
+    () => [
+      { id: "marks" as const, label: wp3t("canvas_view_marks", language) },
+      { id: "clean" as const, label: wp3t("canvas_view_clean", language) },
+      { id: "base" as const, label: baseName },
+    ],
+    [language, baseName],
+  );
+  const { getTablistProps, getTabProps } = useRovingTablist({
+    items: viewTabs,
+    value: view,
+    onChange: (next) => canvas.setView(next),
+    orientation: "horizontal",
+    idPrefix: "canvas-view",
+    panelId: "canvas-view-panel",
+  });
 
   const handleExport = async () => {
     if (getState().activeSessionId !== sessionId || !exportRunId) return;
@@ -87,40 +104,20 @@ export function DocumentStrip({ sessionId }: SlotProps) {
         <>
           <div
             className="rl-view-switch"
-            role="tablist"
+            {...getTablistProps(wp3t("cmd_cycle_view", language))}
             data-testid="canvas-view-switch"
-            aria-label={wp3t("cmd_cycle_view", language)}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "marks"}
-              className={`rl-view-seg${view === "marks" ? " rl-view-seg--active" : ""}`}
-              data-testid="view-seg-marks"
-              onClick={() => canvas.setView("marks")}
-            >
-              {wp3t("canvas_view_marks", language)}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "clean"}
-              className={`rl-view-seg${view === "clean" ? " rl-view-seg--active" : ""}`}
-              data-testid="view-seg-clean"
-              onClick={() => canvas.setView("clean")}
-            >
-              {wp3t("canvas_view_clean", language)}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "base"}
-              className={`rl-view-seg${view === "base" ? " rl-view-seg--active" : ""}`}
-              data-testid="view-seg-base"
-              onClick={() => canvas.setView("base")}
-            >
-              {baseName}
-            </button>
+            {viewTabs.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                {...getTabProps(item.id, idx)}
+                className={`rl-view-seg${view === item.id ? " rl-view-seg--active" : ""}`}
+                data-testid={`view-seg-${item.id}`}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
 
           <div className="rl-stepper" data-testid="canvas-stepper">
