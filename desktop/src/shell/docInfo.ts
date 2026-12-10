@@ -48,10 +48,20 @@ export function engineState(s: WorkspaceState): EngineState {
   return "ready";
 }
 
-export function engineLabel(state: EngineState, lang: UiLanguage): string {
+export function engineLabel(state: EngineState, lang: UiLanguage, source?: string | null): string {
   switch (state) {
-    case "ready":
+    case "ready": {
+      if (source === "bundled") {
+        return S.t("shell_status_engine_ready_source", lang, [S.t("shell_status_engine_source_bundled", lang)]);
+      }
+      if (source === "checkout") {
+        return S.t("shell_status_engine_ready_source", lang, [S.t("shell_status_engine_source_checkout", lang)]);
+      }
+      if (source === "explicit" || source === "env" || source === "prefs") {
+        return S.t("shell_status_engine_ready_source", lang, [S.t("shell_status_engine_source_custom", lang)]);
+      }
       return S.t("shell_status_engine_ready", lang);
+    }
     case "checking":
       return S.t("shell_status_engine_checking", lang);
     case "missing":
@@ -59,6 +69,24 @@ export function engineLabel(state: EngineState, lang: UiLanguage): string {
     case "stopped":
       return S.t("shell_status_engine_stopped", lang);
   }
+}
+
+export function hwpEngineStatus(s: WorkspaceState): { text: string; title: string; available: boolean } | null {
+  const hwp = s.status?.hwpEngine;
+  if (!hwp) return null;
+  const lang = s.language;
+  if (hwp.available) {
+    return {
+      text: S.t("shell_status_hwp_ready", lang),
+      title: hwp.path ?? S.t("shell_status_hwp_ready", lang),
+      available: true,
+    };
+  }
+  return {
+    text: S.t("shell_status_hwp_optional", lang),
+    title: S.t("shell_status_hwp_optional_tip", lang, ["RIGORLOOM_HWP_ENGINE"]),
+    available: false,
+  };
 }
 
 /** Agent connection words for the status bar; `attn` marks an abnormal state. */

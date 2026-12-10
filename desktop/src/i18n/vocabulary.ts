@@ -221,6 +221,18 @@ const MSG_UNSUPPORTED_ACTION: VocabEntry = {
   ko: "현재 환경에서는 이 편집을 지원하지 않습니다.",
   en: "This edit is not supported in the current environment.",
 };
+const MSG_CAPABILITY_UNAVAILABLE: VocabEntry = {
+  ko: "이 기능에 필요한 엔진이 준비되지 않았습니다. --engine-root 설정을 확인하거나 고급 한글(.hwp) 기능은 RIGORLOOM_HWP_ENGINE을 설정하세요.",
+  en: "The required engine capability is unavailable. Check --engine-root or set RIGORLOOM_HWP_ENGINE for optional HWP engine features.",
+};
+const MSG_CAPABILITY_HWP_ENGINE_UNSET: VocabEntry = {
+  ko: "선택 사항인 한글(.hwp) 엔진이 설정되지 않았습니다. kit_api.py가 있는 경로로 RIGORLOOM_HWP_ENGINE을 설정하거나 .hwpx 파일을 여세요.",
+  en: "The optional HWP engine is not configured. Set RIGORLOOM_HWP_ENGINE to the directory containing kit_api.py, or open an .hwpx file.",
+};
+const MSG_CAPABILITY_ENGINE_ROOT_MISSING: VocabEntry = {
+  ko: "핵심 문서 엔진 스크립트를 찾을 수 없습니다. --engine-root 또는 RIGORLOOM_ENGINE_ROOT 경로를 확인하세요.",
+  en: "Core document engine scripts were not found. Check --engine-root or RIGORLOOM_ENGINE_ROOT.",
+};
 const MSG_RENDER_UNAVAILABLE: VocabEntry = {
   ko: "요청한 인쇄 화면을 표시할 수 없습니다.",
   en: "Cannot display the requested print view.",
@@ -298,7 +310,7 @@ export const ERROR_CODE_VOCAB = {
   artifact_missing: MSG_ARTIFACT_MISSING,
   candidate_hash_mismatch: MSG_HASH_MISMATCH,
   receipt_body_mismatch: MSG_HASH_MISMATCH,
-  capability_unavailable: MSG_UNSUPPORTED_ACTION,
+  capability_unavailable: MSG_CAPABILITY_UNAVAILABLE,
   publication_failed: MSG_INTERNAL_ERROR,
   backend_refused: MSG_UNSUPPORTED_ACTION,
   child_python_invalid: MSG_INTERNAL_ERROR,
@@ -2162,6 +2174,46 @@ export function errorCodeMessage(code: string, lang: UiLanguage): string {
     return ERROR_CODE_VOCAB[code as keyof typeof ERROR_CODE_VOCAB][lang];
   }
   return VOCABULARY.fallback_unknown_error[lang];
+}
+
+export function capabilityUnavailableMessage(
+  err: { message?: string | null; detail?: string | null; data?: unknown } | null | undefined,
+  lang: UiLanguage,
+): string {
+  const parts: string[] = [];
+  if (err?.message) parts.push(err.message);
+  if (err?.detail) parts.push(err.detail);
+  if (err?.data && typeof err.data === "object") {
+    const data = err.data as Record<string, unknown>;
+    for (const key of ["reason", "engine", "tool", "message", "detail"]) {
+      const val = data[key];
+      if (typeof val === "string" && val) parts.push(val);
+    }
+  }
+  const haystack = parts.join(" ").toLowerCase();
+  if (
+    haystack.includes("rigorloom_hwp_engine") ||
+    haystack.includes("kit_api") ||
+    haystack.includes("engine_not_configured") ||
+    haystack.includes("engine_path_missing") ||
+    haystack.includes("hwp_binary_unsupported") ||
+    haystack.includes("structural_edit_unsupported") ||
+    haystack.includes("structural_build_unsupported") ||
+    haystack.includes("page_layout_unavailable") ||
+    haystack.includes("text_pdf_unavailable")
+  ) {
+    return MSG_CAPABILITY_HWP_ENGINE_UNSET[lang];
+  }
+  if (
+    haystack.includes("form_inspect") ||
+    haystack.includes("preedit") ||
+    haystack.includes("check_residue") ||
+    haystack.includes("engine root") ||
+    haystack.includes("engine-root")
+  ) {
+    return MSG_CAPABILITY_ENGINE_ROOT_MISSING[lang];
+  }
+  return MSG_CAPABILITY_UNAVAILABLE[lang];
 }
 
 export function ruleStateLabel(state: string, lang: UiLanguage): string {

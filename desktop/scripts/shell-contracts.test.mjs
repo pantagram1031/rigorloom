@@ -274,3 +274,27 @@ test("keys accept the shapes WP3 and WP4 register: predicate when, code names, '
   reviewing = false;
   assert.deepEqual(keysMod.activeConflicts(), []);
 });
+
+test("capability_unavailable surfaces actionable recovery guidance for HWP engine and engine root", async () => {
+  const { capabilityUnavailableMessage, errorCodeMessage } = await import("../src/i18n/vocabulary.ts");
+  const genericEn = errorCodeMessage("capability_unavailable", "en");
+  assert.match(genericEn, /RIGORLOOM_HWP_ENGINE/);
+  assert.match(genericEn, /--engine-root/);
+
+  const hwpEn = capabilityUnavailableMessage(
+    { message: "Without the engine, .hwp files cannot be converted", data: { reason: "hwp_binary_unsupported" } },
+    "en",
+  );
+  assert.match(hwpEn, /RIGORLOOM_HWP_ENGINE/);
+  assert.match(hwpEn, /kit_api\.py/);
+
+  const rootEn = capabilityUnavailableMessage(
+    { message: "form_inspect is not available in this install", data: { tool: "form_inspect" } },
+    "en",
+  );
+  assert.match(rootEn, /--engine-root/);
+  assert.match(rootEn, /RIGORLOOM_ENGINE_ROOT/);
+
+  const hwpKo = capabilityUnavailableMessage({ data: { engine: "engine_not_configured" } }, "ko");
+  assert.match(hwpKo, /RIGORLOOM_HWP_ENGINE/);
+});

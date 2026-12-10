@@ -920,6 +920,29 @@ export interface RuntimeError {
 
 export type SidecarMode = "packaged" | "interpreter";
 
+export interface EngineToolStatus {
+  state: string;
+  reason: string | null;
+  path: string | null;
+}
+
+export interface CoreEngineStatus {
+  root: string | null;
+  source: string;
+  available: boolean;
+  tools?: Record<string, EngineToolStatus>;
+}
+
+export interface HwpEngineAdapterStatus {
+  schema?: string;
+  available: boolean;
+  reason?: string;
+  message?: string;
+  path?: string;
+  entry?: string;
+  source?: string;
+}
+
 export interface SidecarStatus {
   running: boolean;
   pid: number | null;
@@ -930,6 +953,8 @@ export interface SidecarStatus {
   exitCode: number | null;
   failure: string | null;
   initialized: boolean;
+  engine?: CoreEngineStatus;
+  hwpEngine?: HwpEngineAdapterStatus;
 }
 
 /** One batched record from the Rust side. Never one IPC event per line. */

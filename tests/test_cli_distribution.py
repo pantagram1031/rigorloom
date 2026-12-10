@@ -54,6 +54,14 @@ WHEEL_PACKAGE = "rigorloom_runtime"
 WHEEL_PACKAGE_DIR = "runtime/scripts"
 STYLE_PACKS_PACKAGE = "rigorloom_runtime.style_packs"
 STYLE_PACKS_DIR = "runtime/style_packs"
+BUNDLED_ENGINE_PACKAGE = "rigorloom_runtime._bundled.engine.scripts"
+BUNDLED_ENGINE_DIR = "engine/scripts"
+BUNDLED_PIPELINE_PACKAGE = "rigorloom_runtime._bundled.pipeline.scripts"
+BUNDLED_PIPELINE_DIR = "pipeline/scripts"
+BUNDLED_ALLOWED_PREFIXES = (
+    f"{WHEEL_PACKAGE}/_bundled/engine/scripts/",
+    f"{WHEEL_PACKAGE}/_bundled/pipeline/scripts/",
+)
 
 #: Console command the wheel must expose, and the callable behind it.
 CONSOLE_SCRIPT = "rigorloom"
@@ -248,7 +256,12 @@ def test_pyproject_pins_an_explicit_package_allowlist():
     """Automatic discovery over a flat layout is the bug this replaces."""
     config = _pyproject()
     setuptools_table = config.get("tool", {}).get("setuptools", {})
-    assert setuptools_table.get("packages") == [WHEEL_PACKAGE, STYLE_PACKS_PACKAGE], (
+    assert setuptools_table.get("packages") == [
+        WHEEL_PACKAGE,
+        STYLE_PACKS_PACKAGE,
+        BUNDLED_ENGINE_PACKAGE,
+        BUNDLED_PIPELINE_PACKAGE,
+    ], (
         "the wheel must name its packages explicitly; automatic discovery "
         "either refuses this flat layout or sweeps every top-level directory "
         "into the distribution")
@@ -259,6 +272,12 @@ def test_pyproject_pins_an_explicit_package_allowlist():
     assert package_dir.get(STYLE_PACKS_PACKAGE) == STYLE_PACKS_DIR, (
         f"{STYLE_PACKS_PACKAGE} must map to {STYLE_PACKS_DIR}, so the "
         "installed CLI can resolve document-type style packs")
+    assert package_dir.get(BUNDLED_ENGINE_PACKAGE) == BUNDLED_ENGINE_DIR, (
+        f"{BUNDLED_ENGINE_PACKAGE} must map to {BUNDLED_ENGINE_DIR}, so the "
+        "installed CLI bundles core pure-Python engine scripts")
+    assert package_dir.get(BUNDLED_PIPELINE_PACKAGE) == BUNDLED_PIPELINE_DIR, (
+        f"{BUNDLED_PIPELINE_PACKAGE} must map to {BUNDLED_PIPELINE_DIR}, so the "
+        "installed CLI bundles core pure-Python pipeline scripts")
     assert setuptools_table.get("include-package-data") is False, (
         "include-package-data must be explicitly false: the allowlist is the "
         "package list, and data sweeping would defeat it")
@@ -299,10 +318,25 @@ def test_wheel_inventory_is_narrow(built_wheel):
         f"{sorted(tops - ({WHEEL_PACKAGE} | allowed_dist_info))}")
 
     lowered = [name.lower() for name in names]
+    allowed_bundled = tuple(p.lower() for p in BUNDLED_ALLOWED_PREFIXES)
     for forbidden in FORBIDDEN_TOP_LEVEL:
-        assert not any(part == forbidden
-                       for name in lowered for part in name.split("/")[:-1]), (
-            f"the wheel reaches into {forbidden}/")
+        for name in lowered:
+            if name.startswith(allowed_bundled):
+                # Inside the explicitly allowlisted bundled script dirs, only
+                # the prefix segments `engine`/`pipeline` are permitted; no
+                # references/, tests/, qa/, etc. may ever appear beneath them.
+                tail = name
+                for prefix in allowed_bundled:
+                    if tail.startswith(prefix):
+                        tail = tail[len(prefix):]
+                        break
+                assert forbidden not in tail.split("/")[:-1], (
+                    f"the wheel bundled subtree reaches into {forbidden}/: {name}")
+                continue
+            assert forbidden not in name.split("/")[:-1], (
+                f"the wheel reaches into {forbidden}/: {name}")
+    assert not any("references/" in name for name in lowered), (
+        "the wheel must never include engine/references or pipeline/references")
     for suffix in FORBIDDEN_SUFFIXES:
         offenders = [name for name in lowered if name.endswith(suffix)]
         assert not offenders, f"the wheel ships {suffix} files: {offenders[:5]}"
@@ -322,9 +356,17 @@ def test_wheel_excludes_the_zip_bundle_path(built_wheel):
 def test_wheel_carries_the_runtime_cli(built_wheel):
     with zipfile.ZipFile(built_wheel) as archive:
         names = set(archive.namelist())
-    for expected in (f"{WHEEL_PACKAGE}/__init__.py", f"{WHEEL_PACKAGE}/cli.py",
-                     f"{WHEEL_PACKAGE}/rt_core.py", f"{WHEEL_PACKAGE}/rt_codes.py",
-                     f"{WHEEL_PACKAGE}/style_packs/__init__.py"):
+    for expected in (
+        f"{WHEEL_PACKAGE}/__init__.py",
+        f"{WHEEL_PACKAGE}/cli.py",
+        f"{WHEEL_PACKAGE}/rt_core.py",
+        f"{WHEEL_PACKAGE}/rt_codes.py",
+        f"{WHEEL_PACKAGE}/style_packs/__init__.py",
+        f"{WHEEL_PACKAGE}/_bundled/engine/scripts/form_inspect.py",
+        f"{WHEEL_PACKAGE}/_bundled/engine/scripts/preedit.py",
+        f"{WHEEL_PACKAGE}/_bundled/pipeline/scripts/check_residue.py",
+        f"{WHEEL_PACKAGE}/_bundled/pipeline/scripts/visual_verify.py",
+    ):
         assert expected in names, f"{expected} is missing from the wheel"
 
 
@@ -391,15 +433,10 @@ def test_installed_capabilities_emits_one_json_document(installed_cli, tmp_path)
         payload["result"]["methods"], "no method roster reported"
 
 
-def test_installed_capabilities_never_claims_a_missing_resource(installed_cli,
-                                                                tmp_path):
-    """Requirement 4: absence is reported with a reason, never as availability.
-
-    The wheel deliberately omits ``engine/`` and ``pipeline/`` — they belong to
-    the checkout, not to the CLI distribution — so a wheel-only install MUST
-    report those tools unavailable. A build that claimed them would send a
-    caller down a COM path that cannot exist.
-    """
+def test_installed_capabilities_reports_bundled_core_engine_and_honest_absences(
+    installed_cli, tmp_path
+):
+    """Requirement 4: bundled core tools are available; omitted resources still report a reason."""
     root = tmp_path / "root"
     result = _run([str(installed_cli), "--root", str(root), "capabilities"])
     assert result.returncode == 0
@@ -407,10 +444,9 @@ def test_installed_capabilities_never_claims_a_missing_resource(installed_cli,
 
     for tool in ("form_inspect", "preedit", "check_residue"):
         row = snapshot["tools"][tool]
-        assert row["state"] == "unavailable", (
-            f"a wheel-only install claims {tool} is {row['state']}, but the "
-            "wheel ships no engine/ or pipeline/ scripts")
-        assert row["reason"], f"{tool} is unavailable with no reason given"
+        assert row["state"] == "available", (
+            f"a wheel install must discover bundled {tool}, got {row}")
+        assert row["path"], f"{tool} is available with no path given"
 
     assert snapshot["modules"]["state"] == "unavailable"
     assert snapshot["modules"]["reason"], "modules unavailable with no reason"
@@ -431,6 +467,102 @@ def test_installed_capabilities_never_claims_a_missing_resource(installed_cli,
 
     walk(snapshot)
     assert not unexplained, f"unavailable without a reason: {unexplained}"
+
+
+def test_installed_wheel_overrides_bundled_engine_root(installed_cli, tmp_path):
+    """Passing --engine-root or setting RIGORLOOM_ENGINE_ROOT overrides the bundled engine."""
+    root = tmp_path / "root"
+    empty_engine = tmp_path / "empty-engine"
+    empty_engine.mkdir()
+
+    # 1. Explicit --engine-root override
+    res_flag = _run([
+        str(installed_cli), "--root", str(root),
+        "--engine-root", str(empty_engine), "capabilities",
+    ])
+    assert res_flag.returncode == 0
+    tools_flag = json.loads(res_flag.stdout)["result"]["tools"]
+    for tool in ("form_inspect", "preedit", "check_residue"):
+        assert tools_flag[tool]["state"] == "unavailable"
+
+    # 2. RIGORLOOM_ENGINE_ROOT env override
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1",
+               RIGORLOOM_ENGINE_ROOT=str(empty_engine))
+    env.pop("PYTHONPATH", None)
+    res_env = _run([str(installed_cli), "--root", str(root), "capabilities"], env=env)
+    assert res_env.returncode == 0
+    tools_env = json.loads(res_env.stdout)["result"]["tools"]
+    for tool in ("form_inspect", "preedit", "check_residue"):
+        assert tools_env[tool]["state"] == "unavailable"
+
+
+def test_installed_wheel_inspect_propose_apply_verify(installed_cli, tmp_path):
+    """Fresh wheel install runs open -> inspect -> propose -> apply -> verify without --engine-root."""
+    corpus_form = REPO_ROOT / "tests" / "corpus" / "forms" / "converted" / "gianmun-byeolji-1ho.hwpx"
+    if not corpus_form.is_file():
+        pytest.skip("corpus form not present")
+    doc = tmp_path / "sample.hwpx"
+    shutil.copy2(corpus_form, doc)
+    root = tmp_path / "rt-root"
+
+    r_open = _run([str(installed_cli), "--root", str(root), "open", "--path", str(doc)])
+    assert r_open.returncode == 0, f"open failed:\n{r_open.stdout}\n{r_open.stderr}"
+    session_id = json.loads(r_open.stdout)["result"]["sessionId"]
+
+    r_inspect = _run([str(installed_cli), "--root", str(root), "inspect", "--session", session_id])
+    assert r_inspect.returncode == 0, f"inspect failed:\n{r_inspect.stdout}\n{r_inspect.stderr}"
+    inspected = json.loads(r_inspect.stdout)["result"]
+    regions = inspected["regions"]["regions"]
+    cell = next(r for r in regions if r.get("kind") == "cell" and not r.get("hasObject"))
+
+    op = json.dumps({
+        "kind": "fill_cell",
+        "table": cell.get("table", 0),
+        "row": cell["row"],
+        "col": cell["col"],
+        "text": "Wheel Smoke Test",
+    }, ensure_ascii=False)
+    r_propose = _run([
+        str(installed_cli), "--root", str(root),
+        "propose", "--session", session_id, "--op", op,
+    ])
+    assert r_propose.returncode == 0, f"propose failed:\n{r_propose.stdout}\n{r_propose.stderr}"
+    plan = json.loads(r_propose.stdout)["result"]["plan"]
+    plan_id = plan["planId"]
+    plan_hash = plan["planHash"]
+
+    r_req = _run([
+        str(installed_cli), "--root", str(root),
+        "request-approval", "--plan", plan_id,
+    ])
+    assert r_req.returncode == 0, f"request-approval failed:\n{r_req.stdout}\n{r_req.stderr}"
+    approval_id = json.loads(r_req.stdout)["result"]["approval"]["approvalId"]
+
+    r_approve = _run([
+        str(installed_cli), "--root", str(root),
+        "approve", "--approval", approval_id, "--plan", plan_id, "--plan-hash", plan_hash,
+    ])
+    assert r_approve.returncode == 0, f"approve failed:\n{r_approve.stdout}\n{r_approve.stderr}"
+
+    r_apply = _run([
+        str(installed_cli), "--root", str(root),
+        "apply", "--plan", plan_id, "--approval", approval_id,
+    ])
+    assert r_apply.returncode == 0, f"apply failed:\n{r_apply.stdout}\n{r_apply.stderr}"
+    candidate = json.loads(r_apply.stdout)["result"]["candidate"]
+    assert candidate["runId"]
+
+    r_verify = _run([
+        str(installed_cli), "--root", str(root),
+        "verify", "--session", session_id, "--run", candidate["runId"],
+    ])
+    assert r_verify.returncode in (0, 3), f"verify crashed:\n{r_verify.stdout}\n{r_verify.stderr}"
+    verify_payload = json.loads(r_verify.stdout)
+    checks = verify_payload.get("result", {}).get("checks") or {}
+    # check_residue actually ran via the bundled script (not unavailable)
+    residue = checks.get("residue") or checks.get("check_residue")
+    if isinstance(residue, dict):
+        assert residue.get("state") == "ran"
 
 
 def test_installed_cli_refuses_a_missing_root(installed_cli):

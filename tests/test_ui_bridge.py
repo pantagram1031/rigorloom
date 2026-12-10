@@ -147,11 +147,18 @@ def started_bridge(tmp_path: Path):
 def test_pyproject_package_data_and_cli_ui_subcommand(tmp_path: Path, monkeypatch):
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     st_cfg = pyproject["tool"]["setuptools"]
-    assert st_cfg["packages"] == ["rigorloom_runtime", "rigorloom_runtime.style_packs"]
+    assert st_cfg["packages"] == [
+        "rigorloom_runtime",
+        "rigorloom_runtime.style_packs",
+        "rigorloom_runtime._bundled.engine.scripts",
+        "rigorloom_runtime._bundled.pipeline.scripts",
+    ]
     assert st_cfg["include-package-data"] is False
     assert st_cfg["package-dir"] == {
         "rigorloom_runtime": "runtime/scripts",
         "rigorloom_runtime.style_packs": "runtime/style_packs",
+        "rigorloom_runtime._bundled.engine.scripts": "engine/scripts",
+        "rigorloom_runtime._bundled.pipeline.scripts": "pipeline/scripts",
     }
     assert st_cfg["package-data"] == {
         # knowledge/*.md: the guide topics and the MCP server's instructions.
@@ -831,3 +838,88 @@ def test_guard_diff_text_and_hwpx_plan_preview_and_export_safety(started_bridge,
     )
     assert s_tamper == 409 and tamper_err["error"]["code"] == "candidate_hash_mismatch"
     assert not (tmp_path / "should-not-exist.hwpx").exists()
+
+
+def test_runtime_status_reports_engine_and_hwp_adapter_and_startup_line(started_bridge, tmp_path, monkeypatch):
+    srv, client, _rt_root = started_bridge
+    monkeypatch.delenv("RIGORLOOM_HWP_ENGINE", raising=False)
+    status_code, payload = client.get_json("/api/runtime/status")
+    assert status_code == 200
+    assert payload["running"] is True
+    assert payload["engine"]["available"] is True
+    assert payload["engine"]["source"] == "explicit"
+    assert Path(payload["engine"]["root"]) == REPO_ROOT.resolve()
+    for tool in ("form_inspect", "preedit", "check_residue"):
+        assert payload["engine"]["tools"][tool]["state"] == "available"
+    assert payload["hwpEngine"]["available"] is False
+    assert payload["hwpEngine"]["reason"] == "engine_not_configured"
+
+    line = rt_ui.format_startup_status(srv.bridge)
+    assert "Engine:" in line
+    assert "HWP engine: not configured" in line
+    assert "RIGORLOOM_HWP_ENGINE" in line
+
+    # Configure a synthetic HWP engine via saved user prefs and re-check status + startup line
+    fake_hwp = tmp_path / "fake-hwp-engine"
+    fake_hwp.mkdir()
+    (fake_hwp / "kit_api.py").write_text("# stub\n", encoding="utf-8")
+    srv.bridge._write_prefs({"hwpEngine": str(fake_hwp)})
+    status_code2, payload2 = client.get_json("/api/runtime/status")
+    assert status_code2 == 200
+    assert payload2["hwpEngine"]["available"] is True
+    assert payload2["hwpEngine"]["source"] == "prefs"
+    assert Path(payload2["hwpEngine"]["path"]) == fake_hwp
+    line2 = rt_ui.format_startup_status(srv.bridge)
+    assert "HWP engine: configured" in line2
+
+
+def test_engine_root_resolution_precedence(tmp_path):
+    import rt_engine
+
+    def make_engine(name: str) -> Path:
+        root = tmp_path / name
+        (root / "engine" / "scripts").mkdir(parents=True)
+        (root / "pipeline" / "scripts").mkdir(parents=True)
+        (root / "engine" / "scripts" / "form_inspect.py").write_text("", encoding="utf-8")
+        (root / "engine" / "scripts" / "preedit.py").write_text("", encoding="utf-8")
+        (root / "pipeline" / "scripts" / "check_residue.py").write_text("", encoding="utf-8")
+        return root
+
+    explicit_dir = make_engine("explicit")
+    env_dir = make_engine("env")
+    prefs_dir = make_engine("prefs")
+    prefs_file = tmp_path / "ui-prefs.json"
+    prefs_file.write_text(json.dumps({"engineRoot": str(prefs_dir)}), encoding="utf-8")
+
+    # 1. Explicit beats env, prefs, checkout
+    root, src = rt_engine.resolve_engine_root(
+        explicit_dir,
+        environ={rt_engine.ENGINE_ROOT_ENV: str(env_dir)},
+        prefs_path=prefs_file,
+    )
+    assert (root, src) == (explicit_dir.resolve(), "explicit")
+
+    # 2. Env beats prefs, checkout
+    root, src = rt_engine.resolve_engine_root(
+        None,
+        environ={rt_engine.ENGINE_ROOT_ENV: str(env_dir)},
+        prefs_path=prefs_file,
+    )
+    assert (root, src) == (env_dir.resolve(), "env")
+
+    # 3. Saved user prefs beats checkout
+    root, src = rt_engine.resolve_engine_root(
+        None,
+        environ={},
+        prefs_path=prefs_file,
+    )
+    assert (root, src) == (prefs_dir.resolve(), "prefs")
+
+    # 4. Checkout beats bundled when no explicit/env/prefs
+    root, src = rt_engine.resolve_engine_root(
+        None,
+        environ={},
+        prefs_path=tmp_path / "no-prefs.json",
+    )
+    assert (root, src) == (REPO_ROOT.resolve(), "checkout")
+

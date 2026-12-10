@@ -43,12 +43,16 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 try:
+    from . import rt_kit
     from .rt_codes import IMPL_VERSION, PROTOCOL_VERSION, RpcError
     from .rt_core import RuntimeCore
+    from .rt_engine import BUNDLED_ENGINE_ROOT, EngineTools, read_user_prefs, resolve_engine_root
     from .rt_session import MAX_SOURCE_BYTES, atomic_write_bytes, sha256_file
 except ImportError:
+    import rt_kit
     from rt_codes import IMPL_VERSION, PROTOCOL_VERSION, RpcError
     from rt_core import RuntimeCore
+    from rt_engine import BUNDLED_ENGINE_ROOT, EngineTools, read_user_prefs, resolve_engine_root
     from rt_session import MAX_SOURCE_BYTES, atomic_write_bytes, sha256_file
 
 HERE = Path(__file__).resolve().parent
@@ -199,19 +203,32 @@ def default_runtime_root() -> Path:
     return base / "rigorloom" / "runtime-root"
 
 
-def _discover_repo_root(engine_root: Path | None) -> Path | None:
-    """Locate the checkout root when running from a source tree (None in wheel)."""
+def _discover_repo_root(
+    engine_root: Path | None,
+    *,
+    prefs_path: Path | None = None,
+) -> Path | None:
+    """Locate the engine/checkout root in precedence order:
+    explicit engine_root -> RIGORLOOM_ENGINE_ROOT -> saved user preference ->
+    checkout root -> bundled wheel engine directory.
+    """
     candidates: list[Path] = []
     if engine_root is not None:
-        candidates.append(Path(engine_root).resolve())
+        candidates.append(Path(engine_root).expanduser().resolve())
     env_root = os.environ.get("RIGORLOOM_ENGINE_ROOT", "").strip()
     if env_root:
         candidates.append(Path(env_root).expanduser().resolve())
+    prefs = read_user_prefs(prefs_path=prefs_path)
+    for key in ("engineRoot", "engine_root"):
+        raw = prefs.get(key)
+        if isinstance(raw, str) and raw.strip():
+            candidates.append(Path(raw).expanduser().resolve())
     # runtime/scripts/rt_ui.py -> parents[1] is the repo root in a checkout.
     if len(HERE.parents) >= 2:
         candidates.append(HERE.parents[1])
     if len(HERE.parents) >= 3:
         candidates.append(HERE.parents[2])
+    candidates.append(BUNDLED_ENGINE_ROOT)
     for candidate in candidates:
         if ((candidate / "modules").is_dir()
                 or (candidate / "runtime" / "scripts" / "serve.py").is_file()
@@ -663,9 +680,16 @@ class SSEHub:
 class HostSidecarManager:
     """Owns the single Host-authority `serve.py --entry host` child process."""
 
-    def __init__(self, sse: SSEHub, engine_root: Path | None) -> None:
+    def __init__(
+        self,
+        sse: SSEHub,
+        engine_root: Path | None,
+        *,
+        status_enricher: Any = None,
+    ) -> None:
         self._sse = sse
         self._engine_root = engine_root
+        self._status_enricher = status_enricher
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[str] | None = None
         self._root: Path | None = None
@@ -691,7 +715,7 @@ class HostSidecarManager:
     def _status_unlocked(self) -> dict[str, Any]:
         proc = self._proc
         running = proc is not None and proc.poll() is None
-        return {
+        out = {
             "running": running,
             "root": str(self._root) if self._root else None,
             "pid": proc.pid if running and proc else None,
@@ -705,6 +729,12 @@ class HostSidecarManager:
             "protocolVersion": PROTOCOL_VERSION,
             "implVersion": IMPL_VERSION,
         }
+        if callable(self._status_enricher):
+            try:
+                out.update(self._status_enricher())
+            except Exception:
+                pass
+        return out
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -980,18 +1010,27 @@ class BridgeApplication:
             else default_runtime_root().expanduser().resolve()
         )
         self.explicit_root = explicit_root
-        self.engine_root = Path(engine_root).expanduser().resolve() if engine_root else None
-        self.repo_root = _discover_repo_root(self.engine_root)
-        if self.engine_root is None and self.repo_root is not None:
-            self.engine_root = self.repo_root
-        self.token = token or secrets.token_urlsafe(32)
-        self.sse = SSEHub()
-        self.sidecar = HostSidecarManager(self.sse, self.engine_root)
         self._prefs_lock = threading.Lock()
         self._prefs_path = (
             Path(prefs_path).expanduser().resolve()
             if prefs_path is not None
             else (default_runtime_root().parent / "ui-prefs.json").resolve()
+        )
+        resolved_engine, engine_source = resolve_engine_root(
+            engine_root,
+            prefs_path=self._prefs_path,
+        )
+        self.engine_root: Path | None = resolved_engine
+        self.engine_source: str = engine_source
+        self.repo_root = _discover_repo_root(engine_root, prefs_path=self._prefs_path)
+        if self.repo_root is None and self.engine_root is not None and (self.engine_root / "engine").is_dir():
+            self.repo_root = self.engine_root
+        self.token = token or secrets.token_urlsafe(32)
+        self.sse = SSEHub()
+        self.sidecar = HostSidecarManager(
+            self.sse,
+            self.engine_root,
+            status_enricher=self._engine_status_fields,
         )
         self._root_pinned_in_session = False
         self._cred_lock = threading.Lock()
@@ -1061,6 +1100,26 @@ class BridgeApplication:
         return target, ctype
 
     # --- Runtime / Prefs / Corpus / Upload -----------------------------------
+
+    def _engine_status_fields(self) -> dict[str, Any]:
+        tools = EngineTools(self.engine_root, prefs_path=self._prefs_path)
+        availability = tools.availability()
+        return {
+            "engine": {
+                "root": str(tools.root),
+                "source": self.engine_source,
+                "available": all(row["state"] == "available" for row in availability.values()),
+                "tools": availability,
+            },
+            "hwpEngine": rt_kit.detect(prefs_path=self._prefs_path),
+        }
+
+    def runtime_status(self) -> dict[str, Any]:
+        """Sidecar status enriched with structured core engine and HWP adapter status."""
+        base = self.sidecar.status()
+        if "engine" not in base or "hwpEngine" not in base:
+            base.update(self._engine_status_fields())
+        return base
 
     def runtime_start(self, body: dict[str, Any]) -> dict[str, Any]:
         raw_root = body.get("root")
@@ -2625,7 +2684,7 @@ class BridgeHTTPHandler(BaseHTTPRequestHandler):
                 return
             try:
                 if path == "/api/runtime/status":
-                    self._send_json(HTTPStatus.OK, self.server.bridge.sidecar.status())
+                    self._send_json(HTTPStatus.OK, self.server.bridge.runtime_status())
                 elif path == "/api/prefs":
                     self._send_json(HTTPStatus.OK, self.server.bridge.get_prefs())
                 elif path == "/api/default-root":
@@ -2813,6 +2872,23 @@ def _should_open_browser(no_open: bool) -> bool:
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
+def format_startup_status(bridge: BridgeApplication) -> str:
+    """Format a concise one-line engine and optional HWP adapter status for `run_ui`."""
+    status = bridge.runtime_status()
+    engine = status.get("engine") or {}
+    eng_source = engine.get("source") or "unknown"
+    eng_root = engine.get("root") or "none"
+    eng_state = "ready" if engine.get("available") else "unavailable"
+    hwp = status.get("hwpEngine") or {}
+    if hwp.get("available"):
+        hwp_part = f"configured ({hwp.get('path')})"
+    else:
+        hwp_part = (
+            "not configured (optional; set RIGORLOOM_HWP_ENGINE for .hwp/layout features)"
+        )
+    return f"Engine: {eng_source} ({eng_root}) [{eng_state}] | HWP engine: {hwp_part}"
+
+
 def run_ui(
     *,
     root: Path | None,
@@ -2830,6 +2906,7 @@ def run_ui(
         auto_start=True,
     )
     sys.stdout.write(f"Rigorloom UI listening on {server.url}\n")
+    sys.stdout.write(f"{format_startup_status(server.bridge)}\n")
     sys.stdout.flush()
 
     if _should_open_browser(no_open):

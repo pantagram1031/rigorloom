@@ -39,6 +39,10 @@ export const S = defineStrings("shell", {
   shell_files_doc_folder: { ko: "문서 폴더", en: "Documents folder" },
   shell_files_open_docs: { ko: "열린 문서", en: "Open documents" },
   shell_files_samples: { ko: "예시 양식", en: "Sample forms" },
+  shell_files_samples_empty: {
+    ko: "내장 예시 양식이 없습니다. 로컬 .hwpx 파일을 열거나 문서 폴더를 선택하세요.",
+    en: "No bundled sample forms. Open a local .hwpx file or choose a documents folder.",
+  },
   shell_files_empty: { ko: "이 폴더에 열 수 있는 문서가 없습니다.", en: "No documents in this folder." },
   shell_files_unavailable: { ko: "문서 폴더를 읽을 수 없습니다.", en: "The documents folder cannot be read." },
   shell_files_loading: { ko: "폴더 읽는 중", en: "Reading folder" },
@@ -50,6 +54,14 @@ export const S = defineStrings("shell", {
   shell_start_open_file: { ko: "파일 열기", en: "Open file" },
   shell_start_open_folder: { ko: "폴더 열기", en: "Open folder" },
   shell_start_samples: { ko: "예시 양식", en: "Sample forms" },
+  shell_start_empty_corpus_title: {
+    ko: "로컬 문서로 바로 시작하세요",
+    en: "Start with a local document",
+  },
+  shell_start_empty_corpus_body: {
+    ko: "이 설치에는 예시 양식 코퍼스가 포함되지 않았습니다. 내 컴퓨터의 .hwpx 파일을 열거나 문서 폴더를 연결해 바로 검사·편집할 수 있습니다.",
+    en: "No checkout sample corpus is present in this install. Open a local .hwpx file or choose a documents folder to inspect and edit right away.",
+  },
   shell_start_recent: { ko: "최근 문서", en: "Recent documents" },
   shell_start_drop: { ko: "놓으면 엽니다", en: "Drop to open" },
   shell_start_engine_missing: {
@@ -77,9 +89,19 @@ export const S = defineStrings("shell", {
 
   // status bar
   shell_status_engine_ready: { ko: "엔진 준비됨", en: "Engine ready" },
+  shell_status_engine_ready_source: { ko: "엔진 준비됨 ({0})", en: "Engine ready ({0})" },
+  shell_status_engine_source_bundled: { ko: "내장", en: "bundled" },
+  shell_status_engine_source_checkout: { ko: "체크아웃", en: "checkout" },
+  shell_status_engine_source_custom: { ko: "사용자 지정", en: "custom" },
   shell_status_engine_checking: { ko: "엔진 확인 중", en: "Checking engine" },
   shell_status_engine_missing: { ko: "엔진 없음", en: "Engine missing" },
   shell_status_engine_stopped: { ko: "엔진 멈춤", en: "Engine stopped" },
+  shell_status_hwp_ready: { ko: "한글 엔진 연결됨", en: "HWP engine ready" },
+  shell_status_hwp_optional: { ko: "한글 엔진 미설정 (선택)", en: "HWP engine optional" },
+  shell_status_hwp_optional_tip: {
+    ko: "기본 .hwpx 검사·편집은 바로 사용할 수 있습니다. 고급 .hwp 및 레이아웃 기능은 {0} 환경 변수를 설정하세요.",
+    en: "Core .hwpx inspection and editing work out of the box. Set {0} for optional .hwp and layout features.",
+  },
   shell_status_agent_none: { ko: "에이전트 연결 안 됨", en: "Agent not connected" },
   shell_status_agent_ready: { ko: "{0} 연결됨", en: "Connected to {0}" },
   shell_status_agent_test: { ko: "시험용 제안", en: "Test proposal" },

@@ -156,3 +156,26 @@ def test_adapter_ships_no_engine_material():
     text = (REPO / "runtime" / "scripts" / "rt_kit.py").read_text(encoding="utf-8")
     for marker in ("hnc_layout", "hwpx_kit", "hancom-licensed", "/home/", "C:\\"):
         assert marker not in text
+
+
+def test_detect_falls_back_to_persisted_user_prefs_when_env_unset(tmp_path):
+    engine_dir = tmp_path / "hwp-eng"
+    engine_dir.mkdir()
+    (engine_dir / "kit_api.py").write_text(FAKE_ENGINE, encoding="utf-8")
+
+    prefs_file = tmp_path / "ui-prefs.json"
+    prefs_file.write_text(json.dumps({"hwpEngine": str(engine_dir)}), encoding="utf-8")
+
+    found = rt_kit.detect(env={}, prefs_path=prefs_file)
+    assert found["available"] is True
+    assert found["source"] == "prefs"
+    assert Path(found["path"]) == engine_dir
+
+    # RIGORLOOM_HWP_ENGINE env var takes precedence over saved user preference
+    other_dir = tmp_path / "override-eng"
+    other_dir.mkdir()
+    (other_dir / "kit_api.py").write_text(FAKE_ENGINE, encoding="utf-8")
+    overridden = rt_kit.detect(env={rt_kit.ENGINE_ENV: str(other_dir)}, prefs_path=prefs_file)
+    assert overridden["available"] is True
+    assert overridden["source"] == "env"
+    assert Path(overridden["path"]) == other_dir
