@@ -85,8 +85,44 @@ import re
 import sys
 import tempfile
 import zipfile
+import zlib
 from collections import Counter
 from pathlib import Path
+
+
+class FormInspectError(ValueError):
+    """Raised when an HWPX archive or its XML structure cannot be inspected."""
+
+
+def _safe_int(val, default=None):
+    """Parse an integer XML attribute, returning *default* when missing or invalid."""
+    if val is None:
+        return default
+    try:
+        return int(val)
+    except (ValueError, TypeError):
+        return default
+
+
+def _read_zip_utf8(z, member, path=None):
+    """Read and UTF-8 decode a ZIP member, converting archive/decode failures."""
+    loc = f" ({path})" if path is not None else ""
+    try:
+        raw = z.read(member)
+    except KeyError as exc:
+        raise FormInspectError(
+            f"hwpx 구조 이상(필수 엔트리 없음): {member!r}{loc}"
+        ) from exc
+    except (zipfile.BadZipFile, OSError, zlib.error, EOFError) as exc:
+        raise FormInspectError(
+            f"손상된 zip(.hwpx) 엔트리({member}){loc}: {exc}"
+        ) from exc
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise FormInspectError(
+            f"UTF-8 디코딩 실패({member}){loc}: {exc}"
+        ) from exc
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cli_io import utf8_stdio  # noqa: E402
@@ -446,8 +482,9 @@ def _charpr_defs(header_xml):
                 font_ref[k] = v
         um = re.search(r'<' + NS + r':underline\b([^>]*)>',
                        _charpr_body(header_xml, m.end()))
+        height_i = _safe_int(height)
         defs[cid] = {
-            "height_pt": int(height) / 100.0 if height else None,
+            "height_pt": height_i / 100.0 if height_i is not None else None,
             "color": (color.upper() if color and re.match(r'#?[0-9A-Fa-f]{6}$', color) else None),
             "fontRef": font_ref,
             "underline": _attr(um.group(1), "type") if um else None,
@@ -500,7 +537,7 @@ def _paraprops(header_xml):
         if lsm:
             ls_type = _attr(lsm.group(1), "type")
             v = _attr(lsm.group(1), "value")
-            ls_value = int(v) if v is not None else None
+            ls_value = _safe_int(v)
         out[pid] = {"type": ls_type, "value": ls_value}
     return out
 
@@ -657,7 +694,7 @@ def _blanks_before_map(section_names, z, anchor_texts):
     for sname in section_names:
         if not remaining:
             break
-        xml = z.read(sname).decode("utf-8")
+        xml = _read_zip_utf8(z, sname)
         paras = _find_top_level_paragraphs(xml)
         text_hits = {}
         for i, (_s, _e, text) in enumerate(paras):
@@ -819,10 +856,10 @@ def _page_metrics(section0_xml, base_pt=10, line_spacing_pct=160):
     if mm:
         for k in ("left", "right", "top", "bottom", "header", "footer", "gutter"):
             v = _attr(mm.group(1), k)
-            margin[k] = int(v) if v is not None else None
+            margin[k] = _safe_int(v)
 
-    width_i = int(width) if width is not None else None
-    height_i = int(height) if height is not None else None
+    width_i = _safe_int(width)
+    height_i = _safe_int(height)
 
     def _m(key):
         return margin.get(key) or 0
@@ -900,7 +937,7 @@ def _body_charpr_weights(section_names, z):
     """
     weights = {}
     for sname in section_names:
-        xml = z.read(sname).decode("utf-8")
+        xml = _read_zip_utf8(z, sname)
         for cid, text in charpr_script.iter_runs(xml):
             weights[cid] = weights.get(cid, 0) + len(charpr_script.norm(text))
     return weights
@@ -1161,7 +1198,7 @@ def _label_top(raw_body, entry, defs, parapr_ls):
 
     width, height = entry.get("width"), entry.get("height")
     mg = re.search(r'<' + NS + r':cellMargin\b([^>]*)/?>', raw_body)
-    margin = {k: int(_attr(mg.group(1), k) or 0) for k in ("left", "right", "top", "bottom")} if mg else {
+    margin = {k: _safe_int(_attr(mg.group(1), k), 0) for k in ("left", "right", "top", "bottom")} if mg else {
         "left": 0, "right": 0, "top": 0, "bottom": 0}
     line_h = []
     lines = 0
@@ -1212,7 +1249,7 @@ def _table_map(section_names, z, defs, borderfill_shaded,
     tables = []
     idx = 0
     for sname in section_names:
-        xml = z.read(sname).decode("utf-8")
+        xml = _read_zip_utf8(z, sname)
         scanned = scan_tables(xml)
         for tbl in scanned:
             t_attrs = tbl["attrs"]
@@ -1233,8 +1270,8 @@ def _table_map(section_names, z, defs, borderfill_shaded,
                 if szm:
                     w = _attr(szm.group(1), "width")
                     h = _attr(szm.group(1), "height")
-                    width = int(w) if w is not None else None
-                    height = int(h) if h is not None else None
+                    width = _safe_int(w)
+                    height = _safe_int(h)
 
                 paras = _paragraphs(tc_body, defs)
                 text = "".join(p["text"] for p in paras)
@@ -1285,7 +1322,7 @@ def _table_map(section_names, z, defs, borderfill_shaded,
 
             # spacer는 fill_target에서 **빼는** 분류이므로 T30 사전 점검(대상
             # 셀에만 붙는다)보다 먼저 확정되어야 한다.
-            _mark_spacers(cells, int(col_cnt) if col_cnt is not None else 0)
+            _mark_spacers(cells, _safe_int(col_cnt, 0))
             for entry in cells:
                 raw_body = entry.pop("_raw_body", None)
                 if raw_body is not None:
@@ -1307,8 +1344,8 @@ def _table_map(section_names, z, defs, borderfill_shaded,
                 "index": idx,
                 "section": sname,
                 "depth": tbl["depth"],
-                "rowCnt": int(row_cnt) if row_cnt is not None else None,
-                "colCnt": int(col_cnt) if col_cnt is not None else None,
+                "rowCnt": _safe_int(row_cnt),
+                "colCnt": _safe_int(col_cnt),
                 "pageBreak": page_break,
                 "repeatHeader": repeat_header,
                 "cells": cells,
@@ -1376,7 +1413,7 @@ def _full_text(section_names, z, wanted, defs=None):
     tables = []                       # [(index, xml, table dict)]
     idx = 0
     for sname in section_names:
-        xml = z.read(sname).decode("utf-8")
+        xml = _read_zip_utf8(z, sname)
         for tbl in scan_tables(xml):
             tables.append((idx, xml, tbl))
             idx += 1
@@ -1388,7 +1425,7 @@ def _full_text(section_names, z, wanted, defs=None):
             if paragraph_records is None:
                 paragraph_records = []
                 for sname in section_names:
-                    xml = z.read(sname).decode("utf-8")
+                    xml = _read_zip_utf8(z, sname)
                     for _start, _end, p_xml in _iter_document_paragraphs_with_offsets(xml):
                         runs = paragraph_text_runs(p_xml)
                         paragraph_records.append({
@@ -1573,11 +1610,32 @@ def _parse_constraints(guide_texts):
 
 def analyze(path, want_baseline=False, base_pt=10, line_spacing_pct=160,
             full_text=None):
-    data = Path(path).read_bytes()
+    try:
+        data = Path(path).read_bytes()
+    except OSError as exc:
+        raise FormInspectError(f"파일을 읽을 수 없음({path}): {exc}") from exc
     form_hash = hashlib.sha256(data).hexdigest()
 
-    z = zipfile.ZipFile(path)
-    header_xml = z.read("Contents/header.xml").decode("utf-8")
+    try:
+        zf = zipfile.ZipFile(path)
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise FormInspectError(
+            f"유효한 zip(.hwpx)이 아님({path}): {exc}"
+        ) from exc
+
+    with zf as z:
+        return _analyze_open_zip(
+            z, path, form_hash,
+            want_baseline=want_baseline,
+            base_pt=base_pt,
+            line_spacing_pct=line_spacing_pct,
+            full_text=full_text,
+        )
+
+
+def _analyze_open_zip(z, path, form_hash, want_baseline=False, base_pt=10,
+                      line_spacing_pct=160, full_text=None):
+    header_xml = _read_zip_utf8(z, "Contents/header.xml", path)
     defs = _charpr_defs(header_xml)
     fontref_map = _fontfaces(header_xml)
     parapr_ls = _paraprops(header_xml)
@@ -1590,7 +1648,7 @@ def analyze(path, want_baseline=False, base_pt=10, line_spacing_pct=160,
     section_names = sorted(n for n in z.namelist()
                             if re.match(r"Contents/section\d+\.xml", n))
 
-    section0_xml = z.read(section_names[0]).decode("utf-8") if section_names else ""
+    section0_xml = _read_zip_utf8(z, section_names[0], path) if section_names else ""
     page_metrics = _page_metrics(section0_xml, base_pt=base_pt, line_spacing_pct=line_spacing_pct)
 
     # T30 사전 점검의 기준선 — 문서 자신의 본문 charPr. table_map보다 먼저
@@ -1651,7 +1709,7 @@ def analyze(path, want_baseline=False, base_pt=10, line_spacing_pct=160,
     depth_records = {}
     next_at_para = 0
     for sname in section_names:
-        xml = z.read(sname).decode("utf-8")
+        xml = _read_zip_utf8(z, sname, path)
         rows = depth_records.setdefault(sname, [])
         for start, end, p_xml in _iter_document_paragraphs_with_offsets(xml):
             rows.append({"start": start, "end": end, "xml": p_xml,
@@ -1663,7 +1721,7 @@ def analyze(path, want_baseline=False, base_pt=10, line_spacing_pct=160,
     nonguide_charpr_hist, nonguide_parapr_hist = Counter(), Counter()
 
     for sname in section_names:
-        xml = z.read(sname).decode("utf-8")
+        xml = _read_zip_utf8(z, sname, path)
         table_count += len(re.findall(r'<' + NS + r':tbl\b', xml))
         paras = _paragraphs(xml, defs)
         for p in paras:
@@ -1910,8 +1968,14 @@ def analyze(path, want_baseline=False, base_pt=10, line_spacing_pct=160,
             "colors": sorted(colors_seen),
             "guide_only_colors": sorted(guide_only_colors),
             "line_spacings": sorted(line_spacings, key=lambda x: (x[0] or "", x[1])),
-            "charpr_hist": dict(sorted(charpr_hist.items(), key=lambda kv: int(kv[0]))),
-            "parapr_hist": dict(sorted(parapr_hist.items(), key=lambda kv: int(kv[0]))),
+            "charpr_hist": dict(sorted(
+                charpr_hist.items(),
+                key=lambda kv: (0, int(kv[0])) if str(kv[0]).isdigit() else (1, str(kv[0])),
+            )),
+            "parapr_hist": dict(sorted(
+                parapr_hist.items(),
+                key=lambda kv: (0, int(kv[0])) if str(kv[0]).isdigit() else (1, str(kv[0])),
+            )),
             "para_formats": para_formats,
         }
 
