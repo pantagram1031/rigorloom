@@ -1,0 +1,108 @@
+name: fuzz
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      duration_seconds:
+        description: "Seconds to fuzz each target (use 10 for dry runs)"
+        required: false
+        default: "60"
+      synthetic_crash:
+        description: "Verify crash capture using a synthetic seeded crash"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-fuzz:
+    name: atheris / ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [form_inspect, preedit, hwpeqn_parse]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install parser dependencies and Atheris (Linux only)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest hypothesis pillow pyyaml atheris
+      - name: Restore persistent minimized corpus
+        uses: actions/cache@v4
+        with:
+          path: /tmp/rl-atheris-corpus/${{ matrix.target }}
+          key: rl-fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: |
+            rl-fuzz-corpus-${{ matrix.target }}-
+      - name: Seed corpus from PR fixtures
+        run: |
+          mkdir -p /tmp/rl-atheris-corpus/${{ matrix.target }} /tmp/rl-atheris-crashes/${{ matrix.target }}
+          if [ -d "engine/tests/fixtures/fuzz_corpus/${{ matrix.target }}" ]; then
+            cp -n engine/tests/fixtures/fuzz_corpus/${{ matrix.target }}/* /tmp/rl-atheris-corpus/${{ matrix.target }}/ || true
+          fi
+      - name: Run Atheris fuzzer (RSS <= 768 MiB, per-input <= 5 s)
+        id: fuzz
+        continue-on-error: true
+        run: |
+          DURATION="${{ inputs.duration_seconds || '60' }}"
+          python engine/tests/fuzz/atheris_harness.py \
+            --target "${{ matrix.target }}" \
+            --ignore-known \
+            "/tmp/rl-atheris-corpus/${{ matrix.target }}" \
+            "-artifact_prefix=/tmp/rl-atheris-crashes/${{ matrix.target }}/" \
+            "-max_total_time=$DURATION" \
+            -rss_limit_mb=768 \
+            -timeout=5
+      - name: Minimize Atheris corpus
+        if: always()
+        run: |
+          mkdir -p /tmp/rl-atheris-min/${{ matrix.target }}
+          python engine/tests/fuzz/atheris_harness.py \
+            --target "${{ matrix.target }}" \
+            --ignore-known \
+            -merge=1 \
+            "/tmp/rl-atheris-min/${{ matrix.target }}" \
+            "/tmp/rl-atheris-corpus/${{ matrix.target }}" || true
+          if [ "$(ls -A /tmp/rl-atheris-min/${{ matrix.target }})" ]; then
+            rm -rf "/tmp/rl-atheris-corpus/${{ matrix.target }}"
+            mv "/tmp/rl-atheris-min/${{ matrix.target }}" "/tmp/rl-atheris-corpus/${{ matrix.target }}"
+          fi
+      - name: Verify synthetic crash reporting (workflow_dispatch dry-run)
+        if: inputs.synthetic_crash == true && matrix.target == 'hwpeqn_parse'
+        run: |
+          mkdir -p /tmp/rl-atheris-synthetic
+          if python engine/tests/fuzz/atheris_harness.py --target hwpeqn_parse --synthetic-crash > /tmp/rl-atheris-synthetic/report.txt 2>&1; then
+            echo "::error::Expected synthetic crash was not triggered"
+            exit 1
+          fi
+          echo "Synthetic seeded crash surfaced cleanly:"
+          tail -n 20 /tmp/rl-atheris-synthetic/report.txt
+      - name: Upload minimized corpus artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rigorloom-fuzz-corpus-${{ matrix.target }}
+          path: /tmp/rl-atheris-corpus/${{ matrix.target }}
+          if-no-files-found: ignore
+      - name: Upload crash artifacts
+        if: steps.fuzz.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rigorloom-fuzz-crashes-${{ matrix.target }}
+          path: /tmp/rl-atheris-crashes/${{ matrix.target }}
+          if-no-files-found: warn
+      - name: Fail if Atheris discovered a new crash
+        if: steps.fuzz.outcome == 'failure'
+        run: |
+          echo "::error::Atheris discovered a crash in ${{ matrix.target }}. Minimize and promote with: python engine/tests/fuzz/promote_crash.py --target ${{ matrix.target }} --crash <file>"
+          exit 1

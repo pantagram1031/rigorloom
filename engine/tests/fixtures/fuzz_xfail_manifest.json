@@ -1,0 +1,26 @@
+{
+  "schema": "rigorloom-fuzz-xfail/v1",
+  "probe_executions": 476,
+  "crashes_observed": 73,
+  "unique_signatures": 8,
+  "signatures": {
+    "form_inspect:KeyError:__init__.py:getinfo": "KeyError at __init__.py:getinfo: \"There is no item named 'Contents/header.xml' in the archive\"",
+    "form_inspect:OSError:__init__.py:read": "OSError at __init__.py:read: [Errno 22] Invalid argument",
+    "form_inspect:error:__init__.py:_read1": "error at __init__.py:_read1: Error -3 while decompressing data: invalid distance too far back",
+    "preedit:NotImplementedError:__init__.py:_RealGetContents": "NotImplementedError at __init__.py:_RealGetContents: zip file version 6.4",
+    "preedit:NotImplementedError:__init__.py:_check_compression": "NotImplementedError at __init__.py:_check_compression: That compression method is not supported",
+    "preedit:NotImplementedError:__init__.py:open": "NotImplementedError at __init__.py:open: compressed patched data (flag bit 5)",
+    "preedit:OSError:__init__.py:read": "OSError at __init__.py:read: [Errno 22] Invalid argument",
+    "preedit:RuntimeError:__init__.py:open": "RuntimeError at __init__.py:open: File 'version.xml' is encrypted, password required for extraction"
+  },
+  "fixtures": {
+    "form_inspect/crash_5ea72d3c97.bin": "KeyError at __init__.py:getinfo: \"There is no item named 'Contents/header.xml' in the archive\"",
+    "form_inspect/crash_a3b822f0f8.bin": "OSError at __init__.py:read: [Errno 22] Invalid argument",
+    "form_inspect/crash_d31697b000.bin": "error at __init__.py:_read1: Error -3 while decompressing data: invalid distance too far back",
+    "preedit/crash_1a61aefb19.bin": "RuntimeError at __init__.py:open: File 'version.xml' is encrypted, password required for extraction",
+    "preedit/crash_530ed91eca.bin": "NotImplementedError at __init__.py:open: compressed patched data (flag bit 5)",
+    "preedit/crash_a69ee9b59a.bin": "OSError at __init__.py:read: [Errno 22] Invalid argument",
+    "preedit/crash_c61cca6457.bin": "NotImplementedError at __init__.py:_RealGetContents: zip file version 6.4",
+    "preedit/crash_c633c96d87.bin": "NotImplementedError at __init__.py:_check_compression: That compression method is not supported"
+  }
+}
