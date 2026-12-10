@@ -72,7 +72,8 @@ def _hwpx_zip_strategy() -> st.SearchStrategy[bytes]:
         )
         with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for name, payload in members:
-                zf.writestr(name, payload)
+                zi = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+                zf.writestr(zi, payload, compress_type=zipfile.ZIP_DEFLATED)
         raw = bytearray(buf.getvalue())
         if draw(st.booleans()) and raw:
             idx = draw(st.integers(min_value=0, max_value=len(raw) - 1))

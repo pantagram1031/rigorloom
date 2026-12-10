@@ -41,7 +41,9 @@ def _top_frame(exc: BaseException) -> str:
     if not tb:
         return "unknown"
     last = tb[-1]
-    return f"{Path(last.filename).name}:{last.name}"
+    p = Path(last.filename)
+    mod = p.parent.name if p.name == "__init__.py" else p.stem
+    return f"{mod}:{last.name}"
 
 
 def load_xfail_manifest() -> dict:

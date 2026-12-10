@@ -45,9 +45,13 @@ def _make_minimal_hwpx() -> bytes:
     )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("mimetype", "application/hwp+zip")
-        zf.writestr("Contents/header.xml", header)
-        zf.writestr("Contents/section0.xml", section)
+        for name, payload in (
+            ("mimetype", "application/hwp+zip"),
+            ("Contents/header.xml", header),
+            ("Contents/section0.xml", section),
+        ):
+            zi = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            zf.writestr(zi, payload, compress_type=zipfile.ZIP_DEFLATED)
     return buf.getvalue()
 
 
@@ -78,7 +82,8 @@ def main() -> int:
     hwpx = _make_minimal_hwpx()
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("version.xml", "<v/>")
+        zi = zipfile.ZipInfo("version.xml", date_time=(2026, 1, 1, 0, 0, 0))
+        zf.writestr(zi, "<v/>", compress_type=zipfile.ZIP_DEFLATED)
     missing_header_zip = buf.getvalue()
 
     zip_ver64 = (
@@ -148,7 +153,7 @@ def main() -> int:
         seen: set[str] = set()
         candidates: list[bytes] = []
         for s in seeds[target]:
-            candidates.extend(_mutate(s, rng, 25))
+            candidates.extend(_mutate(s, rng, 60))
 
         wrote_clean = False
         with tempfile.TemporaryDirectory(prefix=f"rl_probe_{target}_") as td:
