@@ -59,8 +59,7 @@ export class DocumentEventOwner {
     try {
       const { subscriptionId } = await this.dependencies.subscribe(sessionId);
       const current =
-        generation === this.generation &&
-        this.dependencies.read().activeSessionId === sessionId;
+        generation === this.generation && this.dependencies.read().activeSessionId === sessionId;
       if (!current) {
         this.pending.delete(generation);
         void this.unsubscribeQuietly(subscriptionId);
@@ -69,8 +68,7 @@ export class DocumentEventOwner {
 
       this.installed = { sessionId, subscriptionId };
       this.dependencies.patch({ eventSubscription: subscriptionId, eventPhase: "ready" });
-      const buffered =
-        this.pending.get(generation)?.deliveries.get(subscriptionId) ?? [];
+      const buffered = this.pending.get(generation)?.deliveries.get(subscriptionId) ?? [];
       this.pending.delete(generation);
       if (buffered.length > 0) this.dependencies.publish(buffered);
     } catch (error) {

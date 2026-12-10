@@ -27,7 +27,7 @@ export function ScrollMap({
   if (ticks.length === 0) return null;
 
   return (
-    <div
+    <section
       className="rl-scrollmap"
       data-testid="scroll-map"
       aria-label={wp3t("scrollmap_aria_label", language)}
@@ -69,6 +69,6 @@ export function ScrollMap({
           />
         );
       })}
-    </div>
+    </section>
   );
 }

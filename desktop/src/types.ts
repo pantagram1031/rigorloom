@@ -963,12 +963,7 @@ export interface ProviderCapability {
 export interface ProviderProfile {
   providerId: string;
   model: string | null;
-  authOwnership:
-    | "none"
-    | "env_reference"
-    | "os_store_reference"
-    | "provider_managed"
-    | string;
+  authOwnership: "none" | "env_reference" | "os_store_reference" | "provider_managed" | string;
   capabilities: Record<string, ProviderCapability>;
   notes: Record<string, unknown>;
 }
@@ -1309,4 +1304,3 @@ export interface PipelineGateResolveResult {
 export type ScreenId = "open" | "review" | "fill" | "history" | "settings";
 
 export type UiLanguage = "ko" | "en";
-

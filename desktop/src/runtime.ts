@@ -46,9 +46,7 @@ import type {
 } from "./types";
 
 function currentUiLanguage(): UiLanguage {
-  return typeof document !== "undefined" && document.documentElement.lang === "en"
-    ? "en"
-    : "ko";
+  return typeof document !== "undefined" && document.documentElement.lang === "en" ? "en" : "ko";
 }
 
 export const EVENT_ACTIVITY = "runtime://activity";
@@ -81,8 +79,7 @@ export function isTauri(): boolean {
 
 export function browserToken(): string {
   if (typeof window === "undefined") return "";
-  const injected = (window as { __RIGORLOOM_UI__?: { token?: unknown } }).__RIGORLOOM_UI__
-    ?.token;
+  const injected = (window as { __RIGORLOOM_UI__?: { token?: unknown } }).__RIGORLOOM_UI__?.token;
   if (typeof injected === "string" && injected.length > 0) return injected;
   try {
     const param = new URLSearchParams(window.location.search).get("token");
@@ -173,10 +170,12 @@ async function rpcCall<T>(
     tag: tag ?? null,
   });
   if (!envelope || envelope.ok !== true) {
-    throw envelope?.error ?? {
-      code: "rpc_error",
-      message: t("err_rpc_failed", currentUiLanguage(), [method]),
-    };
+    throw (
+      envelope?.error ?? {
+        code: "rpc_error",
+        message: t("err_rpc_failed", currentUiLanguage(), [method]),
+      }
+    );
   }
   return envelope.result as T;
 }
@@ -262,19 +261,14 @@ export const cancel = (tag: string): Promise<boolean> => {
 // approve" is registry membership, not a policy this shell enforces.
 
 export const capabilities = (probeRenderers = false) =>
-  call<Capabilities>(
-    "capabilities/list",
-    probeRenderers ? { probeRenderers: true } : undefined,
-  );
+  call<Capabilities>("capabilities/list", probeRenderers ? { probeRenderers: true } : undefined);
 
-export const sessions = () =>
-  call<{ sessions: Session[] }>("session/list").then((r) => r.sessions);
+export const sessions = () => call<{ sessions: Session[] }>("session/list").then((r) => r.sessions);
 
 export const openPath = (path: string) =>
-  call<{ sessionId: string; openedUtc: string; source: Session["source"] }>(
-    "workspace/openPath",
-    { path },
-  );
+  call<{ sessionId: string; openedUtc: string; source: Session["source"] }>("workspace/openPath", {
+    path,
+  });
 
 export const inspect = (sessionId: string) =>
   call<InspectResult>("document/inspect", { sessionId });
@@ -350,9 +344,7 @@ export const proposePlan = (
   }).then((r) => r.plan);
 
 export const validatePlan = (planId: string) =>
-  call<{ validation: PlanValidation }>("plan/validate", { planId }).then(
-    (r) => r.validation,
-  );
+  call<{ validation: PlanValidation }>("plan/validate", { planId }).then((r) => r.validation);
 
 export const getPlan = (planId: string) =>
   call<{ plan: OperationPlan }>("plan/get", { planId }).then((r) => r.plan);
@@ -364,9 +356,7 @@ export const requestApproval = (planId: string, requestedBy = "rigorloom-desktop
   }).then((r) => r.approval);
 
 export const getApproval = (approvalId: string) =>
-  call<{ approval: ApprovalRecord }>("approval/get", { approvalId }).then(
-    (r) => r.approval,
-  );
+  call<{ approval: ApprovalRecord }>("approval/get", { approvalId }).then((r) => r.approval);
 
 /**
  * HOST ONLY, and the whole point of the vermilion moment.
@@ -410,7 +400,10 @@ export const approvalConfirmation = (binding: {
   baseDigest: string;
 }): Promise<{ token: string; expiresInMs: number } | null> => {
   if (isTauri()) return Promise.resolve(null);
-  return apiPost<{ confirmationToken: string; expiresInMs: number }>("/api/approval/confirmation", binding).then((r) => ({
+  return apiPost<{ confirmationToken: string; expiresInMs: number }>(
+    "/api/approval/confirmation",
+    binding,
+  ).then((r) => ({
     token: r.confirmationToken,
     expiresInMs: r.expiresInMs,
   }));
@@ -418,25 +411,16 @@ export const approvalConfirmation = (binding: {
 
 /** HOST ONLY. Cancellable between ops; see `callCancellable`. */
 export const applyPlan = (planId: string, approvalId: string, tag: string) =>
-  callCancellable<{ candidate: AppliedCandidate }>(
-    "plan/apply",
-    { planId, approvalId },
-    tag,
-  ).then((r) => r.candidate);
+  callCancellable<{ candidate: AppliedCandidate }>("plan/apply", { planId, approvalId }, tag).then(
+    (r) => r.candidate,
+  );
 
 export const readReceipt = (sessionId: string, runId: string) =>
-  call<{ receipt: Receipt }>("receipt/read", { sessionId, runId }).then(
-    (r) => r.receipt,
-  );
+  call<{ receipt: Receipt }>("receipt/read", { sessionId, runId }).then((r) => r.receipt);
 
 // --- rendering ---------------------------------------------------------------
 
-export const renderPage = (
-  sessionId: string,
-  page: number,
-  dpi: number,
-  runId?: string | null,
-) =>
+export const renderPage = (sessionId: string, page: number, dpi: number, runId?: string | null) =>
   call<RenderResult>("document/render", {
     sessionId,
     page,
@@ -519,10 +503,7 @@ export const exportCandidate = (
 export const corpusFiles = (): Promise<CorpusFileEntry[]> =>
   apiGet<{ files: CorpusFileEntry[] }>("/api/corpus-files").then((r) => r.files ?? []);
 
-export const openUpload = (
-  filename: string,
-  bytesBase64: string,
-): Promise<OpenUploadResult> =>
+export const openUpload = (filename: string, bytesBase64: string): Promise<OpenUploadResult> =>
   apiPost<OpenUploadResult>("/api/open-upload", { filename, bytesBase64 });
 
 export const guardDiff = (params: {
@@ -535,9 +516,7 @@ export const guardDiff = (params: {
 }): Promise<GuardDiffResult> => apiPost<GuardDiffResult>("/api/guard/diff", params);
 
 export const pipelineGates = (workspace: string): Promise<PipelineGatesResult> =>
-  apiGet<PipelineGatesResult>(
-    `/api/pipeline/gates?workspace=${encodeURIComponent(workspace)}`,
-  );
+  apiGet<PipelineGatesResult>(`/api/pipeline/gates?workspace=${encodeURIComponent(workspace)}`);
 
 export const resolvePipelineGate = (params: {
   workspace: string;
@@ -701,9 +680,7 @@ export const credentialSet = (key: string, secret: string) => {
 
 export const credentialStatus = (key: string) => {
   if (!isTauri()) {
-    return apiGet<CredentialStatus>(
-      `/api/credential/status?key=${encodeURIComponent(key)}`,
-    );
+    return apiGet<CredentialStatus>(`/api/credential/status?key=${encodeURIComponent(key)}`);
   }
   return invoke<CredentialStatus>("credential_status", { key });
 };
@@ -747,11 +724,7 @@ export const moduleList = () => call<ModuleList>("module/list");
  * as `bounds.worstCaseSeconds`, and a half-killed pack would leave the panel
  * showing rows for checkers whose children are still running.
  */
-export const moduleCheck = (
-  sessionId: string,
-  module: string,
-  checkers?: string[] | null,
-) =>
+export const moduleCheck = (sessionId: string, module: string, checkers?: string[] | null) =>
   call<ModuleCheckReport>("module/check", {
     sessionId,
     module,
@@ -896,10 +869,7 @@ function ensureSharedEventSource(): EventSource | null {
   return es;
 }
 
-function subscribeChannel<T>(
-  channel: string,
-  handler: (payload: T) => void,
-): Promise<UnlistenFn> {
+function subscribeChannel<T>(channel: string, handler: (payload: T) => void): Promise<UnlistenFn> {
   if (isTauri()) {
     return listen<T>(channel, (e) => handler(e.payload));
   }
@@ -936,7 +906,7 @@ export function onAgentEvents(
 
 export function onStatus(handler: (s: SidecarStatus) => void): Promise<UnlistenFn> {
   return subscribeChannel<SidecarStatus>(EVENT_STATUS, handler);
-};
+}
 
 export function onPanic(
   handler: (p: { location: string; message: string; logPath: string }) => void,

@@ -88,9 +88,7 @@ export function ReviewView() {
   const provider = useWorkspace((s) => s.provider.provider);
   const headRevision = useWorkspace((s) => {
     const h = headCandidate(s);
-    return h?.runId && s.activeSessionId
-      ? revisionNumberFor(s, s.activeSessionId, h.runId)
-      : null;
+    return h?.runId && s.activeSessionId ? revisionNumberFor(s, s.activeSessionId, h.runId) : null;
   });
   const textsBySession = useWorkspace((s) => s.texts);
   const draft = useWorkspace((s) => s.draft);
@@ -146,26 +144,18 @@ export function ReviewView() {
       return;
     }
 
-    const pendingApproval = findPendingExternalApproval(
-      sessionId,
-      events,
-      draft,
-      approval,
-    );
+    const pendingApproval = findPendingExternalApproval(sessionId, events, draft, approval);
     if (pendingApproval) {
       const attachKey = `${sessionId}:${pendingApproval.planId}:${pendingApproval.approvalId}`;
       if (attachedApprovalRef.current !== attachKey) {
         attachedApprovalRef.current = attachKey;
-        void attachExternalApproval(
-          sessionId,
-          pendingApproval.planId,
-          pendingApproval.approvalId,
-        );
+        void attachExternalApproval(sessionId, pendingApproval.planId, pendingApproval.approvalId);
       }
     }
   }, [sessionId, hasTextsLoaded, events, draft, approval]);
 
   // Reset attempt fence when switching active documents.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset adoption refs whenever active sessionId changes
   useEffect(() => {
     adoptedAttemptRef.current = null;
     attachedApprovalRef.current = null;
@@ -196,10 +186,7 @@ export function ReviewView() {
   const opsSignature = useMemo(
     () =>
       changes
-        .map(
-          (c) =>
-            `${c.opId}:${c.beforeText}:${c.afterText}:${c.isAuditable ? 1 : 0}`,
-        )
+        .map((c) => `${c.opId}:${c.beforeText}:${c.afterText}:${c.isAuditable ? 1 : 0}`)
         .join("\u0001"),
     [changes],
   );
@@ -208,10 +195,7 @@ export function ReviewView() {
   const validationOk = draft.validation?.ok ?? null;
   const draftPhase = draft.phase;
   const hardSignature = useMemo(
-    () =>
-      (draft.validation?.hard ?? [])
-        .map((f) => `${f.code}@${f.at}`)
-        .join("\u0001"),
+    () => (draft.validation?.hard ?? []).map((f) => `${f.code}@${f.at}`).join("\u0001"),
     [draft.validation?.hard],
   );
   const guardSemanticKey = useMemo(
@@ -261,13 +245,11 @@ export function ReviewView() {
         guardSemanticKey,
       );
     }
-    void runAuthoritativeGuardDiff(sessionId, currentDraft, currentChanges).then(
-      (result) => {
-        if (!cancelled) {
-          setReviewGuardSummary(result, guardSemanticKey);
-        }
-      },
-    );
+    void runAuthoritativeGuardDiff(sessionId, currentDraft, currentChanges).then((result) => {
+      if (!cancelled) {
+        setReviewGuardSummary(result, guardSemanticKey);
+      }
+    });
     return () => {
       cancelled = true;
     };
@@ -299,9 +281,7 @@ export function ReviewView() {
     (delta: -1 | 1) => {
       const ids = guardSummary.changedFactOpIds;
       if (ids.length === 0) return;
-      const orderedIds = changes
-        .map((ch) => ch.opId)
-        .filter((id) => ids.includes(id));
+      const orderedIds = changes.map((ch) => ch.opId).filter((id) => ids.includes(id));
       if (orderedIds.length === 0) return;
       const currIdx = selectedChangeId ? orderedIds.indexOf(selectedChangeId) : -1;
       const nextIdx =
@@ -376,9 +356,7 @@ export function ReviewView() {
           break;
         case "Enter":
           if (selectedChangeId) {
-            setExpandedChangeId(
-              expandedChangeId === selectedChangeId ? null : selectedChangeId,
-            );
+            setExpandedChangeId(expandedChangeId === selectedChangeId ? null : selectedChangeId);
           }
           break;
         case "KeyA":
@@ -393,9 +371,7 @@ export function ReviewView() {
           break;
         case "KeyD":
           if (selectedChangeId) {
-            setExpandedChangeId(
-              expandedChangeId === selectedChangeId ? null : selectedChangeId,
-            );
+            setExpandedChangeId(expandedChangeId === selectedChangeId ? null : selectedChangeId);
           }
           break;
         case "KeyE":
@@ -458,9 +434,7 @@ export function ReviewView() {
     return (
       <section className="review-empty-view" data-testid="review-placeholder">
         <div className="review-placeholder-card">
-          <p className="review-placeholder-text">
-            {t("review_placeholder_ready", language)}
-          </p>
+          <p className="review-placeholder-text">{t("review_placeholder_ready", language)}</p>
           <button
             type="button"
             className="review-btn review-btn--primary"
@@ -476,7 +450,8 @@ export function ReviewView() {
 
   const selectedIndex = changes.findIndex((ch) => ch.opId === selectedChangeId);
   const currentOrdinal = selectedIndex >= 0 ? selectedIndex + 1 : changes.length > 0 ? 1 : 0;
-  const promptBlockedReason = blocker && blocker !== "busy" ? errorCodeMessage(blocker, language) : null;
+  const promptBlockedReason =
+    blocker && blocker !== "busy" ? errorCodeMessage(blocker, language) : null;
   const promptDisabled = blocker !== null && blocker !== "busy";
   const mockActive = provider === "mock" && agentHost?.mockAllowed === true;
   const subjectLabel = sheetSubjectLabel(
@@ -490,11 +465,7 @@ export function ReviewView() {
   );
 
   return (
-    <div
-      className="review-view"
-      data-testid="review-view"
-      data-mobile-pane={mobileReviewPane}
-    >
+    <div className="review-view" data-testid="review-view" data-mobile-pane={mobileReviewPane}>
       <div
         className="review-mobile-tabs"
         role="tablist"
@@ -563,7 +534,7 @@ export function ReviewView() {
           <form
             className="review-prompt-bar"
             data-testid="review-prompt-bar"
-            data-blocked={promptDisabled ? blocker ?? undefined : undefined}
+            data-blocked={promptDisabled ? (blocker ?? undefined) : undefined}
             onSubmit={handlePromptSubmit}
           >
             <input
@@ -622,10 +593,7 @@ export function ReviewView() {
       </div>
 
       {changes.length > 0 ? (
-        <div
-          className="review-mobile-stepper"
-          data-testid="review-mobile-stepper"
-        >
+        <div className="review-mobile-stepper" data-testid="review-mobile-stepper">
           <button
             type="button"
             className="review-btn review-btn--secondary"

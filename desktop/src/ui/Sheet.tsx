@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  type HTMLAttributes,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 
 import { tWp1b } from "../i18n/v2/wp1b";
 import type { UiLanguage } from "../i18n/vocabulary";
@@ -78,6 +73,7 @@ export function Sheet({
   };
 
   const sheetSurface = (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-modal is only set when role is dialog
     <section
       role={placement === "dialog" ? "dialog" : "region"}
       aria-modal={placement === "dialog" ? true : undefined}
@@ -111,6 +107,8 @@ export function Sheet({
 
   if (placement === "dialog") {
     return (
+      // biome-ignore lint/a11y/noStaticElementInteractions: backdrop scrim dismisses dialog on outside click; Escape handled by dialog
+      // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard dismissal uses Escape on the dialog surface
       <div
         className="rl-sheet-scrim"
         onClick={(e) => {

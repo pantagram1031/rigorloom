@@ -9,11 +9,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { wp3t } from "../i18n/v2/wp3";
-import {
-  editorRunsForInitial,
-  runColorSegments,
-  type ColoredRun,
-} from "../model/runColors.ts";
+import { editorRunsForInitial, runColorSegments, type ColoredRun } from "../model/runColors.ts";
 import { setState, useWorkspace } from "../store";
 
 export interface SeatEditorProps {
@@ -90,8 +86,11 @@ export function SeatEditor({
   // The coloured mirror is chosen once: on mount when the runs are known, or
   // when they arrive before the person has typed. Switching later would swap
   // the text control under a composition in progress.
-  const [mirrored, setMirrored] = useState(() =>
-    !readOnly && runColorSegments(editorRunsForInitial(runs, resolvedValue), resolvedValue) !== null);
+  const [mirrored, setMirrored] = useState(
+    () =>
+      !readOnly &&
+      runColorSegments(editorRunsForInitial(runs, resolvedValue), resolvedValue) !== null,
+  );
   const editTimer = useRef<number | undefined>(undefined);
   const idleCommit = useRef(onIdleCommit);
   idleCommit.current = onIdleCommit;
@@ -99,9 +98,7 @@ export function SeatEditor({
   const clearEditTimer = () => window.clearTimeout(editTimer.current);
   useEffect(() => () => window.clearTimeout(editTimer.current), []);
 
-  const syncMirrorScroll = (
-    el: HTMLInputElement | HTMLTextAreaElement | null | undefined,
-  ) => {
+  const syncMirrorScroll = (el: HTMLInputElement | HTMLTextAreaElement | null | undefined) => {
     const mirror = mirrorRef.current;
     if (!mirror || !el) return;
     if (typeof el.scrollTop === "number") mirror.scrollTop = el.scrollTop;
@@ -139,19 +136,27 @@ export function SeatEditor({
     syncMirrorScroll(currentField());
   });
 
-  const runsArrived = !readOnly &&
-    runColorSegments(editorRunsForInitial(runs, initialValueRef.current), initialValueRef.current) !== null;
+  const runsArrived =
+    !readOnly &&
+    runColorSegments(
+      editorRunsForInitial(runs, initialValueRef.current),
+      initialValueRef.current,
+    ) !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: currentField reads stable refs only
   useEffect(() => {
     if (mirrored || !runsArrived || dirtyRef.current || composing.current) return;
     const el = currentField();
     if (el && document.activeElement === el) {
-      restoreSelectionRef.current = [el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length];
+      restoreSelectionRef.current = [
+        el.selectionStart ?? el.value.length,
+        el.selectionEnd ?? el.value.length,
+      ];
       switchingRef.current = true;
     }
     setMirrored(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runsArrived, mirrored]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focus/selection placement only runs on mount or single->multi/mirror switch
   useEffect(() => {
     const el = currentField();
     if (!el) return;
@@ -166,10 +171,7 @@ export function SeatEditor({
     }
     if (switchingRef.current) {
       switchingRef.current = false;
-      const pos = Math.max(
-        0,
-        Math.min(nextCaretRef.current ?? el.value.length, el.value.length),
-      );
+      const pos = Math.max(0, Math.min(nextCaretRef.current ?? el.value.length, el.value.length));
       nextCaretRef.current = null;
       el.setSelectionRange(pos, pos);
       return;
@@ -215,9 +217,7 @@ export function SeatEditor({
     syncMirrorScroll(e.currentTarget);
   };
 
-  const handleInput = (
-    e: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) => {
+  const handleInput = (e: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const el = e.currentTarget;
     if (el && typeof el.value === "string" && el.value !== text) {
       changeText(el.value);
@@ -225,9 +225,7 @@ export function SeatEditor({
     syncMirrorScroll(el);
   };
 
-  const handleKeyDown = (
-    e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) => {
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) {
       e.stopPropagation();
       return;
@@ -239,8 +237,7 @@ export function SeatEditor({
         const el = inputRef.current;
         const start = el?.selectionStart ?? cur.length;
         const end = el?.selectionEnd ?? cur.length;
-        const nextText =
-          cur.length === 0 ? cur : `${cur.slice(0, start)}\n${cur.slice(end)}`;
+        const nextText = cur.length === 0 ? cur : `${cur.slice(0, start)}\n${cur.slice(end)}`;
         nextCaretRef.current = cur.length === 0 ? 0 : start + 1;
         switchingRef.current = true;
         changeText(nextText);
@@ -253,7 +250,8 @@ export function SeatEditor({
         e.preventDefault();
         clearEditTimer();
         skipBlurRef.current = true;
-        if (readOnly) onCancel(); else onCommit(cur, "enter");
+        if (readOnly) onCancel();
+        else onCommit(cur, "enter");
         e.stopPropagation();
         return;
       }
@@ -297,8 +295,7 @@ export function SeatEditor({
     onCommit(currentField()?.value ?? text, "blur");
   };
 
-  const fallbackVar =
-    fontCategory === "sans" ? "var(--font-page-sans)" : "var(--font-page-serif)";
+  const fallbackVar = fontCategory === "sans" ? "var(--font-page-sans)" : "var(--font-page-serif)";
   const computedFontFamily = fontFace
     ? `"${fontFace.replace(/"/g, "")}", ${fallbackVar}`
     : fallbackVar;
@@ -402,7 +399,10 @@ export function SeatEditor({
       style={mirrorStyle}
     >
       {segments.map((segment, index) => (
-        <span key={index} style={{ color: segment.color }}>
+        <span
+          key={`${segment.color ?? ""}-${segment.text}-${segments.slice(0, index).filter((s) => s.color === segment.color && s.text === segment.text).length}`}
+          style={{ color: segment.color }}
+        >
           {segment.text}
         </span>
       ))}

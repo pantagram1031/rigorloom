@@ -12,7 +12,13 @@ import { errorCodeMessage } from "../i18n/vocabulary";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
 import { useWorkspace } from "../store";
-import { installShellBindings, openPalette, showRightTab, toggleLeft, toggleRight } from "./bindings";
+import {
+  installShellBindings,
+  openPalette,
+  showRightTab,
+  toggleLeft,
+  toggleRight,
+} from "./bindings";
 import { AppMenu } from "./AppMenu";
 import { docTitle, engineLabel, engineState, agentStatus, pendingCount } from "./docInfo";
 import { NarrowShell } from "./NarrowShell";
@@ -62,7 +68,9 @@ function useWindowTitle(tab: Tab | null) {
   });
   const lang = useWorkspace((s) => s.language);
   useEffect(() => {
-    document.title = title ? S.t("shell_window_title_doc", lang, [title]) : S.t("shell_app_name", lang);
+    document.title = title
+      ? S.t("shell_window_title_doc", lang, [title])
+      : S.t("shell_app_name", lang);
   }, [title, lang]);
 }
 
@@ -88,6 +96,7 @@ export function Shell() {
   }, []);
 
   // Budget measure: a cached tab switch, click to committed frame.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measure tab-switch timing whenever active tab id changes
   useLayoutEffect(() => {
     try {
       if (performance.getEntriesByName("tab-switch-start", "mark").length > 0) {
@@ -139,11 +148,17 @@ export function Shell() {
           {tab?.kind === "failed" ? <FailedCanvas tab={tab} /> : null}
           {tab?.kind === "doc" ? (
             <div className="sh-canvas">
-              <Slot name="canvas" sessionId={tab.sessionId} fallback={<div className="sh-desk" data-slot-empty="canvas" />} />
+              <Slot
+                name="canvas"
+                sessionId={tab.sessionId}
+                fallback={<div className="sh-desk" data-slot-empty="canvas" />}
+              />
             </div>
           ) : null}
         </main>
-        {isDoc ? <RightPanel sessionId={sessionId} overlay={overlay} visible={docked.right} /> : null}
+        {isDoc ? (
+          <RightPanel sessionId={sessionId} overlay={overlay} visible={docked.right} />
+        ) : null}
       </div>
       <StatusBar sessionId={sessionId} rightDocked={docked.right} />
       <Palette />
@@ -156,7 +171,13 @@ export function Shell() {
 // ---------------------------------------------------------------------------
 // Title bar
 
-function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boolean }; sessionId: string | null }) {
+function TitleBar({
+  docked,
+  sessionId,
+}: {
+  docked: { left: boolean; right: boolean };
+  sessionId: string | null;
+}) {
   const paletteShortcut = useKeyHint("shell.palette")?.join("+");
   const tabs = useShell((s) => s.tabs);
   const active = useShell((s) => s.activeTab);
@@ -169,6 +190,7 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
   const [overflow, setOverflow] = useState(false);
   const tauri = rt.isTauri();
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check tab strip overflow when tab count changes
   useLayoutEffect(() => {
     const el = stripRef.current;
     if (!el) return;
@@ -181,12 +203,19 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
 
   // Keep the active tab in view when it changes.
   useEffect(() => {
-    const el = stripRef.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(active)}"]`);
+    const el = stripRef.current?.querySelector<HTMLElement>(
+      `[data-tab-id="${CSS.escape(active)}"]`,
+    );
     el?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
 
   return (
-    <header className="sh-titlebar" data-merged={sessionId ? true : undefined} data-testid={TID.titlebar} data-tauri-drag-region>
+    <header
+      className="sh-titlebar"
+      data-merged={sessionId ? true : undefined}
+      data-testid={TID.titlebar}
+      data-tauri-drag-region
+    >
       <div className="sh-menu-anchor">
         <button
           type="button"
@@ -201,7 +230,13 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
         </button>
         {appMenuOpen ? <AppMenu /> : null}
       </div>
-      <div className="sh-tabs" role="tablist" aria-label={S.t("shell_tab_list", lang)} data-testid={TID.tabbar} ref={stripRef}>
+      <div
+        className="sh-tabs"
+        role="tablist"
+        aria-label={S.t("shell_tab_list", lang)}
+        data-testid={TID.tabbar}
+        ref={stripRef}
+      >
         {tabs.map((tab, i) => (
           <TabItem key={tab.id} tab={tab} active={tab.id === active} index={i} />
         ))}
@@ -284,8 +319,17 @@ function TabItem({ tab, active, index }: { tab: Tab; active: boolean; index: num
   });
   const count = useWorkspace((s) => (tab.kind === "doc" ? pendingCount(s, tab.sessionId) : 0));
   const lone = useShell((s) => s.tabs.length === 1);
-  const sample = useWorkspace((s) => (tab.kind === "doc" ? title !== s.sessions.find((x) => x.sessionId === tab.sessionId)?.source.name : false));
-  const testId = tab.kind === "start" ? TID.tabStart : tab.kind === "doc" ? `tab-${tab.sessionId}` : `tab-${tab.id.replace(":", "-")}`;
+  const sample = useWorkspace((s) =>
+    tab.kind === "doc"
+      ? title !== s.sessions.find((x) => x.sessionId === tab.sessionId)?.source.name
+      : false,
+  );
+  const testId =
+    tab.kind === "start"
+      ? TID.tabStart
+      : tab.kind === "doc"
+        ? `tab-${tab.sessionId}`
+        : `tab-${tab.id.replace(":", "-")}`;
   return (
     <div
       className="sh-tab"
@@ -310,27 +354,42 @@ function TabItem({ tab, active, index }: { tab: Tab; active: boolean; index: num
         }
       }}
     >
-      <span className="sh-tab-title">{sample || tab.kind !== "doc" ? title : <FileName name={title} />}</span>
-      {tab.kind === "failed" ? <span className="sh-tab-state" data-attn>{S.t("shell_tab_failed", lang)}</span> : null}
+      <span className="sh-tab-title">
+        {sample || tab.kind !== "doc" ? title : <FileName name={title} />}
+      </span>
+      {tab.kind === "failed" ? (
+        <span className="sh-tab-state" data-attn>
+          {S.t("shell_tab_failed", lang)}
+        </span>
+      ) : null}
       {count > 0 ? (
-        <span className="sh-tab-count" data-accent aria-label={S.t("shell_tab_changes_count", lang, [count])}>
+        <span
+          className="sh-tab-count"
+          role="status"
+          data-accent
+          aria-label={S.t("shell_tab_changes_count", lang, [count])}
+        >
           {count}
         </span>
       ) : null}
       {tab.kind === "start" && lone ? null : (
-      <button
-        type="button"
-        className="sh-tab-close"
-        aria-label={S.t("shell_tab_close", lang, [title])}
-        data-testid={tab.kind === "doc" ? tabCloseTid(tab.sessionId) : `tab-close-${tab.id.replace(":", "-")}`}
-        tabIndex={-1}
-        onClick={(e) => {
-          e.stopPropagation();
-          closeTab(tab.id);
-        }}
-      >
-        <Icon name="close" />
-      </button>
+        <button
+          type="button"
+          className="sh-tab-close"
+          aria-label={S.t("shell_tab_close", lang, [title])}
+          data-testid={
+            tab.kind === "doc"
+              ? tabCloseTid(tab.sessionId)
+              : `tab-close-${tab.id.replace(":", "-")}`
+          }
+          tabIndex={-1}
+          onClick={(e) => {
+            e.stopPropagation();
+            closeTab(tab.id);
+          }}
+        >
+          <Icon name="close" />
+        </button>
       )}
     </div>
   );
@@ -377,13 +436,28 @@ function WindowControls() {
   };
   return (
     <div className="sh-winctl">
-      <button type="button" className="sh-winbtn" aria-label={S.t("shell_win_minimize", lang)} onClick={run((w) => w.minimize())}>
+      <button
+        type="button"
+        className="sh-winbtn"
+        aria-label={S.t("shell_win_minimize", lang)}
+        onClick={run((w) => w.minimize())}
+      >
         <Icon name="minimize" />
       </button>
-      <button type="button" className="sh-winbtn" aria-label={S.t("shell_win_maximize", lang)} onClick={run((w) => w.toggleMaximize())}>
+      <button
+        type="button"
+        className="sh-winbtn"
+        aria-label={S.t("shell_win_maximize", lang)}
+        onClick={run((w) => w.toggleMaximize())}
+      >
         <Icon name="maximize" />
       </button>
-      <button type="button" className="sh-winbtn sh-winbtn--close" aria-label={S.t("shell_win_close", lang)} onClick={run((w) => w.close())}>
+      <button
+        type="button"
+        className="sh-winbtn sh-winbtn--close"
+        aria-label={S.t("shell_win_close", lang)}
+        onClick={run((w) => w.close())}
+      >
         <Icon name="close" />
       </button>
     </div>
@@ -437,7 +511,15 @@ function LeftPane({ sessionId, overlay }: { sessionId: string; overlay: boolean 
 // ---------------------------------------------------------------------------
 // Right panel host
 
-function RightPanel({ sessionId, overlay, visible }: { sessionId: string; overlay: boolean; visible: boolean }) {
+function RightPanel({
+  sessionId,
+  overlay,
+  visible,
+}: {
+  sessionId: string;
+  overlay: boolean;
+  visible: boolean;
+}) {
   return (
     <aside
       className="sh-right"
@@ -479,9 +561,15 @@ function OpeningCanvas({ name }: { name: string }) {
   }, []);
   return (
     <div className="sh-canvas sh-canvas--state" data-testid={TID.docOpening} aria-busy="true">
-      {slow ? <div className="sh-progress" role="progressbar" aria-label={S.t("shell_doc_opening", lang)} /> : null}
+      {slow ? (
+        <div
+          className="sh-progress"
+          role="progressbar"
+          aria-label={S.t("shell_doc_opening", lang)}
+        />
+      ) : null}
       <div className="sh-desk">
-        <div className="sh-blank-paper" aria-label={name} />
+        <div className="sh-blank-paper" role="img" aria-label={name} />
       </div>
     </div>
   );
@@ -570,20 +658,37 @@ function StatusBar({ sessionId, rightDocked }: { sessionId: string | null; right
       <div className="sh-status-side sh-status-side--end">
         {sessionId ? <Slot name="statusRight" sessionId={sessionId} quiet /> : null}
         {sessionId && !rightDocked && count > 0 ? (
-          <button type="button" className="sh-status-item sh-status-link" data-testid={statusTid("changes")} onClick={() => showRightTab("changes")}>
+          <button
+            type="button"
+            className="sh-status-item sh-status-link"
+            data-testid={statusTid("changes")}
+            onClick={() => showRightTab("changes")}
+          >
             {S.t("shell_status_changes", lang, [count])}
           </button>
         ) : null}
         {tabKind === "doc" && !rightDocked ? (
-          <span className="sh-status-item" data-attn={agentAttn || undefined} data-testid={statusTid("agent")}>
+          <span
+            className="sh-status-item"
+            data-attn={agentAttn || undefined}
+            data-testid={statusTid("agent")}
+          >
             {agentText}
           </span>
         ) : null}
-        <span className="sh-status-item" data-attn={engine !== "ready" && engine !== "checking" ? true : undefined} data-testid={statusTid("engine")}>
+        <span
+          className="sh-status-item"
+          data-attn={engine !== "ready" && engine !== "checking" ? true : undefined}
+          data-testid={statusTid("engine")}
+        >
           {engineLabel(engine, lang)}
         </span>
         {tabKind === "doc" ? (
-          <span className="sh-status-item" data-pulse={pulsing || undefined} data-testid={statusTid("saved")}>
+          <span
+            className="sh-status-item"
+            data-pulse={pulsing || undefined}
+            data-testid={statusTid("saved")}
+          >
             {S.t("shell_status_saved", lang)}
           </span>
         ) : null}

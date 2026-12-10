@@ -8,12 +8,7 @@ import type {
   UiLanguage,
 } from "../types";
 import type { Draft, WorkspaceState } from "../store";
-import {
-  errorCodeMessage,
-  planStateLabel,
-  t,
-  type VocabularyKey,
-} from "../i18n/vocabulary";
+import { errorCodeMessage, planStateLabel, t, type VocabularyKey } from "../i18n/vocabulary";
 
 export interface OpenRecentBadge {
   kind: "pending" | "applied";
@@ -125,10 +120,7 @@ const HWP_ERROR_CODES = new Set([
   "capability_unavailable",
 ]);
 
-const MISSING_SOURCE_ERROR_CODES = new Set([
-  "artifact_missing",
-  "source_not_found",
-]);
+const MISSING_SOURCE_ERROR_CODES = new Set(["artifact_missing", "source_not_found"]);
 
 export function normalizePathKey(path: string): string {
   return path.replace(/\\/g, "/").replace(/\/+$/, "").trim();
@@ -175,10 +167,7 @@ export function isMissingSourceErrorCode(code: string | null | undefined): boole
   return Boolean(code && MISSING_SOURCE_ERROR_CODES.has(code));
 }
 
-export function resolveOpenErrorMessage(
-  err: RuntimeError | null,
-  language: UiLanguage,
-): string {
+export function resolveOpenErrorMessage(err: RuntimeError | null, language: UiLanguage): string {
   if (!err) return errorCodeMessage("internal_error", language);
   return errorCodeMessage(err.code, language);
 }
@@ -217,8 +206,7 @@ export function resolveRecentBadge(
     };
   }
   const hasApplied =
-    Boolean(applyOutcomes[liveSessionId]?.applied) ||
-    (candidates[liveSessionId]?.length ?? 0) > 0;
+    Boolean(applyOutcomes[liveSessionId]?.applied) || (candidates[liveSessionId]?.length ?? 0) > 0;
   if (hasApplied) {
     return {
       kind: "applied",
@@ -241,15 +229,7 @@ export function buildOpenRecentItems(params: {
   applyOutcomes: WorkspaceState["applyOutcomes"];
   language: UiLanguage;
 }): OpenRecentItem[] {
-  const {
-    sessions,
-    recents,
-    openedPaths,
-    draft,
-    candidates,
-    applyOutcomes,
-    language,
-  } = params;
+  const { sessions, recents, openedPaths, draft, candidates, applyOutcomes, language } = params;
 
   const rawEntries: Array<{
     key: string;
@@ -310,11 +290,8 @@ export function buildOpenRecentItems(params: {
   return rawEntries.map((entry) => {
     const duplicateName = (nameCounts.get(entry.rawName) ?? 0) > 1;
     const parent = pathParentFolder(entry.fullPath);
-    const parentFolder =
-      duplicateName && parent && parent !== entry.rawName ? parent : "";
-    const displayName = parentFolder
-      ? `${entry.rawName} (${parentFolder})`
-      : entry.rawName;
+    const parentFolder = duplicateName && parent && parent !== entry.rawName ? parent : "";
+    const displayName = parentFolder ? `${entry.rawName} (${parentFolder})` : entry.rawName;
 
     return {
       key: entry.key,
@@ -325,13 +302,7 @@ export function buildOpenRecentItems(params: {
       fullPath: entry.fullPath,
       openedUtc: entry.openedUtc,
       formattedTime: formatOpenTimestamp(entry.openedUtc, language),
-      badge: resolveRecentBadge(
-        entry.liveSessionId,
-        draft,
-        candidates,
-        applyOutcomes,
-        language,
-      ),
+      badge: resolveRecentBadge(entry.liveSessionId, draft, candidates, applyOutcomes, language),
     };
   });
 }

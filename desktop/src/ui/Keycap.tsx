@@ -28,7 +28,10 @@ export function Keycap({ keys, children, className = "", ...rest }: KeycapProps)
     <kbd className={`rl-keycap ${className}`.trim()} {...rest}>
       {tokens.length > 0
         ? tokens.map((token, idx) => (
-            <span key={`${token}-${idx}`} className="rl-keycap-key">
+            <span
+              key={`${token}-${tokens.slice(0, idx).filter((t) => t === token).length}`}
+              className="rl-keycap-key"
+            >
               {token}
             </span>
           ))

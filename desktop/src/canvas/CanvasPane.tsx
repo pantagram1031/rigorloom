@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cancelEdit } from "../actions";
 import { wp3t } from "../i18n/v2/wp3";
@@ -111,14 +105,27 @@ export function CanvasPane() {
 
   const changes = useCanvasChanges(session?.sessionId ?? null, textMap);
   const previewEdits = useMemo(() => {
-    if (slice.rasterSource !== "engine" || slice.view === "base" ||
-        draft.sessionId !== session?.sessionId || draft.baseRunId !== headRunId) return [];
-    const rejected = new Set(changes.filter((change) => change.decision === "rejected").map((change) => change.id));
-    return draft.ops.flatMap((op) => op.origin === "user" && !rejected.has(op.opId) ? engineTextEdit(op) : []);
+    if (
+      slice.rasterSource !== "engine" ||
+      slice.view === "base" ||
+      draft.sessionId !== session?.sessionId ||
+      draft.baseRunId !== headRunId
+    )
+      return [];
+    const rejected = new Set(
+      changes.filter((change) => change.decision === "rejected").map((change) => change.id),
+    );
+    return draft.ops.flatMap((op) =>
+      op.origin === "user" && !rejected.has(op.opId) ? engineTextEdit(op) : [],
+    );
   }, [changes, draft, headRunId, session?.sessionId, slice.rasterSource, slice.view]);
   const pageRaster = usePageRaster(
-    session?.sessionId, rev, slice.page,
-    slice.effectiveZoomPct === null ? null : measured.effectiveZoom, previewEdits, slice.fontRefresh,
+    session?.sessionId,
+    rev,
+    slice.page,
+    slice.effectiveZoomPct === null ? null : measured.effectiveZoom,
+    previewEdits,
+    slice.fontRefresh,
   );
   const pageSource = useMemo<PageSource | null>(() => {
     if (!inspect) return null;
@@ -134,30 +141,51 @@ export function CanvasPane() {
     });
     if (!pageRaster.raster) return projection;
     return createEnginePageSource({
-      projection, raster: pageRaster.raster, geometry: pageRaster.geometry,
-      count: pageRaster.count, changes,
+      projection,
+      raster: pageRaster.raster,
+      geometry: pageRaster.geometry,
+      count: pageRaster.count,
+      changes,
     });
-  }, [inspect, texts, textMap, changes, render, geometry, rev, language,
-    pageRaster.raster, pageRaster.geometry, pageRaster.count]);
+  }, [
+    inspect,
+    texts,
+    textMap,
+    changes,
+    render,
+    geometry,
+    rev,
+    language,
+    pageRaster.raster,
+    pageRaster.geometry,
+    pageRaster.count,
+  ]);
 
   const source = pageRaster.raster?.source ?? null;
   useEffect(() => {
     if (!session) return;
-    setCanvasSlice((prev) => ({
-      ...prev,
-      page: pageRaster.settled ? Math.min(prev.page, pageRaster.count) : prev.page,
-      pageCount: pageRaster.count, rasterSource: source,
-      rasterApprox: pageRaster.approx,
-    }), session.sessionId);
+    setCanvasSlice(
+      (prev) => ({
+        ...prev,
+        page: pageRaster.settled ? Math.min(prev.page, pageRaster.count) : prev.page,
+        pageCount: pageRaster.count,
+        rasterSource: source,
+        rasterApprox: pageRaster.approx,
+      }),
+      session.sessionId,
+    );
   }, [session, source, pageRaster.count, pageRaster.approx, pageRaster.settled]);
 
   useEffect(() => {
     publishCanvasContext(changes, pageSource);
   }, [changes, pageSource]);
   useMeasureOtherPages(
-    session?.sessionId, rev, pageRaster.count,
+    session?.sessionId,
+    rev,
+    pageRaster.count,
     pageRaster.settled && pageRaster.raster?.source === "engine" && pageRaster.raster.rev === rev
-      ? pageRaster.raster.page : null,
+      ? pageRaster.raster.page
+      : null,
   );
 
   useEffect(() => () => publishCanvasContext([], null), []);
@@ -178,6 +206,7 @@ export function CanvasPane() {
     setScrollThumb({ topPct, heightPct });
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-sync scroll thumb when measurements change
   useEffect(() => {
     updateScrollThumb();
   }, [updateScrollThumb, measured]);
@@ -216,12 +245,13 @@ export function CanvasPane() {
 
   const scrollReq = getScrollRequestState();
   const visiblePage = pageRaster.raster?.page ?? slice.page;
-  const narrowEditDraft = inlineEdit?.kind === "cell"
-    ? inlineEdit.readOnly && inlineEdit.readOnlyMessage
-      ? inlineEdit.readOnlyMessage
-      : changes.find((change) => change.id === inlineEdit.opId && change.decision !== "rejected")?.after ??
-        inlineEdit.before
-    : "";
+  const narrowEditDraft =
+    inlineEdit?.kind === "cell"
+      ? inlineEdit.readOnly && inlineEdit.readOnlyMessage
+        ? inlineEdit.readOnlyMessage
+        : (changes.find((change) => change.id === inlineEdit.opId && change.decision !== "rejected")
+            ?.after ?? inlineEdit.before)
+      : "";
   const activeSeatLabel =
     inlineEdit?.kind === "cell"
       ? deriveBlankCellLabel(
@@ -291,16 +321,18 @@ export function CanvasPane() {
               pageSource={pageSource}
               page={visiblePage}
               engineGeometry={pageRaster.geometry}
-              engineEditable={Boolean(pageRaster.geometry && pageRaster.raster?.rev === rev && visiblePage === slice.page && slice.view !== "base")}
+              engineEditable={Boolean(
+                pageRaster.geometry &&
+                  pageRaster.raster?.rev === rev &&
+                  visiblePage === slice.page &&
+                  slice.view !== "base",
+              )}
               previewRects={pageRaster.changed}
               previewSettled={pageRaster.settled}
               displayedEdits={pageRaster.displayedEdits}
             />
 
-            {!isNarrow &&
-            slice.view === "marks" &&
-            selectedItem &&
-            measured.toolbarAnchor ? (
+            {!isNarrow && slice.view === "marks" && selectedItem && measured.toolbarAnchor ? (
               <MarkToolbar
                 item={selectedItem}
                 anchor={measured.toolbarAnchor}
@@ -326,8 +358,14 @@ export function CanvasPane() {
       </div>
 
       {isNarrow && rev ? (
-        <FontStatus key={`${session.sessionId}:${rev}`} sessionId={session.sessionId} rev={rev}
-          language={language} source={source ?? "projection"} narrow />
+        <FontStatus
+          key={`${session.sessionId}:${rev}`}
+          sessionId={session.sessionId}
+          rev={rev}
+          language={language}
+          source={source ?? "projection"}
+          narrow
+        />
       ) : null}
 
       {isNarrow && inlineEdit?.kind === "cell" ? (
@@ -341,13 +379,7 @@ export function CanvasPane() {
               inlineEdit.col,
               language,
             ) ??
-              formatSeatLocation(
-                null,
-                inlineEdit.table,
-                inlineEdit.row,
-                inlineEdit.col,
-                language,
-              )}
+              formatSeatLocation(null, inlineEdit.table, inlineEdit.row, inlineEdit.col, language)}
           </span>
           <div className="rl-narrow-seat-controls">
             <SeatEditor
@@ -438,54 +470,82 @@ export function CanvasStatusLeft() {
 
   const changes = useCanvasChanges(session?.sessionId ?? null, textMap);
   const selectedCellKey = changes.find((change) => change.id === slice.selectedChangeId)?.cellKey;
-  const statusKey = inlineEdit?.kind === "cell"
-    ? cellKey(inlineEdit.table, inlineEdit.row, inlineEdit.col)
-    : slice.hoveredSeatKey ?? selectedCellKey ?? slice.selectedSeatKey;
+  const statusKey =
+    inlineEdit?.kind === "cell"
+      ? cellKey(inlineEdit.table, inlineEdit.row, inlineEdit.col)
+      : (slice.hoveredSeatKey ?? selectedCellKey ?? slice.selectedSeatKey);
   const address = statusKey ? parseDocAddress(statusKey) : null;
   // A hovered or edited cell is on screen, so it is on the viewed page; a
   // selected change or blank may be on another page that is already known.
   const fromSelection = inlineEdit?.kind !== "cell" && !slice.hoveredSeatKey;
-  const statusPage = (fromSelection && statusKey ? knownPageOf({ cellKey: statusKey }) : null) ?? page;
-  const position = address?.kind === "cell"
-    ? wp3t("status_cell_position", language, [statusPage, address.table + 1, address.row + 1, address.col + 1])
-    : wp3t("status_page_position", language, [page]);
+  const statusPage =
+    (fromSelection && statusKey ? knownPageOf({ cellKey: statusKey }) : null) ?? page;
+  const position =
+    address?.kind === "cell"
+      ? wp3t("status_cell_position", language, [
+          statusPage,
+          address.table + 1,
+          address.row + 1,
+          address.col + 1,
+        ])
+      : wp3t("status_page_position", language, [page]);
 
   // A blank's name, never one made up for printed text: a static cell (a row
   // title) or a guide cell (the form's own header line) is not a blank, so it
   // gets no "빈칸 N" fallback name.
-  const seatText = inspect && statusKey && address?.kind === "cell"
-    ? seatLabelByKey.get(statusKey) ??
-      deriveBlankCellLabel(inspect, textMap, address.table, address.row, address.col, language)
-    : null;
+  const seatText =
+    inspect && statusKey && address?.kind === "cell"
+      ? (seatLabelByKey.get(statusKey) ??
+        deriveBlankCellLabel(inspect, textMap, address.table, address.row, address.col, language))
+      : null;
 
-  const charShape = formatCharShape(address?.kind === "cell"
-    ? cellCharShape(inspect, address.table, address.row, address.col)
-    : cellCharShape(inspect, null));
+  const charShape = formatCharShape(
+    address?.kind === "cell"
+      ? cellCharShape(inspect, address.table, address.row, address.col)
+      : cellCharShape(inspect, null),
+  );
 
   return (
     <div className="rl-status-left" data-testid="status-canvas-left">
       {pageCount > 1 ? (
         <span className="rl-zoom-ctl">
-          <button type="button" className="rl-zoom-btn" disabled={page <= 1}
+          <button
+            type="button"
+            className="rl-zoom-btn"
+            disabled={page <= 1}
             aria-label={wp3t("page_previous", language)}
-            onClick={() => setCanvasSlice({ page: page - 1 })}>‹</button>
+            onClick={() => setCanvasSlice({ page: page - 1 })}
+          >
+            ‹
+          </button>
           <span className="rl-status-item rl-num" data-testid="status-page-pos">
             {wp3t("status_page_pos", language, [page, pageCount])}
           </span>
-          <button type="button" className="rl-zoom-btn" disabled={page >= pageCount}
+          <button
+            type="button"
+            className="rl-zoom-btn"
+            disabled={page >= pageCount}
             aria-label={wp3t("page_next", language)}
-            onClick={() => setCanvasSlice({ page: page + 1 })}>›</button>
+            onClick={() => setCanvasSlice({ page: page + 1 })}
+          >
+            ›
+          </button>
         </span>
       ) : null}
-      <span className="rl-status-item rl-num" data-testid="status-cell-position">{position}</span>
+      <span className="rl-status-item rl-num" data-testid="status-cell-position">
+        {position}
+      </span>
       {seatText ? (
         <span className="rl-status-item" data-testid="status-seat">
           {seatText}
         </span>
       ) : null}
       {charShape ? (
-        <span className="rl-status-item rl-num" data-testid="status-char-shape"
-          title={wp3t("status_char_shape", language, [charShape])}>
+        <span
+          className="rl-status-item rl-num"
+          data-testid="status-char-shape"
+          title={wp3t("status_char_shape", language, [charShape])}
+        >
           {charShape}
         </span>
       ) : null}
@@ -512,8 +572,13 @@ export function CanvasStatusRight() {
   return (
     <div className="rl-status-right" data-testid="status-canvas-right">
       {session && rev ? (
-        <FontStatus key={`${session.sessionId}:${rev}`} sessionId={session.sessionId} rev={rev}
-          language={language} source={slice.rasterSource ?? "projection"} />
+        <FontStatus
+          key={`${session.sessionId}:${rev}`}
+          sessionId={session.sessionId}
+          rev={rev}
+          language={language}
+          source={slice.rasterSource ?? "projection"}
+        />
       ) : null}
 
       <div className="rl-zoom-ctl" data-testid="status-zoom">

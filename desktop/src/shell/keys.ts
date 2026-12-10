@@ -20,8 +20,13 @@
 import { useSyncExternalStore } from "react";
 
 export function overlayOpen(): boolean {
-  return typeof document !== "undefined" && Boolean(
-    document.querySelector('[aria-modal="true"]:not([hidden]), [role="menu"]:not([hidden]), dialog[open]'),
+  return (
+    typeof document !== "undefined" &&
+    Boolean(
+      document.querySelector(
+        '[aria-modal="true"]:not([hidden]), [role="menu"]:not([hidden]), dialog[open]',
+      ),
+    )
   );
 }
 
@@ -139,9 +144,32 @@ const CODE_ALIASES: Record<string, string> = {
 
 /** `KeyboardEvent.code` names accepted verbatim in chords (`Ctrl+Equal`). */
 const KNOWN_CODES = new Set([
-  "Equal", "Minus", "Comma", "Period", "Slash", "Semicolon", "Quote", "BracketLeft", "BracketRight",
-  "Backslash", "Backquote", "Enter", "Escape", "Tab", "Space", "Backspace", "Delete", "ArrowUp",
-  "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", "Insert",
+  "Equal",
+  "Minus",
+  "Comma",
+  "Period",
+  "Slash",
+  "Semicolon",
+  "Quote",
+  "BracketLeft",
+  "BracketRight",
+  "Backslash",
+  "Backquote",
+  "Enter",
+  "Escape",
+  "Tab",
+  "Space",
+  "Backspace",
+  "Delete",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  "Insert",
 ]);
 
 function keyToCode(raw: string): string {
@@ -179,10 +207,7 @@ export function parseStroke(text: string): Stroke {
 }
 
 export function parseChord(text: string): Stroke[] {
-  return text
-    .trim()
-    .split(/\s+/)
-    .map(parseStroke);
+  return text.trim().split(/\s+/).map(parseStroke);
 }
 
 export function strokeId(s: Stroke): string {
@@ -263,7 +288,17 @@ export function isEditableTarget(target: unknown): boolean {
   if (tag === "TEXTAREA" || tag === "SELECT") return true;
   if (tag === "INPUT") {
     const type = (el.type ?? "text").toLowerCase();
-    return !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file", "image"].includes(type);
+    return ![
+      "button",
+      "checkbox",
+      "radio",
+      "submit",
+      "reset",
+      "range",
+      "color",
+      "file",
+      "image",
+    ].includes(type);
   }
   if (typeof el.closest === "function") {
     try {
@@ -320,7 +355,8 @@ function compile(b: KeyBinding): Stroke[][] {
 /** Register a binding. Re-registering an id replaces it. Returns an unregister function. */
 export function register(binding: KeyBinding): () => void {
   if (!binding.id) throw new Error("keys: binding needs an id");
-  const entry: Entry = { binding, strokes: compile(binding), seq: (seq += 1) };
+  seq += 1;
+  const entry: Entry = { binding, strokes: compile(binding), seq };
   entries.set(binding.id, entry);
   changed();
   return () => {
@@ -435,7 +471,11 @@ export function conflicts(list: KeyBinding[] = allBindings()): ChordConflict[] {
   const out: ChordConflict[] = [];
   const flat: Array<{ id: string; when: string; profile: string; key: string; chord: string }> = [];
   for (const b of list) {
-    const when = isGlobal(b.when) ? "global" : typeof b.when === "function" ? `fn:${b.id}` : (b.when as string);
+    const when = isGlobal(b.when)
+      ? "global"
+      : typeof b.when === "function"
+        ? `fn:${b.id}`
+        : (b.when as string);
     const profile = b.profile ?? "standard";
     for (const chord of [...b.chords, ...(b.browserChords ?? [])]) {
       flat.push({ id: b.id, when, profile, key: chordId(chord), chord });
@@ -449,12 +489,18 @@ export function conflicts(list: KeyBinding[] = allBindings()): ChordConflict[] {
       if (a.id === b.id || a.profile !== b.profile) continue;
       const sameScope = a.when === b.when || a.when === "global" || b.when === "global";
       if (!sameScope) continue;
-      const clash = a.key === b.key || a.key.startsWith(`${b.key} `) || b.key.startsWith(`${a.key} `);
+      const clash =
+        a.key === b.key || a.key.startsWith(`${b.key} `) || b.key.startsWith(`${a.key} `);
       if (!clash) continue;
       const tag = [a.id, b.id].sort().join("|") + a.key;
       if (seen.has(tag)) continue;
       seen.add(tag);
-      out.push({ chord: a.chord, when: `${a.when}/${b.when}`, profile: a.profile, ids: [a.id, b.id] });
+      out.push({
+        chord: a.chord,
+        when: `${a.when}/${b.when}`,
+        profile: a.profile,
+        ids: [a.id, b.id],
+      });
     }
   }
   return out;
@@ -467,7 +513,9 @@ export function conflicts(list: KeyBinding[] = allBindings()): ChordConflict[] {
  * that their predicates really are exclusive in a given state.
  */
 export function activeConflicts(): ChordConflict[] {
-  const live = allBindings().filter((b) => isContextActive(b.when) && (b.profile ?? "standard") === "standard");
+  const live = allBindings().filter(
+    (b) => isContextActive(b.when) && (b.profile ?? "standard") === "standard",
+  );
   const byChord = new Map<string, string[]>();
   for (const b of live) {
     for (const chord of activeChords(b)) {
@@ -477,7 +525,12 @@ export function activeConflicts(): ChordConflict[] {
   }
   return [...byChord.entries()]
     .filter(([, ids]) => new Set(ids).size > 1)
-    .map(([chord, ids]) => ({ chord, when: "active", profile: "standard", ids: [...new Set(ids)] }));
+    .map(([chord, ids]) => ({
+      chord,
+      when: "active",
+      profile: "standard",
+      ids: [...new Set(ids)],
+    }));
 }
 
 function strokeEq(a: Stroke, b: Stroke): boolean {
@@ -495,7 +548,10 @@ function seqStartsWith(chord: Stroke[], prefix: Stroke[]): boolean {
  */
 export function dispatch(e: KeyEventLike, now: number = Date.now()): boolean {
   if (isComposingEvent(e)) return false;
-  if (["Control", "Shift", "Alt", "Meta"].includes(e.key ?? "") || /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$/.test(e.code)) {
+  if (
+    ["Control", "Shift", "Alt", "Meta"].includes(e.key ?? "") ||
+    /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$/.test(e.code)
+  ) {
     return false;
   }
   const stroke = strokeFromEvent(e);

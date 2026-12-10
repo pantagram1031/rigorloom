@@ -1,10 +1,5 @@
 import { useState } from "react";
-import {
-  closeOpenDialog,
-  loadCorpusFiles,
-  openPath,
-  openUploadedFile,
-} from "../actions";
+import { closeOpenDialog, loadCorpusFiles, openPath, openUploadedFile } from "../actions";
 import { t } from "../i18n/vocabulary";
 import { useWorkspace } from "../store";
 
@@ -49,6 +44,7 @@ export function BrowserOpenDialog() {
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: backdrop closes dialog on outside click; Escape closes via keyboard
     <div
       className="dialog-backdrop"
       role="presentation"

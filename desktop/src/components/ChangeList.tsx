@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-} from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import {
   exportApplied,
@@ -31,11 +25,7 @@ import {
   isSupersededApproval,
 } from "../workspace/trust";
 import type { UiLanguage } from "../types";
-import type {
-  IndexedChange,
-  ReviewGuardSummary,
-  RowGuardAudit,
-} from "../workspace/guardHelper";
+import type { IndexedChange, ReviewGuardSummary, RowGuardAudit } from "../workspace/guardHelper";
 import { ChangeRow } from "./ChangeRow";
 import { DetailDisclosure } from "./DetailDisclosure";
 
@@ -73,9 +63,7 @@ export function ChangeList({
   onConfirmReturn,
 }: ChangeListProps) {
   const draft = useWorkspace((s) => s.draft);
-  const session = useWorkspace(
-    (s) => s.sessions.find((x) => x.sessionId === sessionId) ?? null,
-  );
+  const session = useWorkspace((s) => s.sessions.find((x) => x.sessionId === sessionId) ?? null);
   const inspect = useWorkspace((s) => s.inspects[sessionId] ?? null);
   const render = useWorkspace((s) => s.render);
   const geometry = useWorkspace((s) => s.geometry);
@@ -100,9 +88,12 @@ export function ChangeList({
   const listRef = useRef<HTMLUListElement | null>(null);
 
   const sessionOutcome = applyOutcomes?.[sessionId];
-  const activeApplied = sessionOutcome?.applied ?? (applied?.sessionId === sessionId ? applied : null);
-  const activeRecovery = sessionOutcome?.recovery ?? (draft.sessionId === sessionId ? recovery : null);
-  const activeApplyError = sessionOutcome?.error ?? (draft.sessionId === sessionId ? applyError : null);
+  const activeApplied =
+    sessionOutcome?.applied ?? (applied?.sessionId === sessionId ? applied : null);
+  const activeRecovery =
+    sessionOutcome?.recovery ?? (draft.sessionId === sessionId ? recovery : null);
+  const activeApplyError =
+    sessionOutcome?.error ?? (draft.sessionId === sessionId ? applyError : null);
   const workspaceState = useWorkspace((s) => s);
   const exportRunId = activeApplied?.runId ?? head?.runId ?? null;
   const exportRevNum = revisionNumberFor(workspaceState, sessionId, exportRunId) ?? 1;
@@ -144,7 +135,10 @@ export function ChangeList({
     changes.length > 0 && !canApprove && !busy && !isStale
       ? approveBlockedReason(
           {
-            hardCount: hardCount > 0 ? hardCount : (draft.validation?.hard.length ?? 0) - (behindHead ? 1 : 0),
+            hardCount:
+              hardCount > 0
+                ? hardCount
+                : (draft.validation?.hard.length ?? 0) - (behindHead ? 1 : 0),
             returnedCount: returnedOps.length,
             behindHead: behindHead !== null,
           },
@@ -208,8 +202,7 @@ export function ChangeList({
   const appliedGuard = appliedPlanId ? (approvedGuard[appliedPlanId] ?? null) : null;
   const appliedGuardCount = appliedGuard ? guardWarningCount(appliedGuard) : 0;
   const appliedChecksOpen =
-    activeApplied?.checks?.acceptance === false ||
-    (!activeApplied && head?.acceptance === false);
+    activeApplied?.checks?.acceptance === false || (!activeApplied && head?.acceptance === false);
 
   return (
     <aside
@@ -355,7 +348,10 @@ export function ChangeList({
         ) : null}
 
         {behindHead && changes.length > 0 ? (
-          <div className="change-banner change-banner--warn" data-testid="review-behind-head-banner">
+          <div
+            className="change-banner change-banner--warn"
+            data-testid="review-behind-head-banner"
+          >
             <p className="change-banner-text">
               {behindHeadMessage(behindHead, revisionOf, language)}
             </p>

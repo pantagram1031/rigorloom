@@ -60,7 +60,8 @@ function lineStyle({ line, sizePt }: Pick<Placement, "line" | "sizePt">): CSSPro
   const { x, y, w, h } = rectPt(line.rect);
   const fontSize = engineLineFontSizePx(line, sizePt);
   return {
-    left: x * PX_PER_PT, top: y * PX_PER_PT,
+    left: x * PX_PER_PT,
+    top: y * PX_PER_PT,
     width: Math.max(line.vertical ? 20 : 28, w * PX_PER_PT),
     minHeight: Math.max(fontSize, h * PX_PER_PT),
     writingMode: line.vertical ? "vertical-rl" : undefined,
@@ -69,7 +70,15 @@ function lineStyle({ line, sizePt }: Pick<Placement, "line" | "sizePt">): CSSPro
 }
 
 export function useEngineEditOverlay({
-  sessionId, geometry, editable, isNarrow, settled, displayedEdits, inspect, hit, onCycleCell,
+  sessionId,
+  geometry,
+  editable,
+  isNarrow,
+  settled,
+  displayedEdits,
+  inspect,
+  hit,
+  onCycleCell,
 }: {
   sessionId: string;
   geometry: EngineGeometry | null;
@@ -98,48 +107,66 @@ export function useEngineEditOverlay({
   const baselineSizePt = inspect.summary?.baselineCharPr?.height_pt ?? null;
 
   const cellAt = edit?.kind === "cell" ? formatCellAddress(edit.table, edit.row, edit.col) : null;
-  const cellShape = edit?.kind === "cell"
-    ? cellCharShape(inspect, edit.table, edit.row, edit.col)
-    : null;
-  const leadSlotSet = edit?.kind === "cell" && edit.leadParas && edit.leadParas.length > 0
-    ? new Set(edit.leadParas)
-    : edit?.kind === "cell" && typeof edit.leadPara === "number"
-      ? new Set([edit.leadPara])
-      : null;
-  const allCellLines = cellAt ? geometry?.boxes.filter((box) => box.kind === "line" &&
-    (box.queueAddress ?? box.at)?.startsWith(`${cellAt}/p`)) ?? [] : [];
-  const cellLines = edit?.kind === "cell" && edit.readOnly
-    ? []
-    : leadSlotSet && cellAt
-      ? allCellLines.filter((box) => {
-          const addr = box.queueAddress ?? box.at ?? "";
-          const m = addr.slice(cellAt.length).match(/^\/p(\d+)(?:#L\d+)?$/);
-          return m ? leadSlotSet.has(Number(m[1])) : false;
-        })
-      : allCellLines;
+  const cellShape =
+    edit?.kind === "cell" ? cellCharShape(inspect, edit.table, edit.row, edit.col) : null;
+  const leadSlotSet =
+    edit?.kind === "cell" && edit.leadParas && edit.leadParas.length > 0
+      ? new Set(edit.leadParas)
+      : edit?.kind === "cell" && typeof edit.leadPara === "number"
+        ? new Set([edit.leadPara])
+        : null;
+  const allCellLines = cellAt
+    ? (geometry?.boxes.filter(
+        (box) => box.kind === "line" && (box.queueAddress ?? box.at)?.startsWith(`${cellAt}/p`),
+      ) ?? [])
+    : [];
+  const cellLines =
+    edit?.kind === "cell" && edit.readOnly
+      ? []
+      : leadSlotSet && cellAt
+        ? allCellLines.filter((box) => {
+            const addr = box.queueAddress ?? box.at ?? "";
+            const m = addr.slice(cellAt.length).match(/^\/p(\d+)(?:#L\d+)?$/);
+            return m ? leadSlotSet.has(Number(m[1])) : false;
+          })
+        : allCellLines;
   const pickedCellLine = cellLines.find((box) => box.at === hit?.lineAddress);
-  const fallbackCellBox = edit?.kind === "cell" && edit.readOnly && cellAt
-    ? geometry?.boxes.find((box) => box.kind === "cell" && (box.queueAddress ?? box.at) === cellAt)
-    : undefined;
+  const fallbackCellBox =
+    edit?.kind === "cell" && edit.readOnly && cellAt
+      ? geometry?.boxes.find(
+          (box) => box.kind === "cell" && (box.queueAddress ?? box.at) === cellAt,
+        )
+      : undefined;
   const cellLine = pickedCellLine ?? cellLines[0] ?? fallbackCellBox;
-  const queuedCell = edit?.kind === "cell" ? queuedCellOpAt(getState(), edit.table, edit.row, edit.col) : null;
+  const queuedCell =
+    edit?.kind === "cell" ? queuedCellOpAt(getState(), edit.table, edit.row, edit.col) : null;
   const cellValue = (queuedCell ? queuedCellText(queuedCell) : null) ?? edit?.before ?? "";
-  const placement: Placement | null = !editable || !geometry || !edit ? null
-    : edit.kind === "run" ? (paragraph ? {
-        ...paragraph,
-        sizePt: paragraph.sizePt ?? edit.sizePt ?? baselineSizePt,
-      } : null)
-      : !isNarrow && cellLine && cellAt && cellShape ? {
-          id: cellAt, line: cellLine, page: geometry.page,
-          face: cellShape.face,
-          sizePt: cellShape.sizePt,
-          caret: cellCaret(cellValue, pickedCellLine, hit, cellLines),
-        } : null;
-  const initial = edit?.kind === "run"
-    ? (edit.rangeText ?? edit.before).slice(edit.rangeStart, edit.rangeEnd)
-    : edit?.kind === "cell" && edit.readOnly && edit.readOnlyMessage
-      ? edit.readOnlyMessage
-      : cellValue;
+  const placement: Placement | null =
+    !editable || !geometry || !edit
+      ? null
+      : edit.kind === "run"
+        ? paragraph
+          ? {
+              ...paragraph,
+              sizePt: paragraph.sizePt ?? edit.sizePt ?? baselineSizePt,
+            }
+          : null
+        : !isNarrow && cellLine && cellAt && cellShape
+          ? {
+              id: cellAt,
+              line: cellLine,
+              page: geometry.page,
+              face: cellShape.face,
+              sizePt: cellShape.sizePt,
+              caret: cellCaret(cellValue, pickedCellLine, hit, cellLines),
+            }
+          : null;
+  const initial =
+    edit?.kind === "run"
+      ? (edit.rangeText ?? edit.before).slice(edit.rangeStart, edit.rangeEnd)
+      : edit?.kind === "cell" && edit.readOnly && edit.readOnlyMessage
+        ? edit.readOnlyMessage
+        : cellValue;
   if (edit && openedEditRef.current?.edit !== edit) {
     openedEditRef.current = { edit, value: initial };
   } else if (!edit) {
@@ -187,16 +214,18 @@ export function useEngineEditOverlay({
     };
   }, [cellAt, cellRunsState, edit, editable, geometry, knownCellRuns, sessionId]);
 
-  const rawRuns = edit?.kind === "cell"
-    ? knownCellRuns ??
-      (cellRunsState?.id === cellAt && cellRunsState?.rev === geometry?.rev
-        ? cellRunsState.runs
-        : edit.runs)
-    : edit?.kind === "run"
-      ? paragraph?.runs
-      : undefined;
+  const rawRuns =
+    edit?.kind === "cell"
+      ? (knownCellRuns ??
+        (cellRunsState?.id === cellAt && cellRunsState?.rev === geometry?.rev
+          ? cellRunsState.runs
+          : edit.runs))
+      : edit?.kind === "run"
+        ? paragraph?.runs
+        : undefined;
   const editorRuns = editorRunsForInitial(rawRuns, openedValue);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset edit refs whenever activeId changes
   useEffect(() => {
     latestValue.current = null;
     lastSubmitted.current = null;
@@ -205,7 +234,13 @@ export function useEngineEditOverlay({
   useEffect(() => {
     if (!settled || !geometry || pending.length === 0) return;
     const submitted = lastSubmitted.current;
-    if (submitted && !submitted.idle && submitted.page === geometry.page && submitted.id === activeId && latestValue.current === submitted.value) {
+    if (
+      submitted &&
+      !submitted.idle &&
+      submitted.page === geometry.page &&
+      submitted.id === activeId &&
+      latestValue.current === submitted.value
+    ) {
       cancelEdit();
     }
     setPending((items) => items.filter((item) => item.page !== geometry.page));
@@ -221,8 +256,10 @@ export function useEngineEditOverlay({
     const runId = headCandidate(state)?.runId ?? null;
     const intent = state.editIntentGeneration + 1;
     setState({ editIntentGeneration: intent });
-    const stillCurrent = () => getState().activeSessionId === sessionId &&
-      getState().editIntentGeneration === intent && geometryRef.current === geometry;
+    const stillCurrent = () =>
+      getState().activeSessionId === sessionId &&
+      getState().editIntentGeneration === intent &&
+      geometryRef.current === geometry;
     try {
       const { subject, regions } = await readRegion(sessionId, [{ atPara }], runId);
       if (!stillCurrent()) return;
@@ -233,7 +270,9 @@ export function useEngineEditOverlay({
       }
       const runs = baseRuns.map((run) => ({
         ...run,
-        text: displayedEdits.find((op) => op.at === `p${atPara}` && op.run === run.index)?.text ?? run.text,
+        text:
+          displayedEdits.find((op) => op.at === `p${atPara}` && op.run === run.index)?.text ??
+          run.text,
       }));
       const caret = utf16(line.text, point.lineOffset ?? 0);
       const located = locateSpanInRuns(line.text, runs, caret);
@@ -244,13 +283,17 @@ export function useEngineEditOverlay({
       const run = baseRuns.find((item) => item.index === located.run);
       if (!run) return true;
       const queued = queuedRunOpAt(getState(), atPara, run.index);
-      const runCaret = Math.max(0, Math.min(caret - located.spanOffset, located.rangeEnd - located.rangeStart));
+      const runCaret = Math.max(
+        0,
+        Math.min(caret - located.spanOffset, located.rangeEnd - located.rangeStart),
+      );
       const [x, y, w, h] = line.rect;
       const runStart = [...line.text.slice(0, located.spanOffset)].length;
       const firstX = line.xs?.[runStart] ?? x;
       const runSizePt = run.charpr_height_pt ?? baselineSizePt;
       setParagraph({
-        id: `p${atPara}#${run.index}`, page: geometry.page,
+        id: `p${atPara}#${run.index}`,
+        page: geometry.page,
         line: { ...line, rect: [firstX, y, Math.max(0, x + w - firstX), h] },
         face: run.charpr_face?.hangul ?? baselineFace,
         sizePt: runSizePt,
@@ -259,11 +302,22 @@ export function useEngineEditOverlay({
       });
       setState({
         selection: { kind: "paragraph", atPara },
-        inlineEdit: { kind: "run", atPara, run: run.index, before: queued?.before ?? run.text,
-          opId: queued?.opId ?? null, caret: runCaret, spanIndex: Number(match[2]),
+        inlineEdit: {
+          kind: "run",
+          atPara,
+          run: run.index,
+          before: queued?.before ?? run.text,
+          opId: queued?.opId ?? null,
+          caret: runCaret,
+          spanIndex: Number(match[2]),
           sizePt: runSizePt ?? undefined,
-          runId, documentSha256: geometry.rev, rangeText: located.runText, rangeStart: located.rangeStart,
-          rangeEnd: located.rangeEnd, offsetUnit: located.offsetUnit },
+          runId,
+          documentSha256: geometry.rev,
+          rangeText: located.runText,
+          rangeStart: located.rangeStart,
+          rangeEnd: located.rangeEnd,
+          offsetUnit: located.offsetUnit,
+        },
       });
     } catch {
       if (stillCurrent()) notifyParagraphNotEditable();
@@ -274,8 +328,14 @@ export function useEngineEditOverlay({
   const submit = (value: string, keepOpen: boolean) => {
     const state = getState();
     const head = headCandidate(state)?.sha256 ?? activeSession(state)?.source.sha256;
-    if (!placement || !edit || state.inlineEdit !== edit || state.activeSessionId !== sessionId ||
-        geometry?.rev !== head) return false;
+    if (
+      !placement ||
+      !edit ||
+      state.inlineEdit !== edit ||
+      state.activeSessionId !== sessionId ||
+      geometry?.rev !== head
+    )
+      return false;
     if (edit.kind === "cell" && edit.readOnly) {
       if (!keepOpen) cancelEdit();
       return false;
@@ -294,41 +354,57 @@ export function useEngineEditOverlay({
     return true;
   };
 
-  const editor = placement && edit ? (
-    <SeatEditor
-      key={placement.id}
-      value={initial}
-      runs={editorRuns}
-      caret={placement.caret}
-      multiline={edit.kind === "cell" && edit.multiline}
-      allowMultiline={edit.kind === "cell" && !edit.readOnly}
-      readOnly={edit.kind === "cell" && Boolean(edit.readOnly)}
-      readOnlyMessage={edit.kind === "cell" ? edit.readOnlyMessage : undefined}
-      onMultilineChange={setInlineEditMultiline}
-      fontCategory={resolvePageFontCategory(placement.face)}
-      fontFace={placement.face}
-      className="rl-seat-input rl-engine-edit"
-      style={lineStyle(placement)}
-      onValueChange={(value) => { latestValue.current = value; }}
-      onCompositionStart={() => { latestValue.current = null; }}
-      onIdleCommit={edit.kind === "cell" && edit.readOnly ? undefined : (value) => submit(value, true)}
-      onCommit={(value) => submit(value, false)}
-      onCycleBlank={edit.kind === "cell" ? (dir, value) => {
-        if (!edit.readOnly && !submit(value, false)) return false;
-        onCycleCell(edit.table, edit.row, edit.col, dir);
-        return true;
-      } : undefined}
-      onCancel={cancelEdit}
-    />
-  ) : null;
+  const editor =
+    placement && edit ? (
+      <SeatEditor
+        key={placement.id}
+        value={initial}
+        runs={editorRuns}
+        caret={placement.caret}
+        multiline={edit.kind === "cell" && edit.multiline}
+        allowMultiline={edit.kind === "cell" && !edit.readOnly}
+        readOnly={edit.kind === "cell" && Boolean(edit.readOnly)}
+        readOnlyMessage={edit.kind === "cell" ? edit.readOnlyMessage : undefined}
+        onMultilineChange={setInlineEditMultiline}
+        fontCategory={resolvePageFontCategory(placement.face)}
+        fontFace={placement.face}
+        className="rl-seat-input rl-engine-edit"
+        style={lineStyle(placement)}
+        onValueChange={(value) => {
+          latestValue.current = value;
+        }}
+        onCompositionStart={() => {
+          latestValue.current = null;
+        }}
+        onIdleCommit={
+          edit.kind === "cell" && edit.readOnly ? undefined : (value) => submit(value, true)
+        }
+        onCommit={(value) => submit(value, false)}
+        onCycleBlank={
+          edit.kind === "cell"
+            ? (dir, value) => {
+                if (!edit.readOnly && !submit(value, false)) return false;
+                onCycleCell(edit.table, edit.row, edit.col, dir);
+                return true;
+              }
+            : undefined
+        }
+        onCancel={cancelEdit}
+      />
+    ) : null;
 
   return {
     editor,
     beginParagraph,
-    pending: pending.filter((item) => !settled && item.page === geometry?.page && item.id !== activeId)
+    pending: pending
+      .filter((item) => !settled && item.page === geometry?.page && item.id !== activeId)
       .map((item) => (
-        <span className="rl-seat-input rl-engine-edit rl-engine-edit-pending" data-testid="engine-edit-pending"
-          key={item.id} style={{ ...lineStyle(item), fontFamily: pendingFontFamily(item.face) }}>
+        <span
+          className="rl-seat-input rl-engine-edit rl-engine-edit-pending"
+          data-testid="engine-edit-pending"
+          key={item.id}
+          style={{ ...lineStyle(item), fontFamily: pendingFontFamily(item.face) }}
+        >
           {item.value}
         </span>
       )),
@@ -336,7 +412,12 @@ export function useEngineEditOverlay({
   };
 }
 
-function cellCaret(value: string, line: EngineBox | undefined, hit: PageHitResult | null, lines: EngineBox[]) {
+function cellCaret(
+  value: string,
+  line: EngineBox | undefined,
+  hit: PageHitResult | null,
+  lines: EngineBox[],
+) {
   if (!line || !hit || !line.at || !value) return "end";
   const index = lines.indexOf(line);
   const before = lines.slice(0, index).reduce((text, entry, i) => {
@@ -345,5 +426,7 @@ function cellCaret(value: string, line: EngineBox | undefined, hit: PageHitResul
     return text + (entry.text ?? "") + separator;
   }, "");
   const prefix = before + (line.text ?? "");
-  return value.startsWith(prefix) ? before.length + utf16(line.text ?? "", hit.lineOffset ?? 0) : "end";
+  return value.startsWith(prefix)
+    ? before.length + utf16(line.text ?? "", hit.lineOffset ?? 0)
+    : "end";
 }

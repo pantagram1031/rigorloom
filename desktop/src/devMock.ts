@@ -114,9 +114,7 @@ function call(method: string, params: Record<string, unknown>): unknown {
         row?: number;
         col?: number;
       }>;
-      const keys = new Set(
-        wanted.map((r) => `${r.table ?? 0}:${r.row}:${r.col}`),
-      );
+      const keys = new Set(wanted.map((r) => `${r.table ?? 0}:${r.row}:${r.col}`));
       const regions = fixture.regions.filter(
         (r) => !r.addr || keys.has(`${r.table ?? 0}:${r.addr.row}:${r.addr.col}`),
       );

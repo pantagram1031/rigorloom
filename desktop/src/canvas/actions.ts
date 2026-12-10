@@ -68,7 +68,7 @@ function resolveCellLeadInfo(
   const leadPara =
     typeof rawLead === "number" && Number.isInteger(rawLead) && rawLead >= 0
       ? rawLead
-      : leadParas[0] ?? null;
+      : (leadParas[0] ?? null);
   return { hasObject: true, leadPara, leadParas };
 }
 
@@ -93,25 +93,42 @@ export function beginCellEditV2(
 ): boolean {
   const state = getState();
   const sessionId = state.activeSessionId;
-  const inspect = options?.inspect ?? (sessionId ? state.inspects[sessionId] ?? null : null);
-  const texts = activeHeadTexts(state) ?? options?.texts ?? (sessionId ? state.texts[sessionId] ?? [] : []);
+  const inspect = options?.inspect ?? (sessionId ? (state.inspects[sessionId] ?? null) : null);
+  const texts =
+    activeHeadTexts(state) ?? options?.texts ?? (sessionId ? (state.texts[sessionId] ?? []) : []);
   const queued = queuedCellOpAt(state, table, row, col);
   const key = cellKey(table, row, col);
   // Until the cell's text is read, only the graph's cut-short preview is
   // known. An editor opened on it would write that preview back over the
   // rest of the cell, so the editor opens once the whole text is read.
-  const cellRegion = texts.find((r) => (r.table ?? 0) === table &&
-    r.addr?.row === row && r.addr?.col === col);
+  const cellRegion = texts.find(
+    (r) => (r.table ?? 0) === table && r.addr?.row === row && r.addr?.col === col,
+  );
   const hasRegionText = cellRegion?.text !== undefined;
-  if (options?.fullText === undefined && !queued && !hasRegionText && sessionId &&
-      graphCellAt(inspect, table, row, col)?.truncated) {
+  if (
+    options?.fullText === undefined &&
+    !queued &&
+    !hasRegionText &&
+    sessionId &&
+    graphCellAt(inspect, table, row, col)?.truncated
+  ) {
     setState({ selection: { kind: "cell", table, row, col } });
-    setCanvasSlice({ selectedSeatKey: key, statusNotice: wp3t("cell_text_loading", state.language) });
+    setCanvasSlice({
+      selectedSeatKey: key,
+      statusNotice: wp3t("cell_text_loading", state.language),
+    });
     void readCellRegion(sessionId, table, row, col).then((region) => {
       const now = getState();
       const sel = now.selection;
-      if (now.activeSessionId !== sessionId || now.inlineEdit || sel?.kind !== "cell" ||
-          sel.table !== table || sel.row !== row || sel.col !== col) return;
+      if (
+        now.activeSessionId !== sessionId ||
+        now.inlineEdit ||
+        sel?.kind !== "cell" ||
+        sel.table !== table ||
+        sel.row !== row ||
+        sel.col !== col
+      )
+        return;
       if (region === null) {
         setCanvasSlice({ statusNotice: wp3t("cell_text_unread", now.language) });
         return;
@@ -130,7 +147,7 @@ export function beginCellEditV2(
     options?.fullText ??
     (queued?.kind === "replace_at_cell" && queued.run !== undefined
       ? legacyActions.seatText(inspect, texts, table, row, col)
-      : queued?.before ?? legacyActions.seatText(inspect, texts, table, row, col));
+      : (queued?.before ?? legacyActions.seatText(inspect, texts, table, row, col)));
   const isStatic = !seat;
   const multiline =
     Boolean(options?.multiline) ||
@@ -186,8 +203,9 @@ async function readCellRegion(
   try {
     const runId = headCandidate(getState())?.runId ?? null;
     const { regions } = await readRegion(sessionId, [{ table, row, col }], runId);
-    const region = regions.find((item) => (item.table ?? 0) === table &&
-      item.addr?.row === row && item.addr?.col === col);
+    const region = regions.find(
+      (item) => (item.table ?? 0) === table && item.addr?.row === row && item.addr?.col === col,
+    );
     return typeof region?.text === "string" ? { text: region.text, runs: region.runs } : null;
   } catch {
     return null;
@@ -208,9 +226,17 @@ async function cellRunEdit(
   if (!sessionId || before.includes("\n") || after.includes("\n")) return { kind: "none" };
   try {
     const runId = headCandidate(getState())?.runId ?? null;
-    const { regions } = await readRegion(sessionId, [{ table: edit.table, row: edit.row, col: edit.col }], runId);
-    const region = regions.find((item) => (item.table ?? 0) === edit.table &&
-      item.addr?.row === edit.row && item.addr?.col === edit.col);
+    const { regions } = await readRegion(
+      sessionId,
+      [{ table: edit.table, row: edit.row, col: edit.col }],
+      runId,
+    );
+    const region = regions.find(
+      (item) =>
+        (item.table ?? 0) === edit.table &&
+        item.addr?.row === edit.row &&
+        item.addr?.col === edit.col,
+    );
     return resolveCellRunEdit(before, after, region?.runs ?? []);
   } catch {
     return { kind: "none" };
@@ -252,7 +278,7 @@ export async function commitCellEditV2(
   }
 
   const sessionId = state.activeSessionId;
-  const inspect = options?.inspect ?? (sessionId ? state.inspects[sessionId] ?? null : null);
+  const inspect = options?.inspect ?? (sessionId ? (state.inspects[sessionId] ?? null) : null);
   const seat = legacyActions.seatAt(inspect, edit.table, edit.row, edit.col);
   const leadInfo = resolveCellLeadInfo(inspect, edit.table, edit.row, edit.col);
   const leadPara = edit.leadPara !== undefined ? edit.leadPara : leadInfo.leadPara;
@@ -261,8 +287,7 @@ export async function commitCellEditV2(
   }
   const resolvedCharPr = autoCharPr(seat, edit.charPr);
   const classification = classifyCellEditMode(before, nextValue);
-  const opId =
-    edit.opId ?? `op-t${edit.table}r${edit.row}c${edit.col}`;
+  const opId = edit.opId ?? `op-t${edit.table}r${edit.row}c${edit.col}`;
 
   let nextOp: QueuedOp;
   let modeLabelKey: CommitCellEditResult["modeLabelKey"];
@@ -301,44 +326,46 @@ export async function commitCellEditV2(
       before,
       origin: "user",
     };
-  } else if ((runEdit = await cellRunEdit(sessionId, edit, before, nextValue)).kind === "run") {
-    // A cell whose text is split into runs of different character shapes: only
-    // the run that changed is rewritten, so the others keep their shapes.
-    modeLabelKey = "replace_at_cell:replace";
-    nextOp = {
-      opId,
-      kind: "replace_at_cell",
-      table: edit.table,
-      row: edit.row,
-      col: edit.col,
-      run: runEdit.run,
-      text: runEdit.text,
-      mode: "replace",
-      expect: runEdit.runText,
-      ...(resolvedCharPr ? { charPr: resolvedCharPr } : {}),
-      before,
-      runStart: runEdit.runStart,
-      origin: "user",
-    };
   } else {
-    const isAppend =
-      classification.mode === "append" && nextValue.startsWith(before);
-    const opMode = isAppend ? "append" : "replace";
-    const opText = isAppend ? nextValue.slice(before.length) : nextValue;
-    modeLabelKey = isAppend ? "replace_at_cell:append" : "replace_at_cell:replace";
-    nextOp = {
-      opId,
-      kind: "replace_at_cell",
-      table: edit.table,
-      row: edit.row,
-      col: edit.col,
-      text: opText,
-      mode: opMode,
-      ...(before ? { expect: before } : {}),
-      ...(resolvedCharPr ? { charPr: resolvedCharPr } : {}),
-      before,
-      origin: "user",
-    };
+    runEdit = await cellRunEdit(sessionId, edit, before, nextValue);
+    if (runEdit.kind === "run") {
+      // A cell whose text is split into runs of different character shapes: only
+      // the run that changed is rewritten, so the others keep their shapes.
+      modeLabelKey = "replace_at_cell:replace";
+      nextOp = {
+        opId,
+        kind: "replace_at_cell",
+        table: edit.table,
+        row: edit.row,
+        col: edit.col,
+        run: runEdit.run,
+        text: runEdit.text,
+        mode: "replace",
+        expect: runEdit.runText,
+        ...(resolvedCharPr ? { charPr: resolvedCharPr } : {}),
+        before,
+        runStart: runEdit.runStart,
+        origin: "user",
+      };
+    } else {
+      const isAppend = classification.mode === "append" && nextValue.startsWith(before);
+      const opMode = isAppend ? "append" : "replace";
+      const opText = isAppend ? nextValue.slice(before.length) : nextValue;
+      modeLabelKey = isAppend ? "replace_at_cell:append" : "replace_at_cell:replace";
+      nextOp = {
+        opId,
+        kind: "replace_at_cell",
+        table: edit.table,
+        row: edit.row,
+        col: edit.col,
+        text: opText,
+        mode: opMode,
+        ...(before ? { expect: before } : {}),
+        ...(resolvedCharPr ? { charPr: resolvedCharPr } : {}),
+        before,
+        origin: "user",
+      };
+    }
   }
 
   const queued = await queueCanvasEdit(nextOp, sessionId);
@@ -352,7 +379,11 @@ export async function commitCellEditV2(
   };
 }
 
-export async function commitEngineRunEdit(value: string, text: string, keepOpen: boolean): Promise<void> {
+export async function commitEngineRunEdit(
+  value: string,
+  text: string,
+  keepOpen: boolean,
+): Promise<void> {
   const state = getState();
   const edit = state.inlineEdit;
   if (edit?.kind !== "run") return;
@@ -366,10 +397,18 @@ export async function commitEngineRunEdit(value: string, text: string, keepOpen:
     if (queued) await legacyActions.undoQueuedOp(queued.opId);
     return;
   }
-  await queueCanvasEdit({
-    kind: "set_run", opId: queued?.opId ?? `op-p${edit.atPara}r${edit.run}`,
-    atPara: edit.atPara, run: edit.run, text, before: edit.before, origin: "user",
-  }, state.activeSessionId);
+  await queueCanvasEdit(
+    {
+      kind: "set_run",
+      opId: queued?.opId ?? `op-p${edit.atPara}r${edit.run}`,
+      atPara: edit.atPara,
+      run: edit.run,
+      text,
+      before: edit.before,
+      origin: "user",
+    },
+    state.activeSessionId,
+  );
 }
 
 /**
@@ -389,10 +428,7 @@ export function clearCanvasStatusNotice(): void {
  * the per-document decision undo stack. Accepting advances selection to the next
  * undecided change (`D1 §3(c) 7`).
  */
-export function decideCanvasItem(
-  itemId: string,
-  decision: CanvasChangeDecision,
-): void {
+export function decideCanvasItem(itemId: string, decision: CanvasChangeDecision): void {
   const changes = getPublishedChanges();
   const target = changes.find((c) => c.id === itemId);
   if (!target || (target.isStale && decision !== "pending") || target.decision === decision) return;
@@ -400,7 +436,8 @@ export function decideCanvasItem(
   recordCanvasDecisions([target], decision);
   if (decision === "accepted") {
     const idx = changes.indexOf(target);
-    const next = changes.slice(idx + 1).find((c) => c.decision === "pending") ??
+    const next =
+      changes.slice(idx + 1).find((c) => c.decision === "pending") ??
       changes.slice(0, idx).find((c) => c.decision === "pending");
     if (next) canvas.select(next.id);
   }
@@ -492,9 +529,12 @@ async function queueCanvasEdit(op: QueuedOp, sessionId: string | null): Promise<
   // The runtime proposal settles asynchronously. The store publishes the queue
   // before that request, so selection and its decision stay with this edit.
   const state = getState();
-  const queued = op.kind === "fill_cell" || op.kind === "replace_at_cell"
-    ? queuedCellOpAt(state, op.table, op.row, op.col)
-    : op.kind === "set_run" ? queuedRunOpAt(state, op.atPara, op.run) : null;
+  const queued =
+    op.kind === "fill_cell" || op.kind === "replace_at_cell"
+      ? queuedCellOpAt(state, op.table, op.row, op.col)
+      : op.kind === "set_run"
+        ? queuedRunOpAt(state, op.atPara, op.run)
+        : null;
   if (sessionId && queued) {
     setCanvasSlice({ selectedChangeId: queued.opId }, sessionId);
   }
@@ -506,7 +546,12 @@ async function replaceMatchText(match: FindMatchItem, after: string): Promise<bo
   const sessionId = state.activeSessionId;
   if (!sessionId || after === match.text) return false;
 
-  if (match.targetType === "cell" && match.table !== undefined && match.row !== undefined && match.col !== undefined) {
+  if (
+    match.targetType === "cell" &&
+    match.table !== undefined &&
+    match.row !== undefined &&
+    match.col !== undefined
+  ) {
     const { table, row, col } = match;
     const queued = queuedCellOpAt(state, table, row, col);
     const inspect = state.inspects[sessionId] ?? null;
@@ -524,41 +569,59 @@ async function replaceMatchText(match: FindMatchItem, after: string): Promise<bo
     // A replacement under a printed label keeps the label (T274).
     const underLabel = seat ? null : belowLabelEditAt(inspect, table, row, col, before, after);
     if (underLabel) {
-      await queueCanvasEdit({
-        opId: `op-find-t${table}r${row}c${col}`,
-        kind: "fill_cell",
-        table, row, col,
-        text: underLabel.text,
-        belowLabel: underLabel.belowLabel,
-        before,
-        origin: "user",
-      }, sessionId);
+      await queueCanvasEdit(
+        {
+          opId: `op-find-t${table}r${row}c${col}`,
+          kind: "fill_cell",
+          table,
+          row,
+          col,
+          text: underLabel.text,
+          belowLabel: underLabel.belowLabel,
+          before,
+          origin: "user",
+        },
+        sessionId,
+      );
       return true;
     }
-    await queueCanvasEdit({
-      opId: `op-find-t${table}r${row}c${col}`,
-      table, row, col, text: after, before,
-      origin: "user",
-      ...(charPr ? { charPr } : {}),
-      ...(before
-        ? { kind: "replace_at_cell", mode: "replace", expect: before }
-        : { kind: "fill_cell", ...(after.includes("\n") ? { lines: after.split(/\r?\n/) } : {}) }),
-    }, sessionId);
+    await queueCanvasEdit(
+      {
+        opId: `op-find-t${table}r${row}c${col}`,
+        table,
+        row,
+        col,
+        text: after,
+        before,
+        origin: "user",
+        ...(charPr ? { charPr } : {}),
+        ...(before
+          ? { kind: "replace_at_cell", mode: "replace", expect: before }
+          : {
+              kind: "fill_cell",
+              ...(after.includes("\n") ? { lines: after.split(/\r?\n/) } : {}),
+            }),
+      },
+      sessionId,
+    );
     return true;
   }
 
   if (match.targetType === "para" && match.atPara !== undefined) {
     const run = match.run ?? 0;
     const queued = queuedRunOpAt(state, match.atPara, run);
-    await queueCanvasEdit({
-      opId: `op-find-p${match.atPara}r${run}`,
-      kind: "set_run",
-      atPara: match.atPara,
-      run,
-      text: after,
-      before: queued?.before ?? match.text,
-      origin: "user",
-    }, sessionId);
+    await queueCanvasEdit(
+      {
+        opId: `op-find-p${match.atPara}r${run}`,
+        kind: "set_run",
+        atPara: match.atPara,
+        run,
+        text: after,
+        before: queued?.before ?? match.text,
+        origin: "user",
+      },
+      sessionId,
+    );
     return true;
   }
 
@@ -598,12 +661,19 @@ export async function replaceAllFindMatches(
 
   for (const match of matches) {
     if (getState().activeSessionId !== sessionId) break;
-    const target = match.targetType === "cell"
-      ? cellKey(match.table ?? 0, match.row ?? 0, match.col ?? 0)
-      : `p:${match.atPara}#${match.run ?? 0}`;
+    const target =
+      match.targetType === "cell"
+        ? cellKey(match.table ?? 0, match.row ?? 0, match.col ?? 0)
+        : `p:${match.atPara}#${match.run ?? 0}`;
     if (seen.has(target)) continue;
     seen.add(target);
-    if (await replaceMatchText(match, match.text.replace(pattern, () => replacement))) count += 1;
+    if (
+      await replaceMatchText(
+        match,
+        match.text.replace(pattern, () => replacement),
+      )
+    )
+      count += 1;
   }
   return count;
 }

@@ -71,9 +71,14 @@ function RowImpl({ item, selected, lang, locked }: RowProps) {
   };
 
   const stateText =
-    item.decision === "accepted" ? tp("wp4_decision_accepted", lang) : item.decision === "rejected" ? tp("wp4_decision_rejected", lang) : null;
+    item.decision === "accepted"
+      ? tp("wp4_decision_accepted", lang)
+      : item.decision === "rejected"
+        ? tp("wp4_decision_rejected", lang)
+        : null;
 
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: change list rows expose aria-selected for CSS and test selectors
     <li
       ref={rowRef}
       className="rp-row"
@@ -84,9 +89,16 @@ function RowImpl({ item, selected, lang, locked }: RowProps) {
       data-locked={locked || undefined}
       aria-selected={selected}
       {...(isChangedFact(item) ? { "data-fact": "" } : {})}
-      {...(item.source === "agent" && item.decision === "pending" ? { "data-source": "agent" } : {})}
+      {...(item.source === "agent" && item.decision === "pending"
+        ? { "data-source": "agent" }
+        : {})}
     >
-      <button type="button" className="rp-row-head" onClick={() => select(item.id)} data-testid={`change-summary-${item.n}`}>
+      <button
+        type="button"
+        className="rp-row-head"
+        onClick={() => select(item.id)}
+        data-testid={`change-summary-${item.n}`}
+      >
         <span className="rp-row-line1">
           <span className="rp-row-n">{String(item.n).padStart(2, "0")}</span>
           <span className="rp-row-label">{item.label}</span>
@@ -106,10 +118,18 @@ function RowImpl({ item, selected, lang, locked }: RowProps) {
                 {tp("wp4_tag_fact", lang)}
               </span>
             ) : null}
-            {item.hard.length > 0 ? <span className="rp-tag rp-tag--attn">{tp("wp4_tag_hard", lang)}</span> : null}
-            {needsLook(item) && item.guard.status === "expected" ? <span className="rp-tag">{tp("wp4_tag_attn", lang)}</span> : null}
-            {hasNewValues(item) ? <span className="rp-tag">{tp("wp4_tag_new_values", lang)}</span> : null}
-            {item.guard.status === "not_checked" ? <span className="rp-tag">{tp("wp4_tag_not_checked", lang)}</span> : null}
+            {item.hard.length > 0 ? (
+              <span className="rp-tag rp-tag--attn">{tp("wp4_tag_hard", lang)}</span>
+            ) : null}
+            {needsLook(item) && item.guard.status === "expected" ? (
+              <span className="rp-tag">{tp("wp4_tag_attn", lang)}</span>
+            ) : null}
+            {hasNewValues(item) ? (
+              <span className="rp-tag">{tp("wp4_tag_new_values", lang)}</span>
+            ) : null}
+            {item.guard.status === "not_checked" ? (
+              <span className="rp-tag">{tp("wp4_tag_not_checked", lang)}</span>
+            ) : null}
             {stateText ? <span className="rp-row-state">{stateText}</span> : null}
           </span>
         </span>
@@ -122,7 +142,13 @@ function RowImpl({ item, selected, lang, locked }: RowProps) {
                 <span aria-hidden="true">−</span>
                 <span className="rp-diff-label">{tp("wp4_row_before", lang)}</span>
               </th>
-              <td>{item.before.trim() ? item.before : <span className="rp-dim">{tp("wp4_row_empty_value", lang)}</span>}</td>
+              <td>
+                {item.before.trim() ? (
+                  item.before
+                ) : (
+                  <span className="rp-dim">{tp("wp4_row_empty_value", lang)}</span>
+                )}
+              </td>
             </tr>
             <tr className="rp-diff-line rp-diff-line--after">
               <th scope="row">
@@ -140,7 +166,8 @@ function RowImpl({ item, selected, lang, locked }: RowProps) {
                     onKeyDown={onEditKey}
                     onBlur={() => void commit()}
                     aria-label={tp("wp4_row_after", lang)}
-                    data-testid="change-edit-input" title="Enter · Esc"
+                    data-testid="change-edit-input"
+                    title="Enter · Esc"
                   />
                 ) : item.kind === "delete" ? (
                   <span className="rp-dim">{tp("wp4_row_removed_value", lang)}</span>
@@ -151,7 +178,9 @@ function RowImpl({ item, selected, lang, locked }: RowProps) {
             </tr>
           </tbody>
         </table>
-        {selected && item.hard.length > 0 ? <p className="rp-row-reason rp-row-reason--full">{item.hard.join(" ")}</p> : null}
+        {selected && item.hard.length > 0 ? (
+          <p className="rp-row-reason rp-row-reason--full">{item.hard.join(" ")}</p>
+        ) : null}
         <div className="rp-row-actions">
           {item.decision === "rejected" ? (
             <button
@@ -229,6 +258,11 @@ export const ChangeItemRow = memo(RowImpl);
 export function requestEdit(itemId: string): void {
   const item = getPublishedChanges().find((change) => change.id === itemId);
   const cell = item?.cellKey?.match(/^c:(\d+):(\d+):(\d+)$/);
-  if (cell && item?.run === undefined && beginCellEditV2(Number(cell[1]), Number(cell[2]), Number(cell[3]))) return;
+  if (
+    cell &&
+    item?.run === undefined &&
+    beginCellEditV2(Number(cell[1]), Number(cell[2]), Number(cell[3]))
+  )
+    return;
   window.dispatchEvent(new CustomEvent("rigorloom:edit-change-fallback", { detail: { itemId } }));
 }

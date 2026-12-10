@@ -1,24 +1,11 @@
 import { useMemo } from "react";
 
 import { wp3t } from "../i18n/v2/wp3";
-import {
-  extractDocumentOutline,
-  type OutlineNode,
-} from "../model/page";
-import {
-  activeInspect,
-  activeSession,
-  activeDisplayText,
-  useWorkspace,
-} from "../store";
+import { extractDocumentOutline, type OutlineNode } from "../model/page";
+import { activeInspect, activeSession, activeDisplayText, useWorkspace } from "../store";
 import { buildRegionTextMap } from "../workspace/externalPlan";
 import { useCanvasChanges } from "../canvas/changes";
-import {
-  canvas,
-  scrollCanvasToTarget,
-  setCanvasSlice,
-  useCanvasSlice,
-} from "../canvas/controller";
+import { canvas, scrollCanvasToTarget, setCanvasSlice, useCanvasSlice } from "../canvas/controller";
 import "./panes.css";
 
 export function OutlinePane() {
@@ -54,9 +41,7 @@ export function OutlinePane() {
     if (node.cellKey) {
       setCanvasSlice({ selectedSeatKey: node.cellKey });
     }
-    const atPara = node.address?.startsWith("p")
-      ? Number(node.address.slice(1))
-      : null;
+    const atPara = node.address?.startsWith("p") ? Number(node.address.slice(1)) : null;
     scrollCanvasToTarget({
       itemId: node.itemIds[0] ?? null,
       cellKey: node.cellKey ?? null,
@@ -83,19 +68,15 @@ export function OutlinePane() {
               <div key={pageNum} className="rl-outline-page-group">
                 <div className="rl-pane-group-hdr rl-num">
                   {groupChangeCount > 0
-                    ? wp3t("outline_page_header_count", language, [
-                        pageNum,
-                        groupChangeCount,
-                      ])
+                    ? wp3t("outline_page_header_count", language, [pageNum, groupChangeCount])
                     : wp3t("outline_page_header", language, [pageNum])}
                 </div>
-                <ul className="rl-outline-list" role="list">
+                <ul className="rl-outline-list">
                   {groupNodes.map((node) => {
                     const isActive =
                       (slice.selectedChangeId !== null &&
                         node.itemIds.includes(slice.selectedChangeId)) ||
-                      (slice.selectedSeatKey !== null &&
-                        node.cellKey === slice.selectedSeatKey);
+                      (slice.selectedSeatKey !== null && node.cellKey === slice.selectedSeatKey);
 
                     return (
                       <li key={node.id} className="rl-outline-row">
@@ -113,6 +94,7 @@ export function OutlinePane() {
                             {node.hasFact ? (
                               <span
                                 className="rl-outline-dot rl-outline-dot--fact"
+                                role="img"
                                 data-fact="true"
                                 title={wp3t("mark_fact_changed", language)}
                                 aria-label={wp3t("mark_fact_changed", language)}

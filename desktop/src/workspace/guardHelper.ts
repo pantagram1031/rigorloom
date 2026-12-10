@@ -1,8 +1,5 @@
 import { useSyncExternalStore } from "react";
-import {
-  projectedAfterText,
-  projectionInverseSupport,
-} from "../agent/planProjection";
+import { projectedAfterText, projectionInverseSupport } from "../agent/planProjection";
 import { SLOT_PLACEHOLDER_MARKERS } from "../i18n/formTokens.ts";
 import { opKindLabel, t } from "../i18n/vocabulary";
 import type { Draft, QueuedOp } from "../store";
@@ -25,19 +22,9 @@ import {
   type FormInstructionContext,
 } from "./fieldLabels";
 
-export type GuardAuditState =
-  | "idle"
-  | "running"
-  | "ready"
-  | "invalid_plan"
-  | "unavailable";
+export type GuardAuditState = "idle" | "running" | "ready" | "invalid_plan" | "unavailable";
 
-export type RowGuardStatus =
-  | "none"
-  | "needs_fixes"
-  | "not_checked"
-  | "kept"
-  | "changed";
+export type RowGuardStatus = "none" | "needs_fixes" | "not_checked" | "kept" | "changed";
 
 export type ChangePreviewMode = "diff" | "before_only" | "after_only";
 
@@ -96,9 +83,7 @@ export function emptyReviewGuardSummary(
   };
 }
 
-function collectTableAnchorParas(
-  textMap: Record<string, RegionText>,
-): Map<number, number> {
+function collectTableAnchorParas(textMap: Record<string, RegionText>): Map<number, number> {
   const tableMinPara = new Map<number, number>();
   for (const region of Object.values(textMap)) {
     if (!region.addr || typeof region.at_para !== "number") continue;
@@ -171,10 +156,7 @@ export function isAuditableOp(op: QueuedOp): boolean {
   return false;
 }
 
-function matchesSlotPlaceholder(
-  compactBefore: string,
-  formCtx: FormInstructionContext,
-): boolean {
+function matchesSlotPlaceholder(compactBefore: string, formCtx: FormInstructionContext): boolean {
   if (!compactBefore) return false;
   if (SLOT_PLACEHOLDER_MARKERS.some((marker) => compactBefore.includes(marker))) {
     return true;
@@ -329,9 +311,7 @@ function classifyQueuedOp(
     ) {
       return {
         fieldLabel:
-          collapsedBefore.length > 0
-            ? truncateLabel(collapsedBefore, 20)
-            : defaultFieldLabel,
+          collapsedBefore.length > 0 ? truncateLabel(collapsedBefore, 20) : defaultFieldLabel,
         opKindText: opKindLabel("delete_guides", language),
         isAuditable: false,
         previewMode: "before_only",
@@ -351,12 +331,7 @@ function classifyQueuedOp(
     const hasSlotBlankParens = /\(\s{2,}\)|\[\s{2,}\]/.test(beforeText);
     const isShortAnchorPrefix =
       formCtx.isFormDocument &&
-      isShortNonDigitAnchorFill(
-        beforeTrim,
-        collapsedBefore,
-        afterTrim,
-        inspect?.summary?.anchors,
-      );
+      isShortNonDigitAnchorFill(beforeTrim, collapsedBefore, afterTrim, inspect?.summary?.anchors);
 
     if (
       isGuideCell ||
@@ -444,17 +419,15 @@ export function buildIndexedChanges(
         ? inspect.summary.removalTargets
             .map(
               (rt) =>
-                inspect.graph.paragraphs
-                  .find((p) => p.para_idx === rt.para_idx)
-                  ?.text?.trim() ?? "",
+                inspect.graph.paragraphs.find((p) => p.para_idx === rt.para_idx)?.text?.trim() ??
+                "",
             )
             .filter(Boolean)
             .slice(0, 3)
             .join(" / ")
         : "";
     const beforeText = (op.before ?? "") || deleteBeforeFallback;
-    const afterText =
-      op.kind === "delete_guides" ? "" : projectedAfterText(op);
+    const afterText = op.kind === "delete_guides" ? "" : projectedAfterText(op);
 
     const classification = classifyQueuedOp(
       op,
@@ -587,19 +560,14 @@ function matchParagraphTier(ch: IndexedChange, para: GuardDiffParagraph): number
   const beforeOverlap =
     opBefore.length > 0 &&
     pBefore.length > 0 &&
-    (pBefore === opBefore ||
-      pBefore.includes(opBefore) ||
-      opBefore.includes(pBefore));
+    (pBefore === opBefore || pBefore.includes(opBefore) || opBefore.includes(pBefore));
 
   const afterExact = opAfter.length > 0 && pAfter === opAfter;
-  const afterContainsOpText =
-    opText.length > 0 && pAfter.length > 0 && pAfter.includes(opText);
+  const afterContainsOpText = opText.length > 0 && pAfter.length > 0 && pAfter.includes(opText);
   const afterOverlap =
     (opAfter.length > 0 &&
       pAfter.length > 0 &&
-      (pAfter === opAfter ||
-        pAfter.includes(opAfter) ||
-        opAfter.includes(pAfter))) ||
+      (pAfter === opAfter || pAfter.includes(opAfter) || opAfter.includes(pAfter))) ||
     afterContainsOpText;
 
   if (beforeExact && (afterExact || afterOverlap)) return 1;
@@ -709,9 +677,7 @@ export async function runAuthoritativeGuardDiff(
     // Match ALL non-delete changes (both auditable and non-auditable) against
     // `changedParas` so raw guard paragraphs stay available for every row's
     // detail disclosure and non-auditable rows claim their own paragraphs.
-    const nonDeleteChanges = changes.filter(
-      (c) => c.op.kind !== "delete_guides",
-    );
+    const nonDeleteChanges = changes.filter((c) => c.op.kind !== "delete_guides");
 
     for (const ch of nonDeleteChanges) {
       let bestPara: GuardDiffParagraph | null = null;
@@ -784,13 +750,17 @@ export async function runAuthoritativeGuardDiff(
       if (!anchor) {
         anchor =
           changedParas.find(
-            (p) => !claimedChangedNums.has(p.paragraph) && fromBlank(p) && remaining.has(normalizeForMatch(p.after)),
+            (p) =>
+              !claimedChangedNums.has(p.paragraph) &&
+              fromBlank(p) &&
+              remaining.has(normalizeForMatch(p.after)),
           ) ?? null;
         if (!anchor) continue;
         take(normalizeForMatch(anchor.after));
         claimedChangedNums.add(anchor.paragraph);
         matchedParaByOp.set(ch.opId, anchor);
-        if (ch.targetKey && !targetSharedPara.has(ch.targetKey)) targetSharedPara.set(ch.targetKey, anchor);
+        if (ch.targetKey && !targetSharedPara.has(ch.targetKey))
+          targetSharedPara.set(ch.targetKey, anchor);
       }
       const span = ((ch.op.kind === "fill_cell" && ch.op.lines?.length) || lines.length) + 1;
       const tied = [anchor.paragraph];
@@ -814,13 +784,9 @@ export async function runAuthoritativeGuardDiff(
       const remainingEdited = changedParas.filter(
         (p) =>
           !claimedChangedNums.has(p.paragraph) &&
-          (normalizeForMatch(p.after).length > 0 ||
-            normalizeForMatch(p.before).length > 0),
+          (normalizeForMatch(p.after).length > 0 || normalizeForMatch(p.before).length > 0),
       );
-      if (
-        remainingEdited.length === 1 &&
-        hasTextContainment(ch, remainingEdited[0])
-      ) {
+      if (remainingEdited.length === 1 && hasTextContainment(ch, remainingEdited[0])) {
         const lone = remainingEdited[0];
         claimedChangedNums.add(lone.paragraph);
         if (ch.targetKey && !targetSharedPara.has(ch.targetKey)) {
@@ -875,10 +841,7 @@ export async function runAuthoritativeGuardDiff(
         const opBefore = normalizeForMatch(ch.beforeText);
         const equalPara =
           allParas.find((p) => {
-            if (
-              claimedChangedNums.has(p.paragraph) ||
-              claimedEqualNums.has(p.paragraph)
-            ) {
+            if (claimedChangedNums.has(p.paragraph) || claimedEqualNums.has(p.paragraph)) {
               return false;
             }
             const pb = normalizeForMatch(p.before);
@@ -916,8 +879,7 @@ export async function runAuthoritativeGuardDiff(
       }
 
       if (matched) {
-        const status: RowGuardStatus =
-          matched.pass === false ? "changed" : "kept";
+        const status: RowGuardStatus = matched.pass === false ? "changed" : "kept";
         if (status === "changed") {
           changedSet.add(ch.opId);
         }
@@ -1017,10 +979,7 @@ let currentGuardSummary: ReviewGuardSummary = emptyReviewGuardSummary("idle", nu
 let currentGuardKey: string | null = null;
 const guardListeners = new Set<() => void>();
 
-export function setReviewGuardSummary(
-  next: ReviewGuardSummary,
-  key: string | null = null,
-): void {
+export function setReviewGuardSummary(next: ReviewGuardSummary, key: string | null = null): void {
   currentGuardSummary = next;
   currentGuardKey = key;
   for (const listener of guardListeners) {
@@ -1044,9 +1003,5 @@ function subscribeReviewGuard(listener: () => void): () => void {
 }
 
 export function useReviewGuardSummary(): ReviewGuardSummary {
-  return useSyncExternalStore(
-    subscribeReviewGuard,
-    getReviewGuardSummary,
-    getReviewGuardSummary,
-  );
+  return useSyncExternalStore(subscribeReviewGuard, getReviewGuardSummary, getReviewGuardSummary);
 }

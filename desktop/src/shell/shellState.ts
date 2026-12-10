@@ -101,7 +101,11 @@ export function setShell(patch: Partial<ShellState>): void {
   if (patch.rightOpen === false && patch.narrowSheetExpanded === undefined) {
     next.narrowSheetExpanded = false;
   }
-  if (patch.activeTab !== undefined && patch.activeTab !== state.activeTab && patch.narrowSheetExpanded === undefined) {
+  if (
+    patch.activeTab !== undefined &&
+    patch.activeTab !== state.activeTab &&
+    patch.narrowSheetExpanded === undefined
+  ) {
     next.narrowSheetExpanded = false;
   }
   state = next;
@@ -140,7 +144,11 @@ export function docTabId(sessionId: string): string {
 // Tab operations. Pure on the shell state; the side effects (selecting a
 // session in the workspace store) live in `shell/tabs.ts`.
 
-export function withDocTab(s: ShellState, sessionId: string, opts: { replaceId?: string; preview?: boolean } = {}): ShellState {
+export function withDocTab(
+  s: ShellState,
+  sessionId: string,
+  opts: { replaceId?: string; preview?: boolean } = {},
+): ShellState {
   const id = docTabId(sessionId);
   const narrowSheetExpanded = s.activeTab === id ? s.narrowSheetExpanded : false;
   const existing = s.tabs.find((t) => t.id === id);
@@ -182,7 +190,8 @@ export function withTabClosed(s: ShellState, id: string): ShellState {
   const at = s.tabs.findIndex((t) => t.id === id);
   if (at < 0) return s;
   const tabs = s.tabs.filter((t) => t.id !== id);
-  if (tabs.length === 0) return { ...s, tabs: [START_TAB], activeTab: "start", narrowSheetExpanded: false };
+  if (tabs.length === 0)
+    return { ...s, tabs: [START_TAB], activeTab: "start", narrowSheetExpanded: false };
   if (s.activeTab !== id) return { ...s, tabs };
   const next = tabs[Math.min(at, tabs.length - 1)];
   return { ...s, tabs, activeTab: next.id, narrowSheetExpanded: false };
@@ -190,13 +199,17 @@ export function withTabClosed(s: ShellState, id: string): ShellState {
 
 export function withStartTab(s: ShellState): ShellState {
   const narrowSheetExpanded = s.activeTab === "start" ? s.narrowSheetExpanded : false;
-  if (s.tabs.some((t) => t.kind === "start")) return { ...s, activeTab: "start", narrowSheetExpanded };
+  if (s.tabs.some((t) => t.kind === "start"))
+    return { ...s, activeTab: "start", narrowSheetExpanded };
   return { ...s, tabs: [...s.tabs, START_TAB], activeTab: "start", narrowSheetExpanded };
 }
 
 export function withTabStep(s: ShellState, delta: number): ShellState {
   if (s.tabs.length < 2) return s;
-  const at = Math.max(0, s.tabs.findIndex((t) => t.id === s.activeTab));
+  const at = Math.max(
+    0,
+    s.tabs.findIndex((t) => t.id === s.activeTab),
+  );
   const next = s.tabs[(at + delta + s.tabs.length) % s.tabs.length];
   return {
     ...s,
@@ -208,7 +221,9 @@ export function withTabStep(s: ShellState, delta: number): ShellState {
 export function withTabPinned(s: ShellState, id: string): ShellState {
   return {
     ...s,
-    tabs: s.tabs.map((t) => (t.id === id && t.kind === "doc" && t.preview ? { ...t, preview: false } : t)),
+    tabs: s.tabs.map((t) =>
+      t.id === id && t.kind === "doc" && t.preview ? { ...t, preview: false } : t,
+    ),
   };
 }
 

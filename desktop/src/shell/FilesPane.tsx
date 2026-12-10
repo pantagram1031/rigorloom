@@ -9,7 +9,11 @@ import { S } from "../i18n/v2/shell";
 import { showToast, useWorkspace } from "../store";
 import type { UiLanguage } from "../i18n/vocabulary";
 import type { SlotProps } from "./slots";
-import { corpusFormDisplayInfo, filterCorpusEntries, isHwpBackendAvailable } from "../workspace/openHelpers";
+import {
+  corpusFormDisplayInfo,
+  filterCorpusEntries,
+  isHwpBackendAvailable,
+} from "../workspace/openHelpers";
 import { docTitle } from "./docInfo";
 import { isOpenable, openSample } from "./open";
 import { FileName } from "./parts";
@@ -36,7 +40,10 @@ export function FilesPane(_props: SlotProps) {
   const corpus = useWorkspace((s) => s.corpusFiles);
   const capabilities = useWorkspace((s) => s.capabilities);
   const workspace = useWorkspace((s) => s);
-  const samples = useMemo(() => filterCorpusEntries(corpus, isHwpBackendAvailable(capabilities)), [corpus, capabilities]);
+  const samples = useMemo(
+    () => filterCorpusEntries(corpus, isHwpBackendAvailable(capabilities)),
+    [corpus, capabilities],
+  );
   const [listing, setListing] = useState<WorkspaceListing | null>(null);
 
   useEffect(() => {
@@ -54,11 +61,17 @@ export function FilesPane(_props: SlotProps) {
   return (
     <div className="sh-files" data-testid={TID.filesPane}>
       <h3 className="sh-tree-head">{S.t("shell_files_open_docs", lang)}</h3>
+      {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: file tree uses semantic ul with ARIA tree role */}
       <ul className="sh-tree" role="tree">
         {docs.map((t) =>
           t.kind === "doc" ? (
-            <li key={t.id} role="treeitem" aria-selected={t.id === active}>
-              <button type="button" className="sh-tree-row" data-selected={t.id === active || undefined} onClick={() => activateTab(t.id)}>
+            <li key={t.id} role="treeitem" tabIndex={-1} aria-selected={t.id === active}>
+              <button
+                type="button"
+                className="sh-tree-row"
+                data-selected={t.id === active || undefined}
+                onClick={() => activateTab(t.id)}
+              >
                 <FileName name={docTitle(workspace, t.sessionId)} />
               </button>
             </li>
@@ -68,15 +81,18 @@ export function FilesPane(_props: SlotProps) {
 
       {listing ? (
         <>
-          <h3 className="sh-tree-head" title={listing.root}>{S.t("shell_files_doc_folder", lang)}</h3>
+          <h3 className="sh-tree-head" title={listing.root}>
+            {S.t("shell_files_doc_folder", lang)}
+          </h3>
           {listing.entries.length === 0 ? (
             <p className="sh-tree-empty">{S.t("shell_files_empty", lang)}</p>
           ) : (
+            // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: file tree uses semantic ul with ARIA tree role
             <ul className="sh-tree" role="tree">
               {listing.entries
                 .filter((e) => e.kind === "dir" || isOpenable(e.name))
                 .map((e) => (
-                  <li key={e.path} role="treeitem">
+                  <li key={e.path} role="treeitem" tabIndex={-1}>
                     <button
                       type="button"
                       className="sh-tree-row"
@@ -95,12 +111,18 @@ export function FilesPane(_props: SlotProps) {
       ) : null}
 
       <h3 className="sh-tree-head">{S.t("shell_files_samples", lang)}</h3>
+      {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: sample tree uses semantic ul with ARIA tree role */}
       <ul className="sh-tree" role="tree">
         {samples.map((entry) => {
           const info = corpusFormDisplayInfo(entry, lang);
           return (
-            <li key={entry.path} role="treeitem">
-              <button type="button" className="sh-tree-row" onClick={() => void openSample(entry)} title={info.filename}>
+            <li key={entry.path} role="treeitem" tabIndex={-1}>
+              <button
+                type="button"
+                className="sh-tree-row"
+                onClick={() => void openSample(entry)}
+                title={info.filename}
+              >
                 <span className="sh-fname">{info.title}</span>
               </button>
             </li>

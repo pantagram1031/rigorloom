@@ -111,10 +111,13 @@ export function SettingsView() {
           aria-label={t("settings_section_language", language)}
         >
           <div className="settings-row-head">
-            <h2 className="settings-section-title">
-              {t("settings_section_language", language)}
-            </h2>
-            <div className="settings-segmented" role="group" aria-label={t("settings_section_language", language)}>
+            <h2 className="settings-section-title">{t("settings_section_language", language)}</h2>
+            {/* biome-ignore lint/a11y/useSemanticElements: segmented control uses div[role=group] to preserve button-group layout */}
+            <div
+              className="settings-segmented"
+              role="group"
+              aria-label={t("settings_section_language", language)}
+            >
               <button
                 type="button"
                 className={`settings-seg-btn${language === "ko" ? " settings-seg-btn--active" : ""}`}
@@ -147,10 +150,13 @@ export function SettingsView() {
           aria-label={t("settings_section_theme", language)}
         >
           <div className="settings-row-head">
-            <h2 className="settings-section-title">
-              {t("settings_section_theme", language)}
-            </h2>
-            <div className="settings-segmented" role="group" aria-label={t("settings_section_theme", language)}>
+            <h2 className="settings-section-title">{t("settings_section_theme", language)}</h2>
+            {/* biome-ignore lint/a11y/useSemanticElements: segmented control uses div[role=group] to preserve button-group layout */}
+            <div
+              className="settings-segmented"
+              role="group"
+              aria-label={t("settings_section_theme", language)}
+            >
               <button
                 type="button"
                 className={`settings-seg-btn${theme === "light" ? " settings-seg-btn--active" : ""}`}
@@ -192,9 +198,8 @@ export function SettingsView() {
           aria-label={t("settings_section_editor", language)}
         >
           <div className="settings-row-head">
-            <h2 className="settings-section-title">
-              {t("settings_section_editor", language)}
-            </h2>
+            <h2 className="settings-section-title">{t("settings_section_editor", language)}</h2>
+            {/* biome-ignore lint/a11y/useSemanticElements: segmented control uses div[role=group] to preserve button-group layout */}
             <div
               className="settings-segmented"
               role="group"
@@ -232,9 +237,7 @@ export function SettingsView() {
           aria-label={t("settings_agent_label", language)}
         >
           <div className="settings-row-head">
-            <h2 className="settings-section-title">
-              {t("settings_agent_label", language)}
-            </h2>
+            <h2 className="settings-section-title">{t("settings_agent_label", language)}</h2>
             <button
               type="button"
               className="settings-btn"
@@ -269,19 +272,14 @@ export function SettingsView() {
           data-testid="settings-section-folder"
           aria-label={t("settings_section_folder", language)}
         >
-          <h2 className="settings-section-title">
-            {t("settings_section_folder", language)}
-          </h2>
+          <h2 className="settings-section-title">{t("settings_section_folder", language)}</h2>
 
           <div className="settings-folder-row" data-testid="settings-folder-current">
             <div className="settings-folder-meta">
               <span className="settings-folder-label">
                 {t("settings_folder_current_label", language)}
               </span>
-              <span
-                className="settings-folder-name"
-                data-testid="settings-folder-basename"
-              >
+              <span className="settings-folder-name" data-testid="settings-folder-basename">
                 {folderDisplayName}
               </span>
             </div>
@@ -368,11 +366,13 @@ export function SettingsView() {
 
             {switchError ? (
               <div className="settings-error-msg" data-testid="settings-folder-error" role="alert">
-                <span>
-                  {errorCodeMessage(switchError.code, language) || switchError.message}
-                </span>
+                <span>{errorCodeMessage(switchError.code, language) || switchError.message}</span>
                 {switchError.detail || switchError.code ? (
-                  <DetailDisclosure inline testId="settings-folder-error-detail" label={t("detail_label", language)}>
+                  <DetailDisclosure
+                    inline
+                    testId="settings-folder-error-detail"
+                    label={t("detail_label", language)}
+                  >
                     <div>{`${switchError.code}: ${switchError.detail ?? switchError.message}`}</div>
                   </DetailDisclosure>
                 ) : null}

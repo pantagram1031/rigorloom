@@ -64,7 +64,7 @@ pub enum SidecarMode {
     Interpreter,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SidecarStatus {
     pub running: bool,
@@ -80,22 +80,6 @@ pub struct SidecarStatus {
     /// Why the shell believes the sidecar is unusable, in product language.
     pub failure: Option<String>,
     pub initialized: bool,
-}
-
-impl Default for SidecarStatus {
-    fn default() -> Self {
-        SidecarStatus {
-            running: false,
-            pid: None,
-            mode: None,
-            root: None,
-            job_confined: None,
-            job_error: None,
-            exit_code: None,
-            failure: None,
-            initialized: false,
-        }
-    }
 }
 
 /// One batched activity record. `kind` is `frame` for a protocol notification,
@@ -150,7 +134,9 @@ impl CancelHandle {
             return false;
         };
         let mut guard = self.stdin.lock().unwrap();
-        let Some(w) = guard.as_mut() else { return false };
+        let Some(w) = guard.as_mut() else {
+            return false;
+        };
         w.write_all(line.as_bytes())
             .and_then(|_| w.write_all(b"\n"))
             .and_then(|_| w.flush())
@@ -208,8 +194,16 @@ pub struct Launch {
 /// The packaged one-dir bundle wins when it is present; a dev checkout falls
 /// back to the interpreter. Both are reported to the UI (`SidecarStatus.mode`)
 /// so "why is this slow / why does this work on my machine" is answerable.
-pub fn resolve_launch(resource_dir: Option<&Path>, repo_root: &Path, root: &Path) -> Result<Launch, String> {
-    let exe_name = if cfg!(windows) { "rigorloomd.exe" } else { "rigorloomd" };
+pub fn resolve_launch(
+    resource_dir: Option<&Path>,
+    repo_root: &Path,
+    root: &Path,
+) -> Result<Launch, String> {
+    let exe_name = if cfg!(windows) {
+        "rigorloomd.exe"
+    } else {
+        "rigorloomd"
+    };
     if let Some(dir) = resource_dir {
         // `bundle.resources` keeps the path as written in tauri.conf.json, so
         // "resources/rigorloomd/**/*" lands at <resource_dir>/resources/
@@ -264,10 +258,21 @@ impl Sidecar {
     fn push(&self, kind: &'static str, text: Option<String>, frame: Option<Value>) {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed);
         let at_ms = self.started.elapsed().as_millis() as u64;
-        self.out_buf.lock().unwrap().push(Activity { seq, at_ms, kind, text, frame });
+        self.out_buf.lock().unwrap().push(Activity {
+            seq,
+            at_ms,
+            kind,
+            text,
+            frame,
+        });
     }
 
-    pub fn spawn(&mut self, app: &AppHandle, launch: Launch, root: &Path) -> Result<SidecarStatus, String> {
+    pub fn spawn(
+        &mut self,
+        app: &AppHandle,
+        launch: Launch,
+        root: &Path,
+    ) -> Result<SidecarStatus, String> {
         self.shutdown();
         self.stop_flag = Arc::new(AtomicBool::new(false));
         self.started = Instant::now();
@@ -290,9 +295,12 @@ impl Sidecar {
             command.creation_flags(0x0800_0000);
         }
 
-        let mut child = command
-            .spawn()
-            .map_err(|e| format!("사이드카를 시작하지 못했습니다: {e} ({})", launch.program.display()))?;
+        let mut child = command.spawn().map_err(|e| {
+            format!(
+                "사이드카를 시작하지 못했습니다: {e} ({})",
+                launch.program.display()
+            )
+        })?;
         let pid = child.id();
 
         // Spike finding 1. Do this before anything else can fail.
@@ -301,9 +309,18 @@ impl Sidecar {
             Err(e) => (Some(false), Some(e)),
         };
 
-        let stdin = child.stdin.take().ok_or("사이드카 stdin을 열지 못했습니다")?;
-        let stdout = child.stdout.take().ok_or("사이드카 stdout을 열지 못했습니다")?;
-        let stderr = child.stderr.take().ok_or("사이드카 stderr를 열지 못했습니다")?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or("사이드카 stdin을 열지 못했습니다")?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or("사이드카 stdout을 열지 못했습니다")?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or("사이드카 stderr를 열지 못했습니다")?;
 
         {
             let mut status = self.status.lock().unwrap();
@@ -351,7 +368,11 @@ impl Sidecar {
                     };
                     let kind = frame.get("kind").and_then(Value::as_str).unwrap_or("");
                     if kind == "response" || kind == "error" {
-                        let id = frame.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                        let id = frame
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
                         let waiter = pending.lock().unwrap().remove(&id);
                         if let Some(p) = waiter {
                             let _ = p.tx.send(frame);
@@ -447,7 +468,9 @@ impl Sidecar {
     /// Watch for the sidecar exiting and surface it. Spike gate M12: a dead
     /// sidecar must be visible and recoverable, never a silent zombie.
     pub fn watch_exit(&mut self, app: &AppHandle) {
-        let Some(child) = self.child.as_mut() else { return };
+        let Some(child) = self.child.as_mut() else {
+            return;
+        };
         let pid = child.id();
         let app = app.clone();
         let status = Arc::clone(&self.status);
@@ -533,7 +556,10 @@ impl Sidecar {
             frame["params"] = p;
         }
         let (tx, rx): (Sender<Value>, Receiver<Value>) = channel();
-        self.pending.lock().unwrap().insert(id.clone(), Pending { tx });
+        self.pending
+            .lock()
+            .unwrap()
+            .insert(id.clone(), Pending { tx });
         if let Some(name) = tag.clone() {
             self.tags.lock().unwrap().insert(name, id.clone());
         }
@@ -564,7 +590,9 @@ impl Sidecar {
                 drop(guard);
                 self.pending.lock().unwrap().remove(&id);
                 clear_tag(&self.tags);
-                return Err(json!({ "code": "sidecar_down", "message": "사이드카 stdin이 없습니다." }));
+                return Err(
+                    json!({ "code": "sidecar_down", "message": "사이드카 stdin이 없습니다." }),
+                );
             };
             let res = w
                 .write_all(line.as_bytes())

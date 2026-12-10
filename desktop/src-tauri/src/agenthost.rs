@@ -115,7 +115,11 @@ pub fn resolve_host(resource_dir: Option<&Path>, repo_root: &Path) -> Result<Hos
         }
     }
 
-    let exe_name = if cfg!(windows) { "rigorloomd.exe" } else { "rigorloomd" };
+    let exe_name = if cfg!(windows) {
+        "rigorloomd.exe"
+    } else {
+        "rigorloomd"
+    };
     if let Some(dir) = resource_dir {
         for base in [
             dir.join("resources").join("rigorloomd"),
@@ -140,10 +144,7 @@ pub fn resolve_host(resource_dir: Option<&Path>, repo_root: &Path) -> Result<Hos
         }
     }
 
-    let script = repo_root
-        .join("agenthost")
-        .join("scripts")
-        .join("host.py");
+    let script = repo_root.join("agenthost").join("scripts").join("host.py");
     if script.is_file() {
         return Ok(HostLaunch {
             program: PathBuf::from(&python),
@@ -370,7 +371,10 @@ pub fn capabilities(
     store_key: Option<&str>,
 ) -> Result<Value, String> {
     let mut command = base_command(launch);
-    command.arg("--capabilities").arg("--provider").arg(provider);
+    command
+        .arg("--capabilities")
+        .arg("--provider")
+        .arg(provider);
     if let Some(path) = config_for(provider, &config_path(app_data, provider)) {
         command.arg("--config").arg(path);
     }
@@ -419,9 +423,7 @@ pub fn run_turn(
     scenario: Option<&str>,
     turn_id: &str,
 ) -> Result<Value, Value> {
-    let fail = |code: &str, message: String, data: Value| {
-        json!({ "code": code, "message": message, "data": data })
-    };
+    let fail = |code: &str, message: String, data: Value| json!({ "code": code, "message": message, "data": data });
 
     if slot.busy.swap(true, Ordering::SeqCst) {
         return Err(fail(
@@ -459,7 +461,9 @@ pub fn run_turn(
         .arg("--events")
         .arg(&events_path);
     if provider == "mock" {
-        command.arg("--scenario").arg(scenario.unwrap_or("propose-one"));
+        command
+            .arg("--scenario")
+            .arg(scenario.unwrap_or("propose-one"));
     }
     if let Some(path) = config_for(provider, &config_path(app_data, provider)) {
         command.arg("--config").arg(path);
@@ -496,7 +500,12 @@ pub fn run_turn(
     // growing: a provider that thinks for thirty seconds writes nothing in
     // between, and giving up on quiet would truncate the log.
     let done = Arc::new(AtomicBool::new(false));
-    let tailer = spawn_tail(app.clone(), events_path.clone(), turn_id.to_string(), done.clone());
+    let tailer = spawn_tail(
+        app.clone(),
+        events_path.clone(),
+        turn_id.to_string(),
+        done.clone(),
+    );
 
     // Drain both pipes on their own threads. A child that fills a 4 KiB pipe
     // buffer while nobody reads it blocks forever, and `wait()` then waits

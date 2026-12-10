@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  type KeyboardEvent,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 
 import { wp3t } from "../i18n/v2/wp3";
 import {
@@ -14,12 +8,7 @@ import {
   legacyCellKey,
   type CanvasChangeRef,
 } from "../model/page";
-import {
-  activeInspect,
-  activeSession,
-  activeDisplayText,
-  useWorkspace,
-} from "../store";
+import { activeInspect, activeSession, activeDisplayText, useWorkspace } from "../store";
 import { buildRegionTextMap } from "../workspace/externalPlan";
 import { deriveBlankCellLabel } from "../workspace/fieldLabels";
 import { useCanvasChanges } from "../canvas/changes";
@@ -73,8 +62,7 @@ export function FindPane() {
     const out: FindMatchItem[] = [];
     const coveredStrings = new Set<string>();
 
-    const knownPages =
-      pageSource?.kind === "engine" ? knownPagesMap : null;
+    const knownPages = pageSource?.kind === "engine" ? knownPagesMap : null;
 
     for (const tbl of inspect.graph.tables) {
       const sorted = [...tbl.cells]
@@ -83,11 +71,7 @@ export function FindPane() {
       for (const cell of sorted) {
         const key = legacyCellKey(tbl.index, cell.addr.row, cell.addr.col);
         const effectiveChange = cellEffectiveChanges.get(key);
-        const text =
-          effectiveChange?.after ??
-          textMap[key]?.text ??
-          cell.textPreview ??
-          "";
+        const text = effectiveChange?.after ?? textMap[key]?.text ?? cell.textPreview ?? "";
         if (text.trim()) coveredStrings.add(text.trim());
         const match = text.matchAll(pattern).next().value;
         if (match?.index === undefined) continue;
@@ -99,14 +83,7 @@ export function FindPane() {
             cell.addr.row,
             cell.addr.col,
             language,
-          ) ??
-          formatSeatLocation(
-            null,
-            tbl.index,
-            cell.addr.row,
-            cell.addr.col,
-            language,
-          );
+          ) ?? formatSeatLocation(null, tbl.index, cell.addr.row, cell.addr.col, language);
         const cellAddr = formatCellAddress(tbl.index, cell.addr.row, cell.addr.col);
         const cellPage = knownPages?.get(key) ?? knownPages?.get(cellAddr) ?? null;
         out.push({
@@ -145,8 +122,7 @@ export function FindPane() {
         atPara: para.at_para,
         run: 0,
         label: text.slice(0, 24),
-        locationLabel:
-          paraPage !== null ? wp3t("outline_page_header", language, [paraPage]) : "",
+        locationLabel: paraPage !== null ? wp3t("outline_page_header", language, [paraPage]) : "",
         text,
         matchStart: match.index,
         matchEnd: match.index + match[0].length,
@@ -154,12 +130,18 @@ export function FindPane() {
     }
 
     return out;
-  }, [inspect, slice.findQuery, cellEffectiveChanges, textMap, language, pageSource, knownPagesMap]);
+  }, [
+    inspect,
+    slice.findQuery,
+    cellEffectiveChanges,
+    textMap,
+    language,
+    pageSource,
+    knownPagesMap,
+  ]);
 
   const safeIndex =
-    matches.length === 0
-      ? 0
-      : Math.max(0, Math.min(slice.activeFindIndex, matches.length - 1));
+    matches.length === 0 ? 0 : Math.max(0, Math.min(slice.activeFindIndex, matches.length - 1));
   const activeMatch = matches[safeIndex] ?? null;
 
   useEffect(() => {
@@ -178,21 +160,23 @@ export function FindPane() {
     });
   }, [activeMatch, safeIndex]);
 
-  const stepMatch = useCallback((delta: -1 | 1) => {
-    if (matches.length === 0) return;
-    const next = (safeIndex + delta + matches.length) % matches.length;
-    const target = matches[next];
-    const nextKey =
-      target.cellKey ?? (target.atPara !== undefined ? `p:${target.atPara}` : null);
-    setCanvasSlice({
-      activeFindIndex: next,
-      activeFindCellKey: nextKey,
-    });
-    scrollCanvasToTarget({
-      cellKey: target.cellKey ?? null,
-      atPara: target.atPara ?? null,
-    });
-  }, [matches, safeIndex]);
+  const stepMatch = useCallback(
+    (delta: -1 | 1) => {
+      if (matches.length === 0) return;
+      const next = (safeIndex + delta + matches.length) % matches.length;
+      const target = matches[next];
+      const nextKey = target.cellKey ?? (target.atPara !== undefined ? `p:${target.atPara}` : null);
+      setCanvasSlice({
+        activeFindIndex: next,
+        activeFindCellKey: nextKey,
+      });
+      scrollCanvasToTarget({
+        cellKey: target.cellKey ?? null,
+        atPara: target.atPara ?? null,
+      });
+    },
+    [matches, safeIndex],
+  );
 
   useEffect(() => {
     const request = slice.findRequest;
@@ -200,8 +184,10 @@ export function FindPane() {
     if (typeof request === "number") {
       stepMatch(request);
     } else {
-      const input = request === "replace" && slice.findQuery.trim()
-        ? replaceInputRef.current : findInputRef.current;
+      const input =
+        request === "replace" && slice.findQuery.trim()
+          ? replaceInputRef.current
+          : findInputRef.current;
       input?.focus();
       input?.select();
     }
@@ -211,8 +197,7 @@ export function FindPane() {
   const selectMatchAt = (index: number) => {
     const target = matches[index];
     if (!target) return;
-    const nextKey =
-      target.cellKey ?? (target.atPara !== undefined ? `p:${target.atPara}` : null);
+    const nextKey = target.cellKey ?? (target.atPara !== undefined ? `p:${target.atPara}` : null);
     setCanvasSlice({
       activeFindIndex: index,
       activeFindCellKey: nextKey,
@@ -270,9 +255,7 @@ export function FindPane() {
             onCompositionEnd={() => {
               composingRef.current = false;
             }}
-            onChange={(e) =>
-              setCanvasSlice({ findQuery: e.target.value, activeFindIndex: 0 })
-            }
+            onChange={(e) => setCanvasSlice({ findQuery: e.target.value, activeFindIndex: 0 })}
             onKeyDown={handleFindKeyDown}
           />
         </div>
@@ -333,11 +316,7 @@ export function FindPane() {
               disabled={!activeMatch || !trimmedQuery}
               onClick={() => {
                 if (!activeMatch) return;
-                void replaceFindMatch(
-                  activeMatch,
-                  slice.findQuery,
-                  slice.replaceQuery,
-                );
+                void replaceFindMatch(activeMatch, slice.findQuery, slice.replaceQuery);
               }}
             >
               {wp3t("replace_one", language)}
@@ -348,11 +327,7 @@ export function FindPane() {
               data-testid="replace-all-btn"
               disabled={replaceableCount === 0 || !trimmedQuery}
               onClick={() => {
-                void replaceAllFindMatches(
-                  matches,
-                  slice.findQuery,
-                  slice.replaceQuery,
-                );
+                void replaceAllFindMatches(matches, slice.findQuery, slice.replaceQuery);
               }}
             >
               {wp3t("replace_all", language)}
@@ -366,24 +341,20 @@ export function FindPane() {
           {wp3t("find_no_matches", language, [trimmedQuery])}
         </div>
       ) : matches.length > 0 ? (
-        <ul className="rl-find-results rl-pane-scroll" role="list">
+        <ul className="rl-find-results rl-pane-scroll">
           {matches.map((m, idx) => {
             const isActive = idx === safeIndex;
             return (
               <li key={m.id} className="rl-find-row">
                 <button
                   type="button"
-                  className={`rl-find-hit-btn${
-                    isActive ? " rl-find-hit-btn--active" : ""
-                  }`}
+                  className={`rl-find-hit-btn${isActive ? " rl-find-hit-btn--active" : ""}`}
                   data-testid={`find-match-${idx}`}
                   data-active={isActive ? "true" : undefined}
                   onClick={() => selectMatchAt(idx)}
                 >
                   <span className="rl-find-hit-label">{m.label}</span>
-                  <span className="rl-find-hit-snippet">
-                    {m.text.replace(/\s+/g, " ").trim()}
-                  </span>
+                  <span className="rl-find-hit-snippet">{m.text.replace(/\s+/g, " ").trim()}</span>
                 </button>
               </li>
             );

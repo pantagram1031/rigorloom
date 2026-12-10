@@ -1755,7 +1755,10 @@ export const VOCABULARY = {
     ko: "인증 키가 필요하지 않습니다",
     en: "No key required",
   },
-  operator_own_env: { ko: "환경 변수 이름으로 참조합니다", en: "Referenced via environment variable" },
+  operator_own_env: {
+    ko: "환경 변수 이름으로 참조합니다",
+    en: "Referenced via environment variable",
+  },
   operator_own_os: {
     ko: "운영체제 저장소 키로 참조합니다",
     en: "Referenced via OS credential store",
@@ -1769,7 +1772,10 @@ export const VOCABULARY = {
     ko: "이 설정에는 비밀 값 대신 자격 증명 이름만 저장됩니다.",
     en: "This configuration stores credential names instead of secret values.",
   },
-  operator_config_empty: { ko: "아직 저장된 설정 파일이 없습니다.", en: "No config file saved yet." },
+  operator_config_empty: {
+    ko: "아직 저장된 설정 파일이 없습니다.",
+    en: "No config file saved yet.",
+  },
   operator_event_opened: { ko: "문서를 열었습니다 — {0}", en: "Opened document — {0}" },
   operator_event_proposed: {
     ko: "변경 작업 {0}건을 제안했습니다 — {1}",
@@ -2140,11 +2146,7 @@ export function t(
   return formatTemplate(entry[lang], vars);
 }
 
-export function opKindLabel(
-  kind: string,
-  lang: UiLanguage,
-  mode?: string | null,
-): string {
+export function opKindLabel(kind: string, lang: UiLanguage, mode?: string | null): string {
   if (mode) {
     const modedKey = `${kind}:${mode}` as keyof typeof OP_KIND_MODE_VOCAB;
     if (modedKey in OP_KIND_MODE_VOCAB) {

@@ -4,7 +4,13 @@
  */
 import * as rt from "../runtime";
 
-export { APPROVER, returnPayload, type ApprovalBindingRef, type ResolvePayload, type ReturnResult } from "./returnCall";
+export {
+  APPROVER,
+  returnPayload,
+  type ApprovalBindingRef,
+  type ResolvePayload,
+  type ReturnResult,
+} from "./returnCall";
 import { resolveReturnWith, type ApprovalBindingRef, type ReturnResult } from "./returnCall";
 
 /** Resolve an approval as returned, with the reason in `reason`. */
@@ -26,7 +32,10 @@ export interface StyleCheckResult {
 }
 
 /** `POST /api/style/check` (runtime/scripts/rt_ui_style.py). Read-only. */
-export async function styleCheck(sessionId: string, runId: string | null): Promise<StyleCheckResult> {
+export async function styleCheck(
+  sessionId: string,
+  runId: string | null,
+): Promise<StyleCheckResult> {
   const res = await fetch("/api/style/check", {
     method: "POST",
     headers: rt.tokenHeaders({ "Content-Type": "application/json" }),

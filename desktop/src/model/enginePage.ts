@@ -94,7 +94,9 @@ export function queuedCellText(op: QueuedFillOp | QueuedReplaceAtCellOp): string
   if (op.kind === "fill_cell") return op.lines?.join("\n") ?? op.text;
   if (op.run === undefined) return op.mode === "append" ? op.before + op.text : op.text;
   if (op.runStart === undefined || op.expect === undefined) return null;
-  return op.before.slice(0, op.runStart) + op.text + op.before.slice(op.runStart + op.expect.length);
+  return (
+    op.before.slice(0, op.runStart) + op.text + op.before.slice(op.runStart + op.expect.length)
+  );
 }
 
 export function engineTextEdit(op: QueuedOp): EngineTextEdit[] {
@@ -149,14 +151,22 @@ function linesFromGeometry(geometry: EngineGeometry): Line[] {
     if (box.kind !== "line" || !box.at) return [];
     const address = paragraphAddress(box.at);
     const positions = (box.vertical ? box.ys : box.xs) ?? [];
-    const length = box.text === undefined ? Math.max(0, positions.length - 1) : [...box.text].length;
+    const length =
+      box.text === undefined ? Math.max(0, positions.length - 1) : [...box.text].length;
     const start = box.start ?? offsets.get(address) ?? 0;
     offsets.set(address, start + length);
     if (!positions.length) return [];
-    return [{
-      id: box.at, address, rect: rectPt(box.rect), vertical: Boolean(box.vertical), positions, start,
-      object: box.text !== undefined && box.text.trim() === OBJECT_GLYPH,
-    }];
+    return [
+      {
+        id: box.at,
+        address,
+        rect: rectPt(box.rect),
+        vertical: Boolean(box.vertical),
+        positions,
+        start,
+        object: box.text !== undefined && box.text.trim() === OBJECT_GLYPH,
+      },
+    ];
   });
 }
 
@@ -169,7 +179,11 @@ export interface EnginePageSourceOptions {
 }
 
 export function createEnginePageSource({
-  projection, raster, geometry, count, changes,
+  projection,
+  raster,
+  geometry,
+  count,
+  changes,
 }: EnginePageSourceOptions): PageSource {
   const pageNumber = raster.page;
   // PDF and own-render layers share the projection's existing interaction
@@ -179,29 +193,37 @@ export function createEnginePageSource({
   for (const [index, box] of (geometry?.boxes ?? []).entries()) {
     const kind = box.kind === "line" ? "para" : box.kind === "place" ? "seat" : box.kind;
     // an object box (a chart the engine does not draw) is never an address: no seat, mark or caret uses it
-    const mapped: PageBox = box.kind === "object"
-      ? { id: `geometry-${index}`, kind, rect: rectPt(box.rect), object: box.object }
-      : {
-        id: `geometry-${index}`, address: box.queueAddress ?? box.at ?? undefined,
-        kind, rect: rectPt(box.rect), label: box.text,
-      };
+    const mapped: PageBox =
+      box.kind === "object"
+        ? { id: `geometry-${index}`, kind, rect: rectPt(box.rect), object: box.object }
+        : {
+            id: `geometry-${index}`,
+            address: box.queueAddress ?? box.at ?? undefined,
+            kind,
+            rect: rectPt(box.rect),
+            label: box.text,
+          };
     boxes.push(mapped);
-    if (mapped.address && box.kind !== "line" && !byAddress.has(mapped.address)) byAddress.set(mapped.address, mapped);
+    if (mapped.address && box.kind !== "line" && !byAddress.has(mapped.address))
+      byAddress.set(mapped.address, mapped);
   }
 
   const lines = geometry ? linesFromGeometry(geometry) : [];
   const seats = geometry
     ? projection.seats().flatMap((seat) => {
-      const box = byAddress.get(seat.address);
-      return box ? [{ ...seat, page: pageNumber, rect: box.rect }] : [];
-    })
+        const box = byAddress.get(seat.address);
+        return box ? [{ ...seat, page: pageNumber, rect: box.rect }] : [];
+      })
     : projection.seats();
   const marks = projection.layer(pageNumber, "marks").marks.flatMap((mark) => {
     if (!geometry) return [mark];
     const change = changes.find((item) => item.id === mark.itemId);
     const cell = change?.cellKey?.match(/^c:(\d+):(\d+):(\d+)$/);
-    const address = cell ? `t${cell[1]}/r${cell[2]}/c${cell[3]}`
-      : change?.atPara !== undefined ? `p${change.atPara}` : mark.address;
+    const address = cell
+      ? `t${cell[1]}/r${cell[2]}/c${cell[3]}`
+      : change?.atPara !== undefined
+        ? `p${change.atPara}`
+        : mark.address;
     const measured = byAddress.get(address);
     return measured ? [{ ...mark, rect: measured.rect }] : [];
   });
@@ -230,11 +252,12 @@ export function createEnginePageSource({
     if (!geometry) return projection.changedRects(itemId);
     const item = changes.find((change) => change.id === itemId);
     if (geometry.changed && item) {
-      return geometry.changed.flatMap(({ i, page, rect }) => (
-        i === item.n - 1 && rect ? [{ page, rect: rectPt(rect) }] : []
-      ));
+      return geometry.changed.flatMap(({ i, page, rect }) =>
+        i === item.n - 1 && rect ? [{ page, rect: rectPt(rect) }] : [],
+      );
     }
-    return marks.filter((mark) => mark.itemId === itemId)
+    return marks
+      .filter((mark) => mark.itemId === itemId)
       .map((mark) => ({ page: pageNumber, rect: mark.rect }));
   }
 
@@ -245,31 +268,44 @@ export function createEnginePageSource({
     const mark = marks.find((entry) => contains(entry.rect, xPt, yPt));
     // An object's control glyph is not text to put a caret in: a click in a
     // table cell below its text would otherwise land on the table's left edge.
-    const line = lines.filter((entry) => !entry.object && contains(entry.rect, xPt, yPt))
+    const line = lines
+      .filter((entry) => !entry.object && contains(entry.rect, xPt, yPt))
       .sort((a, b) => a.rect.w * a.rect.h - b.rect.w * b.rect.h)[0];
     const para = boxes.find((entry) => entry.kind === "para" && contains(entry.rect, xPt, yPt));
     if (!line && !seat && !mark && !para) return { kind: "none", page, pointPt };
     let lineOffset: number | undefined;
     if (line) {
       const coordinate = line.vertical ? yPt : xPt;
-      lineOffset = line.positions.reduce((best, position, i, positions) => (
-        Math.abs(position - coordinate) <= Math.abs(positions[best] - coordinate) ? i : best
-      ), 0);
+      lineOffset = line.positions.reduce(
+        (best, position, i, positions) =>
+          Math.abs(position - coordinate) <= Math.abs(positions[best] - coordinate) ? i : best,
+        0,
+      );
     }
     return {
       kind: mark ? "mark" : seat ? "seat" : "para",
-      page, pointPt, address: line?.address ?? seat?.address ?? mark?.address ?? para?.address,
-      seatKey: seat?.key, itemId: mark?.itemId, lineAddress: line?.id, lineOffset,
+      page,
+      pointPt,
+      address: line?.address ?? seat?.address ?? mark?.address ?? para?.address,
+      seatKey: seat?.key,
+      itemId: mark?.itemId,
+      lineAddress: line?.id,
+      lineOffset,
       caretOffset: line && lineOffset !== undefined ? line.start + lineOffset : undefined,
     };
   }
 
   function caretRect(page: number, address: string, offset: number): PageRectPt | null {
     if (!geometry || page !== pageNumber) return projection.caretRect(page, address, offset);
-    const line = [...lines].reverse().find((entry) => (
-      entry.id === address || (entry.address === address &&
-        offset >= entry.start && offset < entry.start + entry.positions.length)
-    ));
+    const line = [...lines]
+      .reverse()
+      .find(
+        (entry) =>
+          entry.id === address ||
+          (entry.address === address &&
+            offset >= entry.start &&
+            offset < entry.start + entry.positions.length),
+      );
     if (!line) return null;
     const position = line.positions[line.id === address ? offset : offset - line.start];
     if (position === undefined) return null;
@@ -279,10 +315,17 @@ export function createEnginePageSource({
   }
 
   return {
-    ...projection, kind: "engine", rev: raster.rev, grade: raster.source,
+    ...projection,
+    kind: "engine",
+    rev: raster.rev,
+    grade: raster.source,
     pageCount: () => count,
-    size, layer, changedRects, hitTest, caretRect,
-    boxes: (page) => page === pageNumber && geometry ? boxes : projection.boxes(page),
+    size,
+    layer,
+    changedRects,
+    hitTest,
+    caretRect,
+    boxes: (page) => (page === pageNumber && geometry ? boxes : projection.boxes(page)),
     seats: () => seats,
   };
 }

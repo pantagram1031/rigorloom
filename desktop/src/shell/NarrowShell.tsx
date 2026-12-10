@@ -10,7 +10,15 @@ import { useWorkspace } from "../store";
 import { openSettings, toggleRight } from "./bindings";
 import { docTitle, pendingCount } from "./docInfo";
 import { Icon } from "./parts";
-import { docLayout, LEFT_PANES, type LeftPaneId, setShell, type Tab, useShell, getShell } from "./shellState";
+import {
+  docLayout,
+  LEFT_PANES,
+  type LeftPaneId,
+  setShell,
+  type Tab,
+  useShell,
+  getShell,
+} from "./shellState";
 import { FailedCanvas, OpeningCanvas, Strip } from "./Shell";
 import { Slot } from "./Slot";
 import { StartTab } from "./StartTab";
@@ -107,7 +115,9 @@ export function NarrowShell({ tab }: { tab: Tab | null }) {
             data-testid={TID.toggleRight}
             onClick={toggleRight}
           >
-            {S.t(panelOpen ? "shell_narrow_changes_close" : "shell_narrow_changes_open", lang, [count])}
+            {S.t(panelOpen ? "shell_narrow_changes_close" : "shell_narrow_changes_open", lang, [
+              count,
+            ])}
           </button>
         ) : null}
         {sessionId ? <Strip sessionId={sessionId} /> : null}
@@ -118,7 +128,11 @@ export function NarrowShell({ tab }: { tab: Tab | null }) {
         {tab?.kind === "failed" ? <FailedCanvas tab={tab} /> : null}
         {sessionId ? (
           <div className="sh-canvas">
-            <Slot name="canvas" sessionId={sessionId} fallback={<div className="sh-desk" data-slot-empty="canvas" />} />
+            <Slot
+              name="canvas"
+              sessionId={sessionId}
+              fallback={<div className="sh-desk" data-slot-empty="canvas" />}
+            />
           </div>
         ) : null}
       </main>
@@ -169,16 +183,30 @@ function Drawer({ sessionId }: { sessionId: string | null }) {
   const pane = docLayout.use(sessionId, (l) => l.leftPane);
   const workspace = useWorkspace((s) => s);
   return (
-    <div className="sh-scrim" onMouseDown={(e) => e.target === e.currentTarget && setShell({ narrowDrawerOpen: false })}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: backdrop scrim closes drawer on outside click; Escape closes via keyboard
+    <div
+      className="sh-scrim"
+      onMouseDown={(e) => e.target === e.currentTarget && setShell({ narrowDrawerOpen: false })}
+    >
       <aside className="sh-drawer" data-testid="narrow-drawer">
         <div className="sh-drawer-head">
-          <button type="button" className="sh-iconbtn sh-iconbtn--touch" aria-label={S.t("shell_win_close", lang)} onClick={() => setShell({ narrowDrawerOpen: false })}>
+          <button
+            type="button"
+            className="sh-iconbtn sh-iconbtn--touch"
+            aria-label={S.t("shell_win_close", lang)}
+            onClick={() => setShell({ narrowDrawerOpen: false })}
+          >
             <Icon name="close" />
           </button>
         </div>
         <div className="sh-drawer-section">
           {tabs.map((t) => {
-            const name = t.kind === "start" ? S.t("shell_tab_start", lang) : t.kind === "doc" ? docTitle(workspace, t.sessionId) : t.name;
+            const name =
+              t.kind === "start"
+                ? S.t("shell_tab_start", lang)
+                : t.kind === "doc"
+                  ? docTitle(workspace, t.sessionId)
+                  : t.name;
             return (
               <div key={t.id} className="sh-drawer-tab">
                 <button
@@ -213,7 +241,9 @@ function Drawer({ sessionId }: { sessionId: string | null }) {
               setShell({ narrowDrawerOpen: false });
             }}
           >
-            <span aria-hidden="true" className="sh-drawer-add-mark">+</span>
+            <span aria-hidden="true" className="sh-drawer-add-mark">
+              +
+            </span>
             {S.t("shell_tab_add", lang)}
           </button>
         </div>

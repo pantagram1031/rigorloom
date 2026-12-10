@@ -77,6 +77,7 @@ export function ApprovalBox({
   }
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: approval box uses div[role=group] to preserve grid layout
     <div
       role="group"
       aria-label={`${proposeLabel} · ${checkLabel} · ${approveLabel}`}

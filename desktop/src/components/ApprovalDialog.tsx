@@ -83,6 +83,7 @@ export function ApprovalDialog() {
   latestChangesRef.current = changes;
 
   // Move focus into the modal on open without activating confirm prematurely.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset dialog state whenever plan identity changes
   useEffect(() => {
     if (!open) {
       setSubmitting(false);
@@ -102,6 +103,7 @@ export function ApprovalDialog() {
   // Only this dialog's own close clears it: the v2 sheet shares the holder
   // while this (closed) dialog stays mounted.
   const wasOpenRef = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-capture confirmation token when plan identity or bound sha changes
   useEffect(() => {
     if (!open) {
       if (wasOpenRef.current) clearSheetConfirmation();
@@ -111,11 +113,11 @@ export function ApprovalDialog() {
     wasOpenRef.current = true;
     const binding = captureConfirmation({ activeSessionId: activeSessionId ?? null, draft }, []);
     if (binding) prepareSheetConfirmation(binding);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, activeSessionId, plan?.planId, plan?.planHash, plan?.boundSha256]);
 
   // If ApprovalDialog opened via command palette before ReviewView audited this plan,
   // run the authoritative Python guard diff so changed-fact gating is always active.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: guard diff re-runs when plan identity changes
   useEffect(() => {
     if (!open || !sessionId || !plan || validation?.ok !== true) return;
     if (
@@ -175,12 +177,9 @@ export function ApprovalDialog() {
 
   const guardMatchesPlan = Boolean(plan && guardSummary.planId === plan.planId);
   const guardChecking = Boolean(
-    plan &&
-      validation?.ok === true &&
-      (!guardMatchesPlan || guardSummary.state === "running"),
+    plan && validation?.ok === true && (!guardMatchesPlan || guardSummary.state === "running"),
   );
-  const guardUnavailable =
-    guardMatchesPlan && guardSummary.state === "unavailable";
+  const guardUnavailable = guardMatchesPlan && guardSummary.state === "unavailable";
 
   const changedFactItems = guardMatchesPlan
     ? changes.filter((ch) => guardSummary.changedFactOpIds.includes(ch.opId))
@@ -193,7 +192,7 @@ export function ApprovalDialog() {
     ? requiredGuardAcks(guardSummary)
     : { changedFacts: 0, unattributed: 0, total: 0 };
   const requiresChangedFactAck = guardAcks.total > 0;
-  const unattributedParas = guardMatchesPlan ? guardSummary.unattributedFailing ?? [] : [];
+  const unattributedParas = guardMatchesPlan ? (guardSummary.unattributedFailing ?? []) : [];
 
   // Every failing guard paragraph, with the values that moved: one or two
   // lines to scan, and the complete list one click away.
@@ -210,7 +209,9 @@ export function ApprovalDialog() {
   const requiresMockAck = proposerKind === "mock";
   const revisionOf = (runId: string) =>
     revisionNumberFor(
-      { candidates: candidatesBySession, applied: appliedNow } as Parameters<typeof revisionNumberFor>[0],
+      { candidates: candidatesBySession, applied: appliedNow } as Parameters<
+        typeof revisionNumberFor
+      >[0],
       sessionId,
       runId,
     );
@@ -242,10 +243,7 @@ export function ApprovalDialog() {
     (!requiresChangedFactAck || ackChecked) &&
     (!requiresMockAck || mockAckChecked);
 
-  const stepLabel = applyStepLabel(
-    applyStep({ submitting, approvalPhase, applyPhase }),
-    language,
-  );
+  const stepLabel = applyStepLabel(applyStep({ submitting, approvalPhase, applyPhase }), language);
 
   const handleConfirm = async () => {
     if (!canConfirm) return;
@@ -287,6 +285,7 @@ export function ApprovalDialog() {
   };
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: backdrop closes dialog on outside click; Escape closes via keyboard
     <div
       className="dialog-backdrop approval-backdrop"
       role="presentation"
@@ -317,9 +316,7 @@ export function ApprovalDialog() {
               className="approval-banner approval-banner--warn"
               data-testid="approval-stale-banner"
             >
-              <p className="approval-banner-text">
-                {errorCodeMessage("plan_stale", language)}
-              </p>
+              <p className="approval-banner-text">{errorCodeMessage("plan_stale", language)}</p>
               <button
                 type="button"
                 className="review-btn review-btn--secondary"
@@ -363,10 +360,7 @@ export function ApprovalDialog() {
               data-testid="approval-error-banner"
             >
               <p className="approval-banner-text">
-                {errorCodeMessage(
-                  (approvalError ?? activeApplyError)!.code,
-                  language,
-                )}
+                {errorCodeMessage((approvalError ?? activeApplyError)!.code, language)}
               </p>
             </div>
           ) : null}
@@ -391,17 +385,13 @@ export function ApprovalDialog() {
               {kindCounts.map(([label, count]) => (
                 <li key={label} className="approval-kind-item">
                   <span>{label}</span>
-                  <strong>
-                    {t("approval_kind_count", language, [count])}
-                  </strong>
+                  <strong>{t("approval_kind_count", language, [count])}</strong>
                 </li>
               ))}
             </ul>
 
             {guardChecking ? (
-              <p className="approval-guard-note">
-                {t("review_guard_checking", language)}
-              </p>
+              <p className="approval-guard-note">{t("review_guard_checking", language)}</p>
             ) : guardUnavailable ? (
               <p
                 className="approval-guard-note approval-guard-note--warn"
@@ -410,10 +400,7 @@ export function ApprovalDialog() {
                 {t("approve_dialog_guard_skipped", language)}
               </p>
             ) : requiresChangedFactAck ? (
-              <div
-                className="approval-changed-facts-box"
-                data-testid="approval-changed-facts"
-              >
+              <div className="approval-changed-facts-box" data-testid="approval-changed-facts">
                 {changedFactCount > 0 ? (
                   <p className="approval-changed-facts-title">
                     {t("review_changed_facts_header", language, [changedFactCount])}
@@ -433,10 +420,7 @@ export function ApprovalDialog() {
                     <p className="approval-changed-facts-title">
                       {t("approval_warn_unattributed", language, [unattributedParas.length])}
                     </p>
-                    <ul
-                      className="approval-changed-facts-list"
-                      data-testid="approval-unattributed"
-                    >
+                    <ul className="approval-changed-facts-list" data-testid="approval-unattributed">
                       {unattributedParas.map((para) => (
                         <li key={para.paragraph}>
                           <span>{t("addr_paragraph", language, [para.paragraph])}</span>
@@ -451,17 +435,27 @@ export function ApprovalDialog() {
             {warningLines.length > 0 ? (
               <ul className="approval-warn-lines" data-testid="approval-guard-warnings">
                 {warningLines.map((line, idx) => (
-                  <li key={idx}>{line}</li>
+                  <li
+                    key={`${line}-${warningLines.slice(0, idx).filter((l) => l === line).length}`}
+                  >
+                    {line}
+                  </li>
                 ))}
               </ul>
             ) : null}
 
             {warningFullLines.length > 0 ? (
               <details className="approval-warn-all" data-testid="approval-guard-warnings-all">
-                <summary>{t("approval_warn_show_all", language, [warningFullLines.length])}</summary>
+                <summary>
+                  {t("approval_warn_show_all", language, [warningFullLines.length])}
+                </summary>
                 <ul className="approval-warn-lines">
                   {warningFullLines.map((line, idx) => (
-                    <li key={idx}>{line}</li>
+                    <li
+                      key={`${line}-${warningFullLines.slice(0, idx).filter((l) => l === line).length}`}
+                    >
+                      {line}
+                    </li>
                   ))}
                 </ul>
               </details>
@@ -507,9 +501,7 @@ export function ApprovalDialog() {
           <DetailDisclosure testId="approval-details">
             <section className="approval-hashes" aria-label={t("review_plan_hash_label", language)}>
               <div className="approval-hash-row">
-                <span className="approval-hash-label">
-                  {t("review_plan_hash_label", language)}
-                </span>
+                <span className="approval-hash-label">{t("review_plan_hash_label", language)}</span>
                 <code
                   className="approval-hash"
                   data-testid="approval-plan-hash"
@@ -529,9 +521,7 @@ export function ApprovalDialog() {
                 </button>
               </div>
               <div className="approval-hash-row">
-                <span className="approval-hash-label">
-                  {t("review_doc_hash_label", language)}
-                </span>
+                <span className="approval-hash-label">{t("review_doc_hash_label", language)}</span>
                 <code
                   className="approval-hash"
                   data-testid="approval-bound-hash"
@@ -555,9 +545,7 @@ export function ApprovalDialog() {
               <div>{`planId: ${plan?.planId ?? "none"}`}</div>
               <div>{`proposer: ${plan?.proposer ?? "none"}`}</div>
               <div>
-                {`approval: ${
-                  approval ? `${approval.approvalId} (${approval.state})` : "none"
-                }`}
+                {`approval: ${approval ? `${approval.approvalId} (${approval.state})` : "none"}`}
               </div>
               <div>{`guardState: ${guardSummary.state}${guardSummary.errorCode ? ` (${guardSummary.errorCode})` : ""}`}</div>
               {approvalError ? (
@@ -592,9 +580,7 @@ export function ApprovalDialog() {
             disabled={!canConfirm}
             onClick={() => void handleConfirm()}
           >
-            {busy
-              ? t("review_applying", language)
-              : t("review_approve", language)}
+            {busy ? t("review_applying", language) : t("review_approve", language)}
           </button>
         </div>
       </div>

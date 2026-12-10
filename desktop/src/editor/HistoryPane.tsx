@@ -36,7 +36,11 @@ export function HistoryPane({ sessionId }: { sessionId: string | null }) {
   if (!sessionId) return null;
 
   return (
-    <section className="ed-history" aria-label={E.t("editor_history_aria", lang)} data-testid="history-pane">
+    <section
+      className="ed-history"
+      aria-label={E.t("editor_history_aria", lang)}
+      data-testid="history-pane"
+    >
       {revisions.length === 0 ? (
         <p className="ed-history-none" data-testid="history-none">
           {E.t("editor_history_none", lang)}
@@ -48,11 +52,20 @@ export function HistoryPane({ sessionId }: { sessionId: string | null }) {
           const box = applied && applied.runId === c.runId ? applied : null;
           const count = Array.isArray(c.opKinds) ? c.opKinds.length : null;
           return (
-            <li key={c.runId} className="ed-history-row" data-testid={`history-row-${n}`} aria-current={isHead ? "true" : undefined}>
+            <li
+              key={c.runId}
+              className="ed-history-row"
+              data-testid={`history-row-${n}`}
+              aria-current={isHead ? "true" : undefined}
+            >
               <div className="ed-history-line">
                 <span className="ed-history-name">{E.t("editor_history_revision", lang, [n])}</span>
-                {isHead ? <span className="ed-history-tag">{E.t("editor_history_current", lang)}</span> : null}
-                {c.reverses ? <span className="ed-history-tag">{E.t("editor_history_revert", lang)}</span> : null}
+                {isHead ? (
+                  <span className="ed-history-tag">{E.t("editor_history_current", lang)}</span>
+                ) : null}
+                {c.reverses ? (
+                  <span className="ed-history-tag">{E.t("editor_history_revert", lang)}</span>
+                ) : null}
               </div>
               <div className="ed-history-meta">
                 {formatAppDateTime(c.createdUtc, lang)}
@@ -65,17 +78,27 @@ export function HistoryPane({ sessionId }: { sessionId: string | null }) {
                   data-testid={`history-box-${n}`}
                   hasChangedFact={box.checked && box.facts > 0}
                   propose={<Parts text={proposerLine(box.sources, lang)} />}
-                  check={box.checked ? tp("wp4_box_check_body", lang, [box.facts, box.attn]) : tp("wp4_box_check_not_run", lang)}
+                  check={
+                    box.checked
+                      ? tp("wp4_box_check_body", lang, [box.facts, box.attn])
+                      : tp("wp4_box_check_not_run", lang)
+                  }
                   approve={tp("wp4_box_approved_direct", lang, [clockTime(box.atUtc, lang)])}
                 />
               ) : null}
             </li>
           );
         })}
-        <li className="ed-history-row" data-testid="history-row-source" aria-current={!head ? "true" : undefined}>
+        <li
+          className="ed-history-row"
+          data-testid="history-row-source"
+          aria-current={!head ? "true" : undefined}
+        >
           <div className="ed-history-line">
             <span className="ed-history-name">{E.t("editor_history_source", lang)}</span>
-            {!head ? <span className="ed-history-tag">{E.t("editor_history_current", lang)}</span> : null}
+            {!head ? (
+              <span className="ed-history-tag">{E.t("editor_history_current", lang)}</span>
+            ) : null}
           </div>
         </li>
       </ol>

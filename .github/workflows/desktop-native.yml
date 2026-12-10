@@ -32,6 +32,12 @@ jobs:
         run: |
           mkdir -p desktop/src-tauri/resources/rigorloomd
           echo "placeholder for cargo check" > desktop/src-tauri/resources/rigorloomd/README.txt
+      - name: cargo fmt check
+        working-directory: desktop/src-tauri
+        run: cargo fmt --check
+      - name: cargo clippy
+        working-directory: desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: cargo check
         working-directory: desktop/src-tauri
         run: cargo check --locked

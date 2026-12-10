@@ -48,7 +48,9 @@ export async function pickAndOpenFile(): Promise<void> {
   const chosen = await openDialog({
     multiple: false,
     directory: false,
-    filters: [{ name: S.t("shell_open_filter", getState().language), extensions: [...OPENABLE_EXTENSIONS] }],
+    filters: [
+      { name: S.t("shell_open_filter", getState().language), extensions: [...OPENABLE_EXTENSIONS] },
+    ],
   });
   if (typeof chosen === "string") await openDocumentPath(chosen);
 }

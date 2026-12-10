@@ -171,7 +171,9 @@ button {
   font-size: var(--text-base);
   white-space: nowrap;
   color: rgba(241, 238, 232, 0.62);
-  transition: background var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease);
 }
 
 .viewswitch button:hover {
@@ -214,7 +216,9 @@ button {
   border-radius: var(--radius);
   font-size: var(--text-base);
   color: rgba(241, 238, 232, 0.78);
-  transition: background var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease);
 }
 
 .ghost:hover {
@@ -255,7 +259,9 @@ button {
   border-radius: var(--radius);
   background: var(--bg-raised);
   font-size: var(--text-base);
-  transition: background var(--t-micro) var(--ease), border-color var(--t-micro) var(--ease);
+  transition:
+    background var(--t-micro) var(--ease),
+    border-color var(--t-micro) var(--ease);
 }
 
 .action:hover:not(:disabled) {
@@ -428,11 +434,21 @@ button {
   animation: weave-in 300ms var(--ease) forwards;
 }
 
-.mark-draw .rl-warp-a { animation-delay: 0ms; }
-.mark-draw .rl-warp-b { animation-delay: 60ms; }
-.mark-draw .rl-weft-a { animation-delay: 140ms; }
-.mark-draw .rl-weft-b { animation-delay: 200ms; }
-.mark-draw .rl-leg    { animation-delay: 280ms; }
+.mark-draw .rl-warp-a {
+  animation-delay: 0ms;
+}
+.mark-draw .rl-warp-b {
+  animation-delay: 60ms;
+}
+.mark-draw .rl-weft-a {
+  animation-delay: 140ms;
+}
+.mark-draw .rl-weft-b {
+  animation-delay: 200ms;
+}
+.mark-draw .rl-leg {
+  animation-delay: 280ms;
+}
 
 @keyframes weave-in {
   to {
@@ -457,25 +473,47 @@ button {
   animation: rise-in 260ms var(--ease) forwards;
 }
 
-.stagger > *:nth-child(1) { animation-delay: 0ms; }
-.stagger > *:nth-child(2) { animation-delay: 60ms; }
-.stagger > *:nth-child(3) { animation-delay: 120ms; }
+.stagger > *:nth-child(1) {
+  animation-delay: 0ms;
+}
+.stagger > *:nth-child(2) {
+  animation-delay: 60ms;
+}
+.stagger > *:nth-child(3) {
+  animation-delay: 120ms;
+}
 
 /* ── view switch: shared axis ──────────────────────────────────────────
    The two views are two rooms of one place. Document sits to the left of
    Agent on a shared horizontal axis, so moving between them is travel, not
    navigation. */
-.view-enter-from-right { animation: axis-in-right var(--t-view) var(--ease); }
-.view-enter-from-left  { animation: axis-in-left  var(--t-view) var(--ease); }
+.view-enter-from-right {
+  animation: axis-in-right var(--t-view) var(--ease);
+}
+.view-enter-from-left {
+  animation: axis-in-left var(--t-view) var(--ease);
+}
 
 @keyframes axis-in-right {
-  from { opacity: 0; transform: translateX(24px); }
-  to   { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @keyframes axis-in-left {
-  from { opacity: 0; transform: translateX(-24px); }
-  to   { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* ══ structure tree ══════════════════════════════════════════════════════ */
@@ -544,9 +582,15 @@ button {
   flex: none;
 }
 
-.depth-0 { padding-left: var(--s2); }
-.depth-1 { padding-left: var(--s4); }
-.depth-2 { padding-left: var(--s8); }
+.depth-0 {
+  padding-left: var(--s2);
+}
+.depth-1 {
+  padding-left: var(--s4);
+}
+.depth-2 {
+  padding-left: var(--s8);
+}
 
 .group-head {
   display: flex;
@@ -569,19 +613,49 @@ button {
   font-size: var(--text-xs);
   font-weight: var(--weight-emph);
   white-space: nowrap;
-  transition: background var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease);
 }
 
-.tag.fill    { background: var(--accent-soft); color: var(--accent); }
-.tag.guide   { background: var(--none-soft); color: var(--none); }
-.tag.static  { background: transparent; color: var(--fg-faint); }
-.tag.spacer  { background: transparent; color: var(--fg-faint); opacity: 0.7; }
-.tag.ok      { background: var(--ok-soft); color: var(--ok); }
-.tag.warn    { background: var(--warn-soft); color: var(--warn); }
-.tag.bad     { background: var(--bad-soft); color: var(--bad); }
-.tag.none    { background: var(--none-soft); color: var(--none); }
+.tag.fill {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.tag.guide {
+  background: var(--none-soft);
+  color: var(--none);
+}
+.tag.static {
+  background: transparent;
+  color: var(--fg-faint);
+}
+.tag.spacer {
+  background: transparent;
+  color: var(--fg-faint);
+  opacity: 0.7;
+}
+.tag.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.tag.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.tag.bad {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.tag.none {
+  background: var(--none-soft);
+  color: var(--none);
+}
 /* the reserved one */
-.tag.point   { background: var(--point-soft); color: var(--point); }
+.tag.point {
+  background: var(--point-soft);
+  color: var(--point);
+}
 
 /* ══ centre: the document ════════════════════════════════════════════════ */
 
@@ -609,10 +683,14 @@ button {
   border-radius: 3px;
   font-size: var(--text-sm);
   color: var(--fg-muted);
-  transition: background var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease);
 }
 
-.modeswitch button:hover:not(:disabled) { color: var(--fg); }
+.modeswitch button:hover:not(:disabled) {
+  color: var(--fg);
+}
 
 .modeswitch button[aria-pressed="true"] {
   background: var(--bg-raised);
@@ -809,8 +887,16 @@ button {
 /* The teal flash when the tree drives the centre. Long enough to find, short
    enough not to nag. */
 @keyframes locate-flash {
-  0%   { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-soft); }
-  100% { box-shadow: inset 0 0 0 2px transparent, 0 0 0 0 transparent; }
+  0% {
+    box-shadow:
+      inset 0 0 0 2px var(--accent),
+      0 0 0 6px var(--accent-soft);
+  }
+  100% {
+    box-shadow:
+      inset 0 0 0 2px transparent,
+      0 0 0 0 transparent;
+  }
 }
 
 .locate-flash {
@@ -921,7 +1007,9 @@ button {
   border-radius: var(--radius-lg);
   padding: var(--s12) var(--s6);
   background: var(--bg-panel);
-  transition: border-color var(--t-view) var(--ease), background var(--t-view) var(--ease);
+  transition:
+    border-color var(--t-view) var(--ease),
+    background var(--t-view) var(--ease);
 }
 
 .drop .hint {
@@ -1069,8 +1157,12 @@ body.dragging .drop {
 }
 
 @keyframes xfade {
-  from { opacity: 0.25; }
-  to   { opacity: 1; }
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* ── findings sheet ────────────────────────────────────────────────────── */
@@ -1091,8 +1183,14 @@ body.dragging .drop {
 }
 
 @keyframes sheet-up {
-  from { transform: translateY(16px); opacity: 0; }
-  to   { transform: none; opacity: 1; }
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
 }
 
 .sheet .sheet-head {
@@ -1126,7 +1224,9 @@ body.dragging .drop {
   transition: background var(--t-micro) var(--ease);
 }
 
-.finding:hover { background: var(--bg-hover); }
+.finding:hover {
+  background: var(--bg-hover);
+}
 
 .finding .where {
   font-family: var(--font-sans);
@@ -1136,7 +1236,10 @@ body.dragging .drop {
   min-width: 13ch;
 }
 
-.finding .what { flex: 1; font-size: var(--text-base); }
+.finding .what {
+  flex: 1;
+  font-size: var(--text-base);
+}
 
 /* ══ detail lists ════════════════════════════════════════════════════════ */
 
@@ -1167,7 +1270,9 @@ body.dragging .drop {
   border-bottom: 1px solid var(--line);
 }
 
-.section:last-child { border-bottom: none; }
+.section:last-child {
+  border-bottom: none;
+}
 
 .section h3 {
   margin: 0 0 var(--s2);
@@ -1240,7 +1345,9 @@ body.dragging .drop {
   user-select: text;
 }
 
-.card details { margin-top: var(--s2); }
+.card details {
+  margin-top: var(--s2);
+}
 
 .card summary {
   font-size: var(--text-xs);
@@ -1248,7 +1355,9 @@ body.dragging .drop {
   cursor: pointer;
 }
 
-.card summary:hover { color: var(--fg-muted); }
+.card summary:hover {
+  color: var(--fg-muted);
+}
 
 .card pre {
   margin: var(--s2) 0 0;
@@ -1284,7 +1393,9 @@ body.dragging .drop {
   border-radius: var(--radius);
 }
 
-.composer textarea:disabled { cursor: not-allowed; }
+.composer textarea:disabled {
+  cursor: not-allowed;
+}
 
 .composer .note {
   margin: var(--s2) 0 0;
@@ -1295,7 +1406,10 @@ body.dragging .drop {
 
 /* ══ lists ═══════════════════════════════════════════════════════════════ */
 
-.rows { display: flex; flex-direction: column; }
+.rows {
+  display: flex;
+  flex-direction: column;
+}
 
 .row {
   display: flex;
@@ -1308,9 +1422,13 @@ body.dragging .drop {
   transition: background var(--t-micro) var(--ease);
 }
 
-.row:hover { background: var(--bg-hover); }
+.row:hover {
+  background: var(--bg-hover);
+}
 
-.row[aria-selected="true"] { background: var(--accent-soft); }
+.row[aria-selected="true"] {
+  background: var(--accent-soft);
+}
 
 .row[aria-selected="true"]::before {
   content: "";
@@ -1350,7 +1468,9 @@ body.dragging .drop {
   padding: var(--s8);
 }
 
-.boot .mark { color: var(--accent); }
+.boot .mark {
+  color: var(--accent);
+}
 
 .boot .note {
   font-size: var(--text-md);
@@ -1377,8 +1497,12 @@ body.dragging .drop {
 }
 
 @keyframes slide {
-  0%   { transform: translateX(-100%); }
-  100% { transform: translateX(263%); }
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(263%);
+  }
 }
 
 .fatal {
@@ -1416,8 +1540,14 @@ body.dragging .drop {
 }
 
 @keyframes toast-in {
-  from { opacity: 0; transform: translate(-50%, 8px); }
-  to   { opacity: 1; transform: translate(-50%, 0); }
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 /* ══ reduced motion ══════════════════════════════════════════════════════
@@ -1432,9 +1562,17 @@ body.dragging .drop {
     transition-duration: 1ms !important;
   }
 
-  .boot .bar i { animation: none; width: 100%; opacity: 0.4; }
-  .center-scroll { scroll-behavior: auto; }
-  .mark-draw path { stroke-dashoffset: 0; }
+  .boot .bar i {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+  .center-scroll {
+    scroll-behavior: auto;
+  }
+  .mark-draw path {
+    stroke-dashoffset: 0;
+  }
 }
 
 /* ══ Phase 4: editing, review, approval, receipts ════════════════════════
@@ -1651,7 +1789,9 @@ body.dragging .drop {
   padding: 2px 0;
 }
 
-.disclosure summary:hover { color: var(--fg-muted); }
+.disclosure summary:hover {
+  color: var(--fg-muted);
+}
 
 .disclosure pre {
   margin: var(--s2) 0 0;
@@ -1684,7 +1824,9 @@ body.dragging .drop {
   color: var(--fg-faint);
 }
 
-.tiny { font-size: var(--text-xs); }
+.tiny {
+  font-size: var(--text-xs);
+}
 
 .refusal {
   margin-top: var(--s2);
@@ -1699,7 +1841,9 @@ body.dragging .drop {
   align-items: flex-start;
 }
 
-.refusal .prose { color: var(--fg); }
+.refusal .prose {
+  color: var(--fg);
+}
 
 /* ── the approval gate: the one vermilion moment ──────────────────────── */
 
@@ -1733,8 +1877,13 @@ body.dragging .drop {
 }
 
 @keyframes gate-breathe {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.35; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 
 .gate-actions {
@@ -1758,14 +1907,18 @@ body.dragging .drop {
 
 /* ── the receipt ──────────────────────────────────────────────────────── */
 
-.sheet.receipt { max-height: 72%; }
+.sheet.receipt {
+  max-height: 72%;
+}
 
 .receipt-block {
   padding: var(--s3) 0;
   border-bottom: 1px solid var(--line);
 }
 
-.receipt-block:last-of-type { border-bottom: none; }
+.receipt-block:last-of-type {
+  border-bottom: none;
+}
 
 .receipt-block h4 {
   margin: 0 0 var(--s2);
@@ -1790,7 +1943,10 @@ body.dragging .drop {
   font-size: var(--text-sm);
 }
 
-.receipt-checks { list-style: none; padding-left: 0; }
+.receipt-checks {
+  list-style: none;
+  padding-left: 0;
+}
 
 .receipt-checks li,
 .receipt-steps li {
@@ -1800,9 +1956,13 @@ body.dragging .drop {
 }
 
 .receipt-checks .dim,
-.receipt-steps .dim { color: var(--fg-faint); }
+.receipt-steps .dim {
+  color: var(--fg-faint);
+}
 
-.hash { cursor: help; }
+.hash {
+  cursor: help;
+}
 
 .linkish {
   font-size: inherit;
@@ -1812,7 +1972,9 @@ body.dragging .drop {
   transition: border-color var(--t-micro) var(--ease);
 }
 
-.linkish:hover { border-color: var(--accent); }
+.linkish:hover {
+  border-color: var(--accent);
+}
 
 /* ── page view ────────────────────────────────────────────────────────── */
 
@@ -1905,7 +2067,9 @@ body.dragging .drop {
   transition: opacity var(--t-micro) var(--ease);
 }
 
-.ov-seat.ov-editable:hover::after { opacity: 1; }
+.ov-seat.ov-editable:hover::after {
+  opacity: 1;
+}
 
 /* A seat being typed into. The field fills the rectangle the runtime placed —
    the caret lands where the text will land, which is the whole claim of
@@ -1929,7 +2093,9 @@ body.dragging .drop {
   color: var(--fg);
 }
 
-.ov-seat-input:focus { outline: none; }
+.ov-seat-input:focus {
+  outline: none;
+}
 
 /* An interpolated seat is a guess about WHERE, made from a neighbour. It is
    allowed to be clicked and it is not allowed to look as certain as one snapped
@@ -1979,12 +2145,18 @@ body.dragging .drop {
   line-height: 1;
 }
 
-.ov-caret-input:focus { outline: none; }
+.ov-caret-input:focus {
+  outline: none;
+}
 
 /* Mapped, but not a seat the editor will open. No affordance at all — it takes
    a click to find out what it is, and it says so rather than opening nothing. */
-.ov-inert { cursor: default; }
-.ov-inert:hover { background: var(--bg-hover); }
+.ov-inert {
+  cursor: default;
+}
+.ov-inert:hover {
+  background: var(--bg-hover);
+}
 
 /* Ambiguous. Always visible, because a person has to resolve it, and drawn in
    the warning vocabulary rather than the accent one: this is not an invitation
@@ -2012,7 +2184,7 @@ body.dragging .drop {
   border-radius: 7px;
   background: var(--warn);
   color: var(--bg-paper);
-  font: var(--weight-semibold) 12px/14px var(--font-sans);
+  font: var(--weight-semibold) 12px / 14px var(--font-sans);
   text-align: center;
   line-height: 14px;
 }
@@ -2047,7 +2219,9 @@ body.dragging .drop {
   text-align: left;
 }
 
-.ov-chooser:focus { outline: none; }
+.ov-chooser:focus {
+  outline: none;
+}
 
 .ov-chooser-head {
   display: flex;
@@ -2095,7 +2269,9 @@ body.dragging .drop {
   color: var(--fg-muted);
 }
 
-.warnish { color: var(--warn); }
+.warnish {
+  color: var(--warn);
+}
 
 /* The legend under the page.
    `.raster-note` is a one-line baseline row, and this is three items of very
@@ -2189,8 +2365,13 @@ body.dragging .drop {
   gap: var(--s2);
 }
 
-.agent-result .said { margin: 0; line-height: var(--leading-body); }
-.agent-result .tiny { color: var(--fg-muted); }
+.agent-result .said {
+  margin: 0;
+  line-height: var(--leading-body);
+}
+.agent-result .tiny {
+  color: var(--fg-muted);
+}
 
 .chatter {
   list-style: none;
@@ -2207,7 +2388,9 @@ body.dragging .drop {
 @media (prefers-reduced-motion: reduce) {
   .gate-dot,
   .queue-op,
-  .approval-gate { animation: none; }
+  .approval-gate {
+    animation: none;
+  }
 }
 
 /* ══ Phase 5: the editor band, the ruler, the conversation ═══════════════
@@ -2234,7 +2417,9 @@ body.dragging .drop {
   scrollbar-width: none;
 }
 
-.toolbar::-webkit-scrollbar { display: none; }
+.toolbar::-webkit-scrollbar {
+  display: none;
+}
 
 .tool-group {
   display: flex;
@@ -2260,10 +2445,17 @@ button.tool-value {
   transition: background var(--t-micro) var(--ease);
 }
 
-button.tool-value:hover:not(:disabled) { background: var(--bg-hover); }
-button.tool-value:disabled { opacity: 0.55; cursor: default; }
+button.tool-value:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+button.tool-value:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 
-.tool-note { color: var(--fg-faint); }
+.tool-note {
+  color: var(--fg-faint);
+}
 
 .tool-sep {
   width: 1px;
@@ -2280,7 +2472,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   font-variant-numeric: tabular-nums;
 }
 
-.toolbar .modeswitch { background: var(--bg-panel); }
+.toolbar .modeswitch {
+  background: var(--bg-panel);
+}
 
 /* ── the five actions, and the menus that hold the rest ──────────────────
    The band used to be six always-on read-outs with the actions distributed
@@ -2321,7 +2515,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   white-space: nowrap;
 }
 
-.toolmenu > summary::-webkit-details-marker { display: none; }
+.toolmenu > summary::-webkit-details-marker {
+  display: none;
+}
 
 .toolmenu > summary::after {
   content: "▾";
@@ -2329,8 +2525,12 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   font-size: var(--text-xs);
 }
 
-.toolmenu > summary:hover { background: var(--bg-hover); }
-.toolmenu[open] > summary { background: var(--bg-active); }
+.toolmenu > summary:hover {
+  background: var(--bg-hover);
+}
+.toolmenu[open] > summary {
+  background: var(--bg-active);
+}
 
 /* Over the document, not pushing it. A disclosure in a horizontal strip that
    grew the strip would move the paper every time somebody checked a font. */
@@ -2415,8 +2615,12 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   font-size: var(--text-sm);
 }
 
-.skipped-items .count { color: var(--fg-faint); }
-.skipped-items .why { color: var(--fg-muted); }
+.skipped-items .count {
+  color: var(--fg-faint);
+}
+.skipped-items .why {
+  color: var(--fg-muted);
+}
 
 /* A line our own renderer drew, with no address behind it.
    Invisible at rest, on purpose: the rectangle is a measurement and a hit
@@ -2451,7 +2655,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
 /* ── the page ruler ─────────────────────────────────────────────────────
    Every number is summary.pageMetrics, in HWPUNIT, at the same scale the
    page figure uses. The shaded ends ARE the margins. */
-.center-scroll.paged { padding-top: var(--s4); }
+.center-scroll.paged {
+  padding-top: var(--s4);
+}
 
 .ruler {
   position: relative;
@@ -2474,8 +2680,12 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   background: var(--bg-sunken);
 }
 
-.ruler-margin.left { left: 0; }
-.ruler-margin.right { right: 0; }
+.ruler-margin.left {
+  left: 0;
+}
+.ruler-margin.right {
+  right: 0;
+}
 
 .ruler .tick {
   position: absolute;
@@ -2536,11 +2746,19 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   padding: 1px var(--s2);
   border-radius: 3px;
   color: var(--fg-muted);
-  transition: background var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease);
 }
 
-.pager button:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
-.pager button:disabled { opacity: 0.35; cursor: not-allowed; }
+.pager button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.pager button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
 
 /* ── centre tabs ────────────────────────────────────────────────────────
    A lower-pane tab bar, the way a Hangul editor stacks its panes: flush,
@@ -2559,10 +2777,14 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   color: var(--fg-muted);
   border-right: 1px solid var(--line);
   border-bottom: 2px solid transparent;
-  transition: background var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease);
 }
 
-.tabs button:hover { color: var(--fg); }
+.tabs button:hover {
+  color: var(--fg);
+}
 
 .tabs button[aria-selected="true"] {
   background: var(--bg-app);
@@ -2651,7 +2873,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   user-select: text;
 }
 
-.turn .gate { color: var(--fg-muted); }
+.turn .gate {
+  color: var(--fg-muted);
+}
 
 .turn .progress {
   display: flex;
@@ -2673,13 +2897,23 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
 }
 
 @keyframes breathe {
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
-.turn .tiny { color: var(--fg-faint); margin: var(--s2) 0 0; }
+.turn .tiny {
+  color: var(--fg-faint);
+  margin: var(--s2) 0 0;
+}
 
-.turn details { margin-top: var(--s2); }
+.turn details {
+  margin-top: var(--s2);
+}
 
 .turn summary {
   font-size: var(--text-xs);
@@ -2687,7 +2921,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   cursor: pointer;
 }
 
-.turn summary:hover { color: var(--fg-muted); }
+.turn summary:hover {
+  color: var(--fg-muted);
+}
 
 .turn pre {
   margin: var(--s2) 0 0;
@@ -2703,7 +2939,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
 }
 
 /* ── the composer, now that it can send ─────────────────────────────────*/
-.composer textarea:not(:disabled) { color: var(--fg); }
+.composer textarea:not(:disabled) {
+  color: var(--fg);
+}
 
 .composer textarea:focus-visible {
   outline: none;
@@ -2718,10 +2956,14 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   margin-top: var(--s2);
 }
 
-.composer-actions .tiny { color: var(--fg-faint); }
+.composer-actions .tiny {
+  color: var(--fg-faint);
+}
 
 /* ── settings ───────────────────────────────────────────────────────────*/
-.shell { position: relative; }
+.shell {
+  position: relative;
+}
 
 .sheet.settings {
   max-height: 82%;
@@ -2744,7 +2986,11 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   color: var(--fg-muted);
 }
 
-.radios { display: flex; flex-direction: column; gap: 2px; }
+.radios {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 
 .radio {
   display: flex;
@@ -2755,18 +3001,28 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-raised);
-  transition: background var(--t-micro) var(--ease), border-color var(--t-micro) var(--ease);
+  transition:
+    background var(--t-micro) var(--ease),
+    border-color var(--t-micro) var(--ease);
 }
 
-.radio:hover { background: var(--bg-hover); }
+.radio:hover {
+  background: var(--bg-hover);
+}
 
 .radio[aria-checked="true"] {
   border-color: var(--accent-line);
   background: var(--accent-soft);
 }
 
-.radio .primary { font-size: var(--text-base); font-weight: var(--weight-emph); }
-.radio .secondary { font-size: var(--text-sm); color: var(--fg-muted); }
+.radio .primary {
+  font-size: var(--text-base);
+  font-weight: var(--weight-emph);
+}
+.radio .secondary {
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
 
 .field {
   display: flex;
@@ -2812,7 +3068,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   flex-wrap: wrap;
 }
 
-.row-actions .tiny { color: var(--fg-faint); }
+.row-actions .tiny {
+  color: var(--fg-faint);
+}
 
 /* The capability table. Four columns, and the third is the adapter's own
    reason — the part that makes a `모름` informative rather than a shrug. */
@@ -2838,7 +3096,10 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   vertical-align: baseline;
 }
 
-.caps td.tiny { color: var(--fg-faint); line-height: var(--leading-body); }
+.caps td.tiny {
+  color: var(--fg-faint);
+  line-height: var(--leading-body);
+}
 
 .sheet .sheet-body pre {
   margin: var(--s2) 0 0;
@@ -2881,9 +3142,13 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   line-height: var(--leading-body);
 }
 
-.pack-detail li { margin-bottom: 2px; }
+.pack-detail li {
+  margin-bottom: 2px;
+}
 
-.pack-detail .action { margin-top: var(--s3); }
+.pack-detail .action {
+  margin-top: var(--s3);
+}
 
 .pack-detail h4 {
   margin: var(--s3) 0 var(--s1);
@@ -2900,7 +3165,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   flex-wrap: wrap;
 }
 
-.pack-run .action { margin-top: 0; }
+.pack-run .action {
+  margin-top: 0;
+}
 
 .pack-refusal {
   margin-top: var(--s2);
@@ -2941,7 +3208,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   border-top: 1px solid var(--line);
 }
 
-.pack-check:first-child { border-top: none; }
+.pack-check:first-child {
+  border-top: none;
+}
 
 .pack-check-head {
   display: flex;
@@ -2984,8 +3253,13 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
   .turn,
-  .pack-detail { animation: none; }
-  .turn .pulse { animation: none; opacity: 0.8; }
+  .pack-detail {
+    animation: none;
+  }
+  .turn .pulse {
+    animation: none;
+    opacity: 0.8;
+  }
 }
 
 /* ── 기록, and the two states undo introduces ─────────────────────────────
@@ -3010,8 +3284,12 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
 /* The head is the one row that says what the document IS. A left rule in the
    ok palette, not a fill: a filled row would read as "selected", and being the
    head and being selected are different facts this panel keeps apart. */
-.history-row.head { border-left-color: var(--ok); }
-.history-row.selected { background: var(--bg-sunken); }
+.history-row.head {
+  border-left-color: var(--ok);
+}
+.history-row.selected {
+  background: var(--bg-sunken);
+}
 
 .history-head {
   display: flex;
@@ -3058,7 +3336,9 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .history-detail { animation: none; }
+  .history-detail {
+    animation: none;
+  }
 }
 
 /* ══ WP3 web controls, Guard Diff, Approval Dialog, Theme & 390px responsive ══ */
@@ -3822,7 +4102,6 @@ body,
   font-weight: var(--weight-regular);
   color: var(--fg-secondary);
   white-space: nowrap;
-
 }
 
 .topbar-tab:hover:not(:disabled) {

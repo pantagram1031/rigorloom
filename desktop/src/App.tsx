@@ -27,7 +27,6 @@ import { openDroppedFileList, openDroppedPaths } from "./shell/open";
 import { Shell } from "./shell/Shell";
 import { setUiVariant } from "./uiVariant";
 
-
 function Boot({ note }: { note: string }) {
   const language = useWorkspace((s) => s.language);
   return (
@@ -41,15 +40,7 @@ function Boot({ note }: { note: string }) {
   );
 }
 
-function Fatal({
-  code,
-  message,
-  onRetry,
-}: {
-  code: string;
-  message: string;
-  onRetry: () => void;
-}) {
+function Fatal({ code, message, onRetry }: { code: string; message: string; onRetry: () => void }) {
   const language = useWorkspace((s) => s.language);
   return (
     <div className="boot">
@@ -64,7 +55,12 @@ function Fatal({
             </div>
           </DetailDisclosure>
         </div>
-        <button className="action primary" style={{ marginTop: "var(--space-2)" }} onClick={onRetry}>
+        <button
+          type="button"
+          className="action primary"
+          style={{ marginTop: "var(--space-2)" }}
+          onClick={onRetry}
+        >
           {t("error_boundary_retry", language)}
         </button>
       </div>
@@ -108,8 +104,7 @@ export default function App() {
                 else if (event.payload.type === "drop") {
                   setState({ dragOver: false });
                   void openDroppedPaths(event.payload.paths);
-                }
-                else setState({ dragOver: false });
+                } else setState({ dragOver: false });
               }),
             ))
           ) {

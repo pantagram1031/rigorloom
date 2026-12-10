@@ -12,7 +12,16 @@ export function Keycaps({ caps, className = "" }: { caps: string[] | null; class
   if (!caps || caps.length === 0) return null;
   return (
     <span className={`sh-keys ${className}`.trim()} aria-hidden="true">
-      {caps.map((c, i) => (c === " " ? <span key={i} className="sh-keys-gap" /> : <kbd key={i} className="sh-key">{c}</kbd>))}
+      {caps.map((c, i) => {
+        const key = `${c}-${caps.slice(0, i).filter((x) => x === c).length}`;
+        return c === " " ? (
+          <span key={key} className="sh-keys-gap" />
+        ) : (
+          <kbd key={key} className="sh-key">
+            {c}
+          </kbd>
+        );
+      })}
     </span>
   );
 }
@@ -26,7 +35,15 @@ export function ChordHint({ chord }: { chord: string }) {
   return <Keycaps caps={chordCaps(chord)} />;
 }
 
-type IconName = "close" | "chevronDown" | "paneLeft" | "paneRight" | "minimize" | "maximize" | "more" | "search";
+type IconName =
+  | "close"
+  | "chevronDown"
+  | "paneLeft"
+  | "paneRight"
+  | "minimize"
+  | "maximize"
+  | "more"
+  | "search";
 
 /** 16 px glyphs, 1 px stroke on pixel centres, square caps (D1 §5 Iconography). */
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
@@ -39,53 +56,57 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
     strokeWidth: 1,
     strokeLinecap: "square" as const,
     strokeLinejoin: "miter" as const,
-    "aria-hidden": true,
     focusable: false,
   };
   switch (name) {
     case "search":
-      return <svg {...common}><circle cx="7" cy="7" r="4" /><path d="m10 10 3.5 3.5" /></svg>;
+      return (
+        <svg aria-hidden="true" {...common}>
+          <circle cx="7" cy="7" r="4" />
+          <path d="m10 10 3.5 3.5" />
+        </svg>
+      );
     case "close":
       return (
-        <svg {...common}>
+        <svg aria-hidden="true" {...common}>
           <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
         </svg>
       );
     case "chevronDown":
       return (
-        <svg {...common}>
+        <svg aria-hidden="true" {...common}>
           <path d="M4.5 6.5l3.5 3.5 3.5-3.5" />
         </svg>
       );
     case "paneLeft":
       return (
-        <svg {...common}>
+        <svg aria-hidden="true" {...common}>
           <rect x="2.5" y="3.5" width="11" height="9" />
           <path d="M6.5 3.5v9" />
         </svg>
       );
     case "paneRight":
       return (
-        <svg {...common}>
+        <svg aria-hidden="true" {...common}>
           <rect x="2.5" y="3.5" width="11" height="9" />
           <path d="M9.5 3.5v9" />
         </svg>
       );
     case "minimize":
       return (
-        <svg {...common}>
+        <svg aria-hidden="true" {...common}>
           <path d="M3.5 8.5h9" />
         </svg>
       );
     case "maximize":
       return (
-        <svg {...common}>
+        <svg aria-hidden="true" {...common}>
           <rect x="3.5" y="3.5" width="9" height="9" />
         </svg>
       );
     case "more":
       return (
-        <svg {...common}>
+        <svg aria-hidden="true" {...common}>
           <path d="M3.5 8h1M7.5 8h1M11.5 8h1" />
         </svg>
       );
@@ -131,9 +152,7 @@ export function FileName({ name: raw }: { name: string }) {
   const name = plainName(raw);
   const dot = name.lastIndexOf(".");
   if (dot <= 0 || dot < name.length - 6) {
-    return (
-      <bdi className="sh-fname">{name}</bdi>
-    );
+    return <bdi className="sh-fname">{name}</bdi>;
   }
   return (
     <bdi className="sh-fname">

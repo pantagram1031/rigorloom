@@ -111,14 +111,13 @@ export interface RevisionView {
 /** The document revision the page is actually showing — not ambient head. */
 export function displayedRevision(state: RevisionView): DocumentRevision | null {
   if (!state.activeSessionId) return null;
-  const runId =
-    state.geometry?.source?.runId ?? state.render?.source?.runId ?? null;
+  const runId = state.geometry?.source?.runId ?? state.render?.source?.runId ?? null;
   const documentSha256 =
     state.geometry?.subject?.sha256 ??
     (runId
       ? (state.geometry?.source?.candidateSha256 ?? null)
-      : (state.sessions?.find((s) => s.sessionId === state.activeSessionId)?.source
-          ?.sha256 ?? null));
+      : (state.sessions?.find((s) => s.sessionId === state.activeSessionId)?.source?.sha256 ??
+        null));
   return { sessionId: state.activeSessionId, runId, documentSha256 };
 }
 
@@ -153,11 +152,7 @@ export function leaseIsCurrent(lease: EditLease, state: RevisionView): boolean {
   const now = displayedRevision(state);
   if (!now) return false;
   if (now.runId !== lease.runId) return false;
-  if (
-    lease.documentSha256 &&
-    now.documentSha256 &&
-    now.documentSha256 !== lease.documentSha256
-  ) {
+  if (lease.documentSha256 && now.documentSha256 && now.documentSha256 !== lease.documentSha256) {
     return false;
   }
   return true;
@@ -236,9 +231,7 @@ export async function prepareParagraphEdit(args: {
   }
   const rangeLen = located.rangeEnd - located.rangeStart;
   const caret =
-    args.caret == null
-      ? null
-      : Math.max(0, Math.min(args.caret - located.spanOffset, rangeLen));
+    args.caret == null ? null : Math.max(0, Math.min(args.caret - located.spanOffset, rangeLen));
   return {
     kind: "caret",
     lease,

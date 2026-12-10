@@ -44,7 +44,9 @@ export interface ReturnResult {
 type Call = <T>(method: string, params?: Record<string, unknown>) => Promise<T>;
 
 function errorCode(e: unknown): string | null {
-  return e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : null;
+  return e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string"
+    ? (e as { code: string }).code
+    : null;
 }
 
 /**
@@ -52,7 +54,11 @@ function errorCode(e: unknown): string | null {
  * (before WP0 merges) refuses it as `unknown_field`; the return then goes
  * through without it, and the reason is never moved into `approver`.
  */
-export async function resolveReturnWith(call: Call, binding: ApprovalBindingRef, reason: string): Promise<ReturnResult> {
+export async function resolveReturnWith(
+  call: Call,
+  binding: ApprovalBindingRef,
+  reason: string,
+): Promise<ReturnResult> {
   const payload = returnPayload(binding, reason);
   try {
     const r = await call<{ approval: ApprovalRecord }>("approval/resolve", { ...payload });

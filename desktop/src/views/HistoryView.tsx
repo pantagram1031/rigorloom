@@ -10,19 +10,8 @@ import {
 import { DetailDisclosure } from "../components/DetailDisclosure";
 import { t } from "../i18n/vocabulary";
 import * as rt from "../runtime";
-import {
-  activeCandidates,
-  activeSession,
-  headCandidate,
-  useWorkspace,
-} from "../store";
-import type {
-  Candidate,
-  CandidateCompare,
-  GuardDiffResult,
-  Receipt,
-  UiLanguage,
-} from "../types";
+import { activeCandidates, activeSession, headCandidate, useWorkspace } from "../store";
+import type { Candidate, CandidateCompare, GuardDiffResult, Receipt, UiLanguage } from "../types";
 import { hasLiveUnappliedPlanInEvents } from "../workspace/externalPlan";
 import { historyProvenanceLine } from "../workspace/trust";
 import "./history.css";
@@ -87,8 +76,8 @@ export function HistoryView() {
   const sessionId = session?.sessionId ?? null;
   const requestedReceiptsRef = useRef<Set<string>>(new Set());
   const [undoBusyRunId, setUndoBusyRunId] = useState<string | null>(null);
-  const [captureFixedTime, setCaptureFixedTime] = useState<string | null>(
-    () => readCaptureFixedTime(),
+  const [captureFixedTime, setCaptureFixedTime] = useState<string | null>(() =>
+    readCaptureFixedTime(),
   );
 
   useEffect(() => {
@@ -126,7 +115,7 @@ export function HistoryView() {
     ) {
       void loadCandidates(sessionId);
     }
-  }, [sessionId, applied?.runId, candidates.length]);
+  }, [sessionId, applied?.sessionId, applied?.runId, candidates]);
 
   const chronologicalRevisions = useMemo<RevisionItem[]>(() => {
     const valid = candidates
@@ -174,10 +163,7 @@ export function HistoryView() {
     if (!targetRunId || !chronologicalRevisions.some((r) => r.runId === targetRunId)) {
       setTargetRunId(newest.runId);
     }
-    if (
-      baseRunId !== "__source__" &&
-      !chronologicalRevisions.some((r) => r.runId === baseRunId)
-    ) {
+    if (baseRunId !== "__source__" && !chronologicalRevisions.some((r) => r.runId === baseRunId)) {
       setBaseRunId(previous ? previous.runId : "__source__");
     }
   }, [chronologicalRevisions, targetRunId, baseRunId]);
@@ -258,9 +244,7 @@ export function HistoryView() {
   }
 
   const hasPendingProposals =
-    draft.ops.length > 0 ||
-    draft.plan !== null ||
-    hasLiveUnappliedPlanInEvents(events, sessionId);
+    draft.ops.length > 0 || draft.plan !== null || hasLiveUnappliedPlanInEvents(events, sessionId);
   const headRunId =
     head?.runId ??
     (chronologicalRevisions.length > 0
@@ -310,20 +294,14 @@ export function HistoryView() {
                 {displayRevisions.map((item) => {
                   const { revNum, runId, candidate, receipt } = item;
                   const isCurrent = runId === headRunId;
-                  const stepKinds =
-                    receipt?.steps?.map((s) => s.kind) ?? candidate.opKinds ?? [];
-                  const deleteGuideCount = stepKinds.filter(
-                    (k) => k === "delete_guides",
-                  ).length;
+                  const stepKinds = receipt?.steps?.map((s) => s.kind) ?? candidate.opKinds ?? [];
+                  const deleteGuideCount = stepKinds.filter((k) => k === "delete_guides").length;
                   const isInvertible = deleteGuideCount === 0;
-                  const baseRev =
-                    candidate.base?.runId
-                      ? chronologicalRevisions.find(
-                          (r) => r.runId === candidate.base?.runId,
-                        )
-                      : revNum > 1
-                        ? chronologicalRevisions.find((r) => r.revNum === revNum - 1)
-                        : null;
+                  const baseRev = candidate.base?.runId
+                    ? chronologicalRevisions.find((r) => r.runId === candidate.base?.runId)
+                    : revNum > 1
+                      ? chronologicalRevisions.find((r) => r.revNum === revNum - 1)
+                      : null;
 
                   const approvedRaw = receipt?.approval?.resolvedUtc ?? null;
                   const appliedRaw = receipt?.createdUtc ?? candidate.createdUtc ?? null;
@@ -357,7 +335,7 @@ export function HistoryView() {
                           <dl className="change-detail-dl">
                             <dt>{t("detail_run_id", language)}</dt>
                             <dd>{runId}</dd>
-                            {receipt?.planId ?? candidate.planId ? (
+                            {(receipt?.planId ?? candidate.planId) ? (
                               <>
                                 <dt>{t("detail_plan_id", language)}</dt>
                                 <dd>{receipt?.planId ?? candidate.planId}</dd>
@@ -520,9 +498,7 @@ export function HistoryView() {
                     value={baseRunId}
                     onChange={(e) => setBaseRunId(e.target.value)}
                   >
-                    <option value="__source__">
-                      {t("history_compare_original", language)}
-                    </option>
+                    <option value="__source__">{t("history_compare_original", language)}</option>
                     {chronologicalRevisions.map((r) => (
                       <option key={r.runId} value={r.runId}>
                         {t("history_revision_label", language, [r.revNum])}

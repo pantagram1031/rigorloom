@@ -5,13 +5,7 @@
 
 export const KOREAN_SUBCLAUSE_LINE_RE = /^([\uAC00-\uD7A3]\.\s+.+)$/;
 
-export const AGENCY_USE_TOKENS = [
-  "접수",
-  "접수일",
-  "접수번호",
-  "접수기관",
-  "접수 기관",
-] as const;
+export const AGENCY_USE_TOKENS = ["접수", "접수일", "접수번호", "접수기관", "접수 기관"] as const;
 
 export const FORM_OUTLINE_TOKENS = {
   rulePrefix: "시행규칙",
@@ -37,21 +31,9 @@ export const FORM_OUTLINE_TOKENS = {
   seal: "직인",
 } as const;
 
-export const SERIF_FONT_TOKENS = [
-  "바탕",
-  "명조",
-  "Batang",
-  "Myeongjo",
-] as const;
+export const SERIF_FONT_TOKENS = ["바탕", "명조", "Batang", "Myeongjo"] as const;
 
-export const SANS_FONT_TOKENS = [
-  "돋움",
-  "고딕",
-  "굴림",
-  "Dotum",
-  "Gothic",
-  "Gulim",
-] as const;
+export const SANS_FONT_TOKENS = ["돋움", "고딕", "굴림", "Dotum", "Gothic", "Gulim"] as const;
 
 /** Faces the repository ships (engine/references/fonts: NanumGothic, NanumMyeongjo). */
 export const BUNDLED_FACE_NAMES = new Set<string>([

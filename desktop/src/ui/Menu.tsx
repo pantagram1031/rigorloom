@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 import { isImeComposing, principleAttributes } from "./attributes";
 
@@ -134,7 +129,7 @@ export function Menu({
         >
           {items.map((entry, idx) => {
             if (entry.kind === "separator") {
-              return <div key={entry.id} role="separator" className="rl-menu-sep" />;
+              return <hr key={entry.id} className="rl-menu-sep" />;
             }
             if (entry.kind === "header") {
               return (
@@ -143,7 +138,8 @@ export function Menu({
                 </div>
               );
             }
-            const shortcut = typeof entry.shortcut === "string" ? entry.shortcut : entry.shortcut?.join("+");
+            const shortcut =
+              typeof entry.shortcut === "string" ? entry.shortcut : entry.shortcut?.join("+");
             return (
               <button
                 key={entry.id}

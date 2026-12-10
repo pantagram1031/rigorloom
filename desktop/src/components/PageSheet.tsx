@@ -22,12 +22,7 @@ import {
   togglePrintView,
   toggleShowOriginal,
 } from "../actions";
-import {
-  cellClassLabel,
-  errorCodeMessage,
-  renderGradeLabel,
-  t,
-} from "../i18n/vocabulary";
+import { cellClassLabel, errorCodeMessage, renderGradeLabel, t } from "../i18n/vocabulary";
 import {
   cellKey,
   fitScale,
@@ -37,13 +32,7 @@ import {
   setZoom,
   useWorkspace,
 } from "../store";
-import type {
-  GraphCell,
-  GraphParagraph,
-  InspectResult,
-  RegionText,
-  UiLanguage,
-} from "../types";
+import type { GraphCell, GraphParagraph, InspectResult, RegionText, UiLanguage } from "../types";
 import type { IndexedChange, RowGuardAudit } from "../workspace/guardHelper";
 import { SeatEditor } from "./SeatEditor";
 
@@ -181,12 +170,8 @@ function renderGroupMarker(
   const first = groupChanges[0];
   const last = groupChanges[groupChanges.length - 1];
   const label =
-    groupChanges.length === 1
-      ? String(first.ordinal)
-      : `${first.ordinal}-${last.ordinal}`;
-  const status = groupChanges.some(
-    (ch) => rowAudits[ch.opId]?.status === "changed",
-  )
+    groupChanges.length === 1 ? String(first.ordinal) : `${first.ordinal}-${last.ordinal}`;
+  const status = groupChanges.some((ch) => rowAudits[ch.opId]?.status === "changed")
     ? "changed"
     : groupChanges.some((ch) => rowAudits[ch.opId]?.status === "needs_fixes")
       ? "needs_fixes"
@@ -223,7 +208,10 @@ function renderTextWithNowrapTokens(text: string): ReactNode {
   if (parts.length === 1) return text;
   return parts.map((part, idx) =>
     idx % 2 === 1 ? (
-      <span key={idx} className="page-nowrap-token">
+      <span
+        key={`${part}-${parts.slice(0, idx).filter((p) => p === part).length}`}
+        className="page-nowrap-token"
+      >
         {part}
       </span>
     ) : (
@@ -428,18 +416,9 @@ export function PageSheet({
   }, []);
 
   const metrics = inspect.summary?.pageMetrics;
-  const naturalWidthPx = useMemo(
-    () => hwpunitToPx(metrics?.width, 210),
-    [metrics?.width],
-  );
-  const naturalHeightPx = useMemo(
-    () => hwpunitToPx(metrics?.height, 297),
-    [metrics?.height],
-  );
-  const padTopPx = useMemo(
-    () => clampMarginPx(metrics?.margin?.top, 20),
-    [metrics?.margin?.top],
-  );
+  const naturalWidthPx = useMemo(() => hwpunitToPx(metrics?.width, 210), [metrics?.width]);
+  const naturalHeightPx = useMemo(() => hwpunitToPx(metrics?.height, 297), [metrics?.height]);
+  const padTopPx = useMemo(() => clampMarginPx(metrics?.margin?.top, 20), [metrics?.margin?.top]);
   const padRightPx = useMemo(
     () => clampMarginPx(metrics?.margin?.right, 20),
     [metrics?.margin?.right],
@@ -459,10 +438,8 @@ export function PageSheet({
     if (!el) return;
     const update = () => {
       const cs = getComputedStyle(el);
-      const padH =
-        (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-      const padV =
-        (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const padH = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const padV = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
       const w = Math.max(0, el.clientWidth - padH);
       const h = Math.max(0, el.clientHeight - padV);
       setBoxWidth(w);
@@ -491,6 +468,7 @@ export function PageSheet({
     return () => ro.disconnect();
   }, [naturalWidthPx, naturalHeightPx, isFillMode]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure natural sheet height when document inspect, changes, or printViewEnabled changes
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
     if (!sheet) return;
@@ -504,6 +482,7 @@ export function PageSheet({
     return () => ro.disconnect();
   }, [naturalHeightPx, inspect, changes, printViewEnabled]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure resting seat heights when document layout inputs change
   useLayoutEffect(() => {
     if (!isFillMode) {
       setRestingSeatHeights({ min: null, byKey: {} });
@@ -541,7 +520,16 @@ export function PageSheet({
     const ro = new ResizeObserver(measureSeats);
     ro.observe(sheet);
     return () => ro.disconnect();
-  }, [isFillMode, editingCellKey, inspect, texts, changes, printViewEnabled, sessionId, naturalWidthPx]);
+  }, [
+    isFillMode,
+    editingCellKey,
+    inspect,
+    texts,
+    changes,
+    printViewEnabled,
+    sessionId,
+    naturalWidthPx,
+  ]);
 
   const targetBlankHeight =
     (editingCellKey ? restingSeatHeights.byKey[editingCellKey] : undefined) ??
@@ -574,6 +562,7 @@ export function PageSheet({
   );
 
   // If print view is toggled on externally (e.g. command palette), fetch page 1 once.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check print render when active sessionId changes
   useEffect(() => {
     if (!printViewEnabled) return;
     if (!render && renderPhase === "idle") {
@@ -583,6 +572,7 @@ export function PageSheet({
   }, [printViewEnabled, render, renderPhase, page, sessionId]);
 
   // Bidirectional scroll sync when a change row is selected from the list, stepper, or keyboard.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-scroll selected change into view when print view or zoom changes
   useEffect(() => {
     if (!selectedChangeId) return;
     if (isCompactMobile && mobileReviewPane !== "sheet") return;
@@ -603,9 +593,15 @@ export function PageSheet({
       const cRect = container.getBoundingClientRect();
       const tRect = targetEl.getBoundingClientRect();
       const left =
-        container.scrollLeft + (tRect.left - cRect.left) + tRect.width / 2 - container.clientWidth / 2;
+        container.scrollLeft +
+        (tRect.left - cRect.left) +
+        tRect.width / 2 -
+        container.clientWidth / 2;
       const top =
-        container.scrollTop + (tRect.top - cRect.top) + tRect.height / 2 - container.clientHeight / 2;
+        container.scrollTop +
+        (tRect.top - cRect.top) +
+        tRect.height / 2 -
+        container.clientHeight / 2;
       container.scrollTo({
         left: Math.max(0, left),
         top: Math.max(0, top),
@@ -617,6 +613,7 @@ export function PageSheet({
   }, [selectedChangeId, printViewEnabled, mobileReviewPane, isCompactMobile, effectiveZoom]);
 
   // Fill mode: keep keyboard-cycled blank cells visible inside the scrollable sheet viewport.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-scroll selected blank into view when effectiveZoom changes
   useEffect(() => {
     if (!isFillMode || !selectedCellKey) return;
     const container = viewportRef.current;
@@ -640,7 +637,13 @@ export function PageSheet({
     if (e.touches.length === 2 && pinchRef.current && pinchRef.current.dist > 0) {
       const [a, b] = [e.touches[0], e.touches[1]];
       const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
-      const next = Math.min(2.0, Math.max(0.5, Number(((pinchRef.current.startZoom * dist) / pinchRef.current.dist).toFixed(2))));
+      const next = Math.min(
+        2.0,
+        Math.max(
+          0.5,
+          Number(((pinchRef.current.startZoom * dist) / pinchRef.current.dist).toFixed(2)),
+        ),
+      );
       setZoom(next);
     }
   };
@@ -740,7 +743,9 @@ export function PageSheet({
   // Exclude cell paragraph strings from loose body paragraphs.
   const coveredCellStrings = useMemo(() => {
     const set = new Set<string>();
-    for (const region of sourceTexts && sourceTexts !== texts ? [...texts, ...sourceTexts] : texts) {
+    for (const region of sourceTexts && sourceTexts !== texts
+      ? [...texts, ...sourceTexts]
+      : texts) {
       if (!region.addr) continue;
       if (region.text) {
         set.add(region.text.trim());
@@ -749,12 +754,14 @@ export function PageSheet({
         for (const run of region.runs) {
           set.add(run.text.trim());
         }
-        const groups = groupCellRunsIntoParagraphs(
-          region.runs,
-          inspect.graph.paragraphs,
-        );
+        const groups = groupCellRunsIntoParagraphs(region.runs, inspect.graph.paragraphs);
         for (const group of groups) {
-          set.add(group.map((r) => r.text).join("").trim());
+          set.add(
+            group
+              .map((r) => r.text)
+              .join("")
+              .trim(),
+          );
         }
       }
     }
@@ -785,16 +792,11 @@ export function PageSheet({
   const sheetOuterWidth = Math.floor(naturalWidthPx * effectiveZoom);
 
   const hasRenderImage = Boolean(
-    printViewEnabled &&
-      render?.available &&
-      render.image?.data &&
-      render.image.mediaType,
+    printViewEnabled && render?.available && render.image?.data && render.image.mediaType,
   );
 
   const renderFallbackNotice =
-    printViewEnabled &&
-    renderPhase !== "starting" &&
-    (!render?.available || !render?.image?.data);
+    printViewEnabled && renderPhase !== "starting" && (!render?.available || !render?.image?.data);
 
   const pageCount = render?.pageCount ?? 1;
   const skippedCount =
@@ -813,8 +815,7 @@ export function PageSheet({
   ) => {
     const isEditing = editingCellKey === key && inlineEdit?.kind === "cell";
     if (isEditing && inlineEdit && inlineEdit.kind === "cell") {
-      const currentOpText =
-        cellChanges.length === 1 ? cellChanges[0].afterText : undefined;
+      const currentOpText = cellChanges.length === 1 ? cellChanges[0].afterText : undefined;
       return (
         <SeatEditor
           key={key}
@@ -836,12 +837,7 @@ export function PageSheet({
           onEscapeExit={isFillMode ? onEscapeBlank : undefined}
           onCommit={(next, reason) => {
             if (isFillMode && reason === "enter" && onAdvanceBlankAfterEnter) {
-              onAdvanceBlankAfterEnter(
-                inlineEdit.table,
-                inlineEdit.row,
-                inlineEdit.col,
-                next,
-              );
+              onAdvanceBlankAfterEnter(inlineEdit.table, inlineEdit.row, inlineEdit.col, next);
             } else {
               void commitEdit(next);
             }
@@ -885,7 +881,7 @@ export function PageSheet({
             });
             if (allCleared) return null;
             return (
-              <div key={pIdx} className="page-cell-para">
+              <div key={`p-${paraRuns[0]?.index ?? pIdx}`} className="page-cell-para">
                 {paraRuns.map((run) => {
                   const hit = runMap.get(run.index);
                   if (!hit) {
@@ -897,6 +893,8 @@ export function PageSheet({
                   const status = rowAudits[hit.opId]?.status ?? "none";
                   const isSelectedRun = hit.opId === selectedChangeId;
                   return (
+                    // biome-ignore lint/a11y/noStaticElementInteractions: inline edit span selects change on click; keyboard navigation uses change list
+                    // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard navigation uses change list and shortcuts
                     <span
                       key={run.index}
                       className={`page-inline-edit page-inline-edit--${status}${
@@ -922,12 +920,7 @@ export function PageSheet({
     return (
       <div className="page-cell-inner">
         {!isFillMode
-          ? renderGroupMarker(
-              cellChanges,
-              rowAudits,
-              selectedChangeId,
-              handleMarkerClick,
-            )
+          ? renderGroupMarker(cellChanges, rowAudits, selectedChangeId, handleMarkerClick)
           : null}
 
         {wholeCellChange ? (
@@ -983,6 +976,8 @@ export function PageSheet({
     }
 
     return (
+      // biome-ignore lint/a11y/noStaticElementInteractions: paragraph container selects change on click; keyboard navigation uses change list
+      // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard navigation uses change list and shortcuts
       <div
         key={`p:${atPara}`}
         className={`page-para${
@@ -995,38 +990,33 @@ export function PageSheet({
           }
         }}
       >
-        {renderGroupMarker(
-          paraChanges,
-          rowAudits,
-          selectedChangeId,
-          handleMarkerClick,
-        )}
+        {renderGroupMarker(paraChanges, rowAudits, selectedChangeId, handleMarkerClick)}
 
         <p className="page-para-body">
-          {region?.runs?.length ? (
-            region.runs.map((run) => {
-              const hit = runMap.get(run.index);
-              if (!hit) return <span key={run.index}>{run.text}</span>;
-              const status = rowAudits[hit.opId]?.status ?? "none";
-              const isSelectedRun = hit.opId === selectedChangeId;
-              return (
-                <span
-                  key={run.index}
-                  className={`page-inline-edit page-inline-edit--${status}${
-                    isSelectedRun ? " page-inline-edit--selected" : ""
-                  }`}
-                  data-selected-anchor={isSelectedRun ? "true" : undefined}
-                  onClick={(e) => handleMarkerClick(e, hit.opId)}
-                >
-                  {hit.afterText}
-                </span>
-              );
-            })
-          ) : paraChanges.length > 0 ? (
-            paraChanges.map((ch) => ch.afterText).join(" ")
-          ) : (
-            region?.text ?? fallbackText
-          )}
+          {region?.runs?.length
+            ? region.runs.map((run) => {
+                const hit = runMap.get(run.index);
+                if (!hit) return <span key={run.index}>{run.text}</span>;
+                const status = rowAudits[hit.opId]?.status ?? "none";
+                const isSelectedRun = hit.opId === selectedChangeId;
+                return (
+                  // biome-ignore lint/a11y/noStaticElementInteractions: inline edit span selects change on click; keyboard navigation uses change list
+                  // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard navigation uses change list and shortcuts
+                  <span
+                    key={run.index}
+                    className={`page-inline-edit page-inline-edit--${status}${
+                      isSelectedRun ? " page-inline-edit--selected" : ""
+                    }`}
+                    data-selected-anchor={isSelectedRun ? "true" : undefined}
+                    onClick={(e) => handleMarkerClick(e, hit.opId)}
+                  >
+                    {hit.afterText}
+                  </span>
+                );
+              })
+            : paraChanges.length > 0
+              ? paraChanges.map((ch) => ch.afterText).join(" ")
+              : (region?.text ?? fallbackText)}
         </p>
       </div>
     );
@@ -1053,6 +1043,7 @@ export function PageSheet({
                 : t("page_show_original", language)}
             </button>
           ) : null}
+          {/* biome-ignore lint/a11y/useSemanticElements: zoom controls use div[role=group] to preserve toolbar layout */}
           <div
             className="page-sheet-zoom"
             data-testid="page-sheet-zoom"
@@ -1183,7 +1174,7 @@ export function PageSheet({
           <div
             className="page-raster-stage"
             style={{
-              width: `${Math.round(((render.image.widthPx / (render.dpi ?? 96)) * PX_PER_INCH) * effectiveZoom)}px`,
+              width: `${Math.round((render.image.widthPx / (render.dpi ?? 96)) * PX_PER_INCH * effectiveZoom)}px`,
             }}
           >
             <img
@@ -1248,8 +1239,7 @@ export function PageSheet({
                             (ch) =>
                               ch.opId === selectedChangeId &&
                               (ch.op.kind === "fill_cell" ||
-                                (ch.op.kind === "replace_at_cell" &&
-                                  ch.op.run === undefined)),
+                                (ch.op.kind === "replace_at_cell" && ch.op.run === undefined)),
                           );
                           const hasRunAnchor = cellChanges.some(
                             (ch) =>
@@ -1271,7 +1261,9 @@ export function PageSheet({
                             `page-cell--class-${cell.classification}`,
                             isFillTarget && !isSpacerCell ? "page-cell--fill-seat" : "",
                             isFillMode && isSpacerCell ? "page-cell--spacer-inert" : "",
-                            isFillMode && !isFillTarget && !isSpacerCell ? "page-cell--static-inspectable" : "",
+                            isFillMode && !isFillTarget && !isSpacerCell
+                              ? "page-cell--static-inspectable"
+                              : "",
                             isSingleShortLabel ? "page-cell--nowrap-label" : "",
                             colSpan >= 8 ? "page-cell--wide" : "",
                             cellChanges.length > 0 ? "page-cell--changed" : "",
@@ -1291,6 +1283,7 @@ export function PageSheet({
                             .join(" ");
 
                           return (
+                            // biome-ignore lint/a11y/useKeyWithClickEvents: document table cell click opens inline editor; Tab navigation is handled by keyboard shortcuts
                             <td
                               key={key}
                               colSpan={colSpan}
@@ -1345,14 +1338,13 @@ export function PageSheet({
               {looseParagraphs.map((para) => renderLoosePara(para.at_para, para.text))}
 
               {!isFillMode && deleteGuideChanges.length > 0 ? (
-                <div
-                  className="page-delete-guides-box"
-                  data-testid="page-delete-guides-banner"
-                >
+                <div className="page-delete-guides-box" data-testid="page-delete-guides-banner">
                   {deleteGuideChanges.map((ch) => {
                     const status = rowAudits[ch.opId]?.status ?? "none";
                     const isSelected = selectedChangeId === ch.opId;
                     return (
+                      // biome-ignore lint/a11y/noStaticElementInteractions: delete guide banner row wraps an interactive badge button and allows row-wide click
+                      // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard interaction is provided by the inner button
                       <div
                         key={ch.opId}
                         className={`page-delete-guide-item${

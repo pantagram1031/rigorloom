@@ -50,8 +50,12 @@ export function UiGallery() {
   const [viewMode, setViewMode] = useState<ViewMode>("marks");
   const [selectedRow, setSelectedRow] = useState<number>(8);
   const [factConfirmed, setFactConfirmed] = useState<boolean>(true);
-  const [menuOpen, setMenuOpen] = useState<boolean>(init.overlay === "menu" || init.overlay === "inline");
-  const [popOpen, setPopOpen] = useState<boolean>(init.overlay === "popover" || init.overlay === "inline");
+  const [menuOpen, setMenuOpen] = useState<boolean>(
+    init.overlay === "menu" || init.overlay === "inline",
+  );
+  const [popOpen, setPopOpen] = useState<boolean>(
+    init.overlay === "popover" || init.overlay === "inline",
+  );
   const [dialogOpen, setDialogOpen] = useState<boolean>(init.overlay === "dialog");
   const [returnReason, setReturnReason] = useState<string>("");
 
@@ -101,20 +105,12 @@ export function UiGallery() {
             shortcut={["Alt", "1"]}
             open={init.overlay === "tooltip" ? true : undefined}
           >
-            <Button
-              variant="ghost"
-              iconOnly
-              aria-label={tWp1b("demo_tooltip_left", lang)}
-            >
+            <Button variant="ghost" iconOnly aria-label={tWp1b("demo_tooltip_left", lang)}>
               <Icon name="panelLeft" size={16} />
             </Button>
           </Tooltip>
           <Tooltip label={tWp1b("demo_tooltip_right", lang)} shortcut={["Alt", "6"]}>
-            <Button
-              variant="ghost"
-              iconOnly
-              aria-label={tWp1b("demo_tooltip_right", lang)}
-            >
+            <Button variant="ghost" iconOnly aria-label={tWp1b("demo_tooltip_right", lang)}>
               <Icon name="panelRight" size={16} />
             </Button>
           </Tooltip>
@@ -358,12 +354,7 @@ export function UiGallery() {
                 <Button variant="outline" shortcut="Esc">
                   {tWp1b("demo_cancel", lang)}
                 </Button>
-                <Button
-                  variant="primary"
-                  size="lg"
-                  shortcut="Enter"
-                  disabled={!factConfirmed}
-                >
+                <Button variant="primary" size="lg" shortcut="Enter" disabled={!factConfirmed}>
                   {tWp1b("demo_approve", lang)}
                 </Button>
               </>
@@ -414,10 +405,7 @@ export function UiGallery() {
               items={menuItems}
               trigger={
                 !inlineOverlays ? (
-                  <Button
-                    variant="outline"
-                    onClick={() => setMenuOpen((prev) => !prev)}
-                  >
+                  <Button variant="outline" onClick={() => setMenuOpen((prev) => !prev)}>
                     {tWp1b("menu_app_label", lang)}
                   </Button>
                 ) : undefined

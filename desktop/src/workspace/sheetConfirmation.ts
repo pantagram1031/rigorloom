@@ -14,9 +14,14 @@
 import * as rt from "../runtime";
 import type { ConfirmationBinding } from "./trust";
 
-export type SheetBinding = Pick<ConfirmationBinding, "sessionId" | "planId" | "planHash" | "baseDigest">;
+export type SheetBinding = Pick<
+  ConfirmationBinding,
+  "sessionId" | "planId" | "planHash" | "baseDigest"
+>;
 
-export type ConfirmationFetcher = (binding: SheetBinding) => Promise<{ token: string; expiresInMs: number } | null>;
+export type ConfirmationFetcher = (
+  binding: SheetBinding,
+) => Promise<{ token: string; expiresInMs: number } | null>;
 
 interface Held {
   binding: SheetBinding;
@@ -27,7 +32,12 @@ interface Held {
 const REFRESH_MARGIN_MS = 15_000;
 
 function sameBinding(a: SheetBinding, b: SheetBinding): boolean {
-  return a.sessionId === b.sessionId && a.planId === b.planId && a.planHash === b.planHash && a.baseDigest === b.baseDigest;
+  return (
+    a.sessionId === b.sessionId &&
+    a.planId === b.planId &&
+    a.planHash === b.planHash &&
+    a.baseDigest === b.baseDigest
+  );
 }
 
 export function createSheetConfirmations(fetch: ConfirmationFetcher, now: () => number = Date.now) {
@@ -63,7 +73,10 @@ export function createSheetConfirmations(fetch: ConfirmationFetcher, now: () => 
       const current = held;
       held = null;
       if (!current) return null;
-      if (current.binding.sessionId !== confirmed.sessionId || current.binding.baseDigest !== confirmed.baseDigest) {
+      if (
+        current.binding.sessionId !== confirmed.sessionId ||
+        current.binding.baseDigest !== confirmed.baseDigest
+      ) {
         return null;
       }
       const got = sameBinding(current.binding, confirmed) ? await current.pending : null;

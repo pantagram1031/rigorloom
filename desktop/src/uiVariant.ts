@@ -29,7 +29,10 @@ export function uiVariantFromQuery(search: string): UiVariant | null {
 /**
  * Precedence: `?ui=v1|v2` > `editorVariant` ("v1" | "v2") > default v2.
  */
-export function resolveUiVariant(query: UiVariant | null, prefs: Record<string, unknown> | null | undefined): UiVariant {
+export function resolveUiVariant(
+  query: UiVariant | null,
+  prefs: Record<string, unknown> | null | undefined,
+): UiVariant {
   if (query === "v1" || query === "v2") return query;
   const saved = prefs?.[EDITOR_VARIANT_PREF];
   if (saved === "v1" || saved === "v2") return saved;
@@ -48,9 +51,10 @@ const LEGACY_EDITOR_PREF = "devEditorV2";
  * `editorVariant` unless that is already "v1" or "v2"; any other value is
  * only removed.
  */
-export function migrateLegacyEditorPref(
-  prefs: Record<string, unknown> | null | undefined,
-): { prefs: Record<string, unknown> | null; patch: Record<string, unknown> | null } {
+export function migrateLegacyEditorPref(prefs: Record<string, unknown> | null | undefined): {
+  prefs: Record<string, unknown> | null;
+  patch: Record<string, unknown> | null;
+} {
   if (!prefs || !(LEGACY_EDITOR_PREF in prefs)) return { prefs: prefs ?? null, patch: null };
   const { [LEGACY_EDITOR_PREF]: legacy, ...rest } = prefs;
   const saved = rest[EDITOR_VARIANT_PREF];

@@ -204,14 +204,14 @@ mod win32 {
     pub const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
 
     #[repr(C)]
-    #[allow(non_snake_case)]
+    #[allow(non_camel_case_types, non_snake_case)]
     struct FILETIME {
         dwLowDateTime: u32,
         dwHighDateTime: u32,
     }
 
     #[repr(C)]
-    #[allow(non_snake_case)]
+    #[allow(non_camel_case_types, non_snake_case)]
     struct BY_HANDLE_FILE_INFORMATION {
         dwFileAttributes: u32,
         ftCreationTime: FILETIME,
@@ -284,10 +284,7 @@ fn unique_tag() -> String {
 
 fn copy_durable(from: &Path, to: &Path) -> io::Result<u64> {
     let mut src = File::open(from)?;
-    let mut dst = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(to)?;
+    let mut dst = OpenOptions::new().write(true).create_new(true).open(to)?;
     let n = io::copy(&mut src, &mut dst)?;
     dst.flush()?;
     dst.sync_all()?;
@@ -406,10 +403,22 @@ fn publish_export_pair_at_inner(
 
     for (left, right, why) in [
         (artifact, dest, "destination aliases the candidate"),
-        (artifact, receipt_dest.as_path(), "receipt destination aliases the candidate"),
+        (
+            artifact,
+            receipt_dest.as_path(),
+            "receipt destination aliases the candidate",
+        ),
         (receipt, dest, "destination aliases the source receipt"),
-        (receipt, receipt_dest.as_path(), "receipt destination aliases the source receipt"),
-        (dest, receipt_dest.as_path(), "destination and receipt sidecar are the same file"),
+        (
+            receipt,
+            receipt_dest.as_path(),
+            "receipt destination aliases the source receipt",
+        ),
+        (
+            dest,
+            receipt_dest.as_path(),
+            "destination and receipt sidecar are the same file",
+        ),
     ] {
         if paths_are_aliases(left, right) {
             return Err(err(
@@ -781,13 +790,8 @@ mod tests {
         let dir = scratch();
         let (artifact, receipt, dest) = setup(&dir);
         fs::write(&dest, b"existing document only").unwrap();
-        let err = publish_export_pair_at(
-            &artifact,
-            &receipt,
-            &dest,
-            Some(CrashAfter::Staged),
-        )
-        .unwrap_err();
+        let err = publish_export_pair_at(&artifact, &receipt, &dest, Some(CrashAfter::Staged))
+            .unwrap_err();
         assert_eq!(err.code, "export_failed");
         assert_eq!(fs::read(&dest).unwrap(), b"existing document only");
         assert!(!receipt_sidecar(&dest).exists());
@@ -801,13 +805,8 @@ mod tests {
         let (artifact, receipt, dest) = setup(&dir);
         let receipt_dest = receipt_sidecar(&dest);
         fs::write(&receipt_dest, b"existing receipt only").unwrap();
-        let err = publish_export_pair_at(
-            &artifact,
-            &receipt,
-            &dest,
-            Some(CrashAfter::Staged),
-        )
-        .unwrap_err();
+        let err = publish_export_pair_at(&artifact, &receipt, &dest, Some(CrashAfter::Staged))
+            .unwrap_err();
         assert_eq!(err.code, "export_failed");
         assert!(!dest.exists());
         assert_eq!(fs::read(&receipt_dest).unwrap(), b"existing receipt only");
@@ -853,16 +852,11 @@ mod tests {
         let err = publish_export_pair(&artifact, &receipt, &dest).unwrap_err();
         assert_eq!(err.code, "export_failed");
         assert_eq!(fs::read(&dest).unwrap(), b"OLD-DESTINATION-BYTES");
-        assert!(!dest
-            .parent()
+        assert!(!dest.parent().unwrap().read_dir().unwrap().any(|e| e
             .unwrap()
-            .read_dir()
-            .unwrap()
-            .any(|e| e
-                .unwrap()
-                .file_name()
-                .to_string_lossy()
-                .contains(".export-")));
+            .file_name()
+            .to_string_lossy()
+            .contains(".export-")));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -871,8 +865,8 @@ mod tests {
         let dir = scratch();
         let (artifact, receipt, dest) = setup(&dir);
         fs::write(&dest, b"OLD-DESTINATION-BYTES").unwrap();
-        let err =
-            publish_export_pair_at(&artifact, &receipt, &dest, Some(CrashAfter::Staged)).unwrap_err();
+        let err = publish_export_pair_at(&artifact, &receipt, &dest, Some(CrashAfter::Staged))
+            .unwrap_err();
         assert_eq!(err.code, "export_failed");
         assert_eq!(fs::read(&dest).unwrap(), b"OLD-DESTINATION-BYTES");
         assert!(!receipt_sidecar(&dest).exists() || !receipt_sidecar(&dest).is_file());
@@ -902,13 +896,9 @@ mod tests {
         let (artifact, receipt, dest) = setup(&dir);
         fs::write(&dest, b"OLD-DESTINATION-BYTES").unwrap();
         fs::write(receipt_sidecar(&dest), b"OLD-RECEIPT-BYTES").unwrap();
-        let err = publish_export_pair_at(
-            &artifact,
-            &receipt,
-            &dest,
-            Some(CrashAfter::DestReplaced),
-        )
-        .unwrap_err();
+        let err =
+            publish_export_pair_at(&artifact, &receipt, &dest, Some(CrashAfter::DestReplaced))
+                .unwrap_err();
         assert_eq!(err.code, "export_failed");
         assert_eq!(fs::read(&dest).unwrap(), b"OLD-DESTINATION-BYTES");
         assert_eq!(
@@ -922,13 +912,9 @@ mod tests {
     fn crash_after_dest_replace_on_new_dest_leaves_no_pair() {
         let dir = scratch();
         let (artifact, receipt, dest) = setup(&dir);
-        let err = publish_export_pair_at(
-            &artifact,
-            &receipt,
-            &dest,
-            Some(CrashAfter::DestReplaced),
-        )
-        .unwrap_err();
+        let err =
+            publish_export_pair_at(&artifact, &receipt, &dest, Some(CrashAfter::DestReplaced))
+                .unwrap_err();
         assert_eq!(err.code, "export_failed");
         assert!(!dest.exists());
         assert!(!receipt_sidecar(&dest).is_file());

@@ -453,9 +453,13 @@
 }
 
 /* Compact outline and blank rows. */
-:is(.rl-outline-list, .rl-blanks-list) { padding: 0; }
+:is(.rl-outline-list, .rl-blanks-list) {
+  padding: 0;
+}
 :is(.rl-blank-btn, .rl-outline-btn) {
-  min-height: var(--row-tree); border-radius: 0; padding-block: 2px;
+  min-height: var(--row-tree);
+  border-radius: 0;
+  padding-block: 2px;
 }
 .rl-blanks-group-hdr {
   margin: 0;
@@ -473,8 +477,16 @@
 }
 /* Rows and their headers start at the sidebar's 12 px inset, the same as
    the file list and the history list. */
-.rl-blank-btn { flex-direction: row; align-items: center; gap: 6px; padding-inline: var(--s-12); }
-.rl-blank-line1 { flex: 1; width: auto; }
+.rl-blank-btn {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding-inline: var(--s-12);
+}
+.rl-blank-line1 {
+  flex: 1;
+  width: auto;
+}
 .rl-blank-loc {
   flex: 0 0 9ch;
   width: 9ch;
@@ -484,5 +496,9 @@
   text-align: right;
   white-space: nowrap;
 }
-.rl-blank-preview { display: none; }
-.rl-blank-dot { border-radius: 0; }
+.rl-blank-preview {
+  display: none;
+}
+.rl-blank-dot {
+  border-radius: 0;
+}

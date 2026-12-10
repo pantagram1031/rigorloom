@@ -89,7 +89,11 @@ function subscribe(l: () => void) {
 }
 
 export function useCommandsVersion(): number {
-  return useSyncExternalStore(subscribe, () => version, () => version);
+  return useSyncExternalStore(
+    subscribe,
+    () => version,
+    () => version,
+  );
 }
 
 /**

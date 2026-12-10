@@ -5,7 +5,12 @@ import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { loadPrefs, savePrefs } from "./runtime";
 import "./styles.css";
-import { migrateLegacyEditorPref, resolveUiVariant, setUiVariant, uiVariantFromQuery } from "./uiVariant";
+import {
+  migrateLegacyEditorPref,
+  resolveUiVariant,
+  setUiVariant,
+  uiVariantFromQuery,
+} from "./uiVariant";
 
 // Editor v2 is the default; v1-tokens.css applies only when data-ui is "v1".
 setUiVariant("v2");

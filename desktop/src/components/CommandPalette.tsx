@@ -55,9 +55,7 @@ export function CommandPalette() {
   const applied = useWorkspace((s) => s.applied);
   const head = useWorkspace(headCandidate);
   const exportRunId = applied?.runId ?? head?.runId ?? null;
-  const exportRevNum = useWorkspace((s) =>
-    revisionNumberFor(s, session?.sessionId, exportRunId),
-  );
+  const exportRevNum = useWorkspace((s) => revisionNumberFor(s, session?.sessionId, exportRunId));
 
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -152,9 +150,7 @@ export function CommandPalette() {
         id: "export",
         labelKey: "cmd_export",
         labelText:
-          exportRevNum !== null
-            ? t("action_export_revision", language, [exportRevNum])
-            : undefined,
+          exportRevNum !== null ? t("action_export_revision", language, [exportRevNum]) : undefined,
         shortcut: "Ctrl+E",
         keywordsKey: "cmd_kw_export",
         run: () => {
@@ -236,9 +232,7 @@ export function CommandPalette() {
   }, [open]);
 
   useEffect(() => {
-    setSelectedIndex((prev) =>
-      filtered.length === 0 ? 0 : Math.min(prev, filtered.length - 1),
-    );
+    setSelectedIndex((prev) => (filtered.length === 0 ? 0 : Math.min(prev, filtered.length - 1)));
   }, [filtered.length]);
 
   if (!open) return null;
@@ -250,6 +244,7 @@ export function CommandPalette() {
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: backdrop closes command palette on outside click; Escape closes via keyboard
     <div
       className="dialog-backdrop"
       role="presentation"
@@ -267,6 +262,7 @@ export function CommandPalette() {
         <div className="palette-search">
           <input
             type="text"
+            // biome-ignore lint/a11y/noAutofocus: command palette search input intentionally focuses on open
             autoFocus
             value={query}
             onChange={(e) => {
@@ -316,9 +312,7 @@ export function CommandPalette() {
                 <span className="palette-row-label">
                   {item.labelText ?? t(item.labelKey, language)}
                 </span>
-                {item.shortcut ? (
-                  <kbd className="palette-row-shortcut">{item.shortcut}</kbd>
-                ) : null}
+                {item.shortcut ? <kbd className="palette-row-shortcut">{item.shortcut}</kbd> : null}
               </button>
             ))
           )}

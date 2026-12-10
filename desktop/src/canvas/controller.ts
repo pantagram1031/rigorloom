@@ -69,10 +69,7 @@ export const INITIAL_CANVAS_SLICE: CanvasDocSlice = {
   narrowReadZoom: false,
 };
 
-export const canvasSlice = defineDocSlice<CanvasDocSlice>(
-  "canvas.page",
-  INITIAL_CANVAS_SLICE,
-);
+export const canvasSlice = defineDocSlice<CanvasDocSlice>("canvas.page", INITIAL_CANVAS_SLICE);
 
 export function useCanvasSlice(sessionId?: string | null): CanvasDocSlice {
   return canvasSlice.use(sessionId);
@@ -110,7 +107,8 @@ export function recordCanvasDecisions(
     });
     decisions = recordDecision(decisions, item, decision);
   }
-  if (decisions !== slice.decisions) setCanvasSlice({ decisions, decisionUndoStack: undo.slice(-200) });
+  if (decisions !== slice.decisions)
+    setCanvasSlice({ decisions, decisionUndoStack: undo.slice(-200) });
 }
 
 export function restoreCanvasDecision(changes: readonly DecidableChange[]): string | null {
@@ -118,7 +116,8 @@ export function restoreCanvasDecision(changes: readonly DecidableChange[]): stri
   const undo = slice.decisionUndoStack.slice();
   while (undo.length > 0) {
     const last = undo.pop()!;
-    if (!changes.some((item) => item.id === last.itemId && item.contentHash === last.contentHash)) continue;
+    if (!changes.some((item) => item.id === last.itemId && item.contentHash === last.contentHash))
+      continue;
     const decisions = { ...slice.decisions };
     if (last.prev) decisions[last.itemId] = last.prev;
     else delete decisions[last.itemId];

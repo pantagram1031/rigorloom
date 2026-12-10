@@ -141,9 +141,14 @@ function checkAllowedFields(
 ): void {
   const unsupportedFields = Object.keys(op.params).filter((field) => !allowed.has(field));
   if (unsupportedFields.length > 0) {
-    throw refusal(op, t("proj_refuse_partial_unrepresentable", lang), {
-      unsupportedFields: unsupportedFields.sort(),
-    }, lang);
+    throw refusal(
+      op,
+      t("proj_refuse_partial_unrepresentable", lang),
+      {
+        unsupportedFields: unsupportedFields.sort(),
+      },
+      lang,
+    );
   }
 }
 
@@ -151,10 +156,7 @@ function checkAllowedFields(
  * Validate every op in a plan atomically before any projection or read happens,
  * so an invalid later op never triggers reads or produces a partial queue.
  */
-function validateProjectableAgentPlan(
-  plan: ProjectableAgentPlan,
-  lang: UiLanguage = "ko",
-): void {
+function validateProjectableAgentPlan(plan: ProjectableAgentPlan, lang: UiLanguage = "ko"): void {
   for (const op of plan.ops) {
     const allowed = SUPPORTED_OP_FIELDS[op.kind];
     if (!allowed) {
@@ -166,9 +168,14 @@ function validateProjectableAgentPlan(
     }
 
     if (!op.params || typeof op.params !== "object" || Array.isArray(op.params)) {
-      throw refusal(op, t("proj_refuse_invalid_params", lang), {
-        invalidFields: ["params"],
-      }, lang);
+      throw refusal(
+        op,
+        t("proj_refuse_invalid_params", lang),
+        {
+          invalidFields: ["params"],
+        },
+        lang,
+      );
     }
 
     checkAllowedFields(op, allowed, lang);
@@ -252,9 +259,14 @@ function validateProjectableAgentPlan(
     }
 
     if (invalidFields.length > 0) {
-      throw refusal(op, t("proj_refuse_invalid_fields", lang), {
-        invalidFields: [...new Set(invalidFields)],
-      }, lang);
+      throw refusal(
+        op,
+        t("proj_refuse_invalid_fields", lang),
+        {
+          invalidFields: [...new Set(invalidFields)],
+        },
+        lang,
+      );
     }
   }
 }
@@ -489,7 +501,9 @@ export function rebuildPlanOpFromProjection(projected: ReconstructibleOp): Proje
       ...(tableExplicit === false ? {} : { table: projected.table }),
       row: projected.row,
       col: projected.col,
-      ...(projected.lines !== undefined ? { lines: [...projected.lines] } : { text: projected.text }),
+      ...(projected.lines !== undefined
+        ? { lines: [...projected.lines] }
+        : { text: projected.text }),
       ...(projected.charPr !== undefined ? { charPr: projected.charPr } : {}),
       ...(projected.paraPr !== undefined ? { paraPr: projected.paraPr } : {}),
       ...(projected.overwrite !== undefined ? { overwrite: projected.overwrite } : {}),
@@ -537,18 +551,13 @@ export function rebuildPlanOpFromProjection(projected: ReconstructibleOp): Proje
   throw new Error(`Unsupported projected op kind: ${(projected as { kind: string }).kind}`);
 }
 
-export function formatProjectedAddress(
-  op: ReconstructibleOp,
-  lang: UiLanguage = "ko",
-): string {
+export function formatProjectedAddress(op: ReconstructibleOp, lang: UiLanguage = "ko"): string {
   if (op.kind === "fill_cell") {
     return t("proj_addr_table_cell", lang, [op.table, op.row, op.col]);
   }
   if (op.kind === "replace_at_cell") {
     const base = t("proj_addr_table_cell", lang, [op.table, op.row, op.col]);
-    return op.run !== undefined
-      ? `${base} ${t("proj_addr_run_suffix", lang, [op.run])}`
-      : base;
+    return op.run !== undefined ? `${base} ${t("proj_addr_run_suffix", lang, [op.run])}` : base;
   }
   if (op.kind === "set_run") {
     return t("proj_addr_para_run", lang, [op.atPara, op.run]);
@@ -568,9 +577,16 @@ export function projectedAfterText(
   }
   // An edit made in the whole cell and queued as an edit of one run: `before`
   // is the cell's text, `expect` the run's, `runStart` where the run starts.
-  if (op.kind === "replace_at_cell" && op.run !== undefined && "runStart" in op &&
-      typeof op.runStart === "number" && op.expect !== undefined) {
-    return op.before.slice(0, op.runStart) + op.text + op.before.slice(op.runStart + op.expect.length);
+  if (
+    op.kind === "replace_at_cell" &&
+    op.run !== undefined &&
+    "runStart" in op &&
+    typeof op.runStart === "number" &&
+    op.expect !== undefined
+  ) {
+    return (
+      op.before.slice(0, op.runStart) + op.text + op.before.slice(op.runStart + op.expect.length)
+    );
   }
   if (op.kind === "fill_cell" && op.lines !== undefined) {
     return op.lines.join("\n");

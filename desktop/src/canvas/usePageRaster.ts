@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
 import {
-  pageRasterScale, type EngineGeometry, type EngineTextEdit, type PagePreview,
-  type RenderedPage, type RasterSource,
+  pageRasterScale,
+  type EngineGeometry,
+  type EngineTextEdit,
+  type PagePreview,
+  type RenderedPage,
+  type RasterSource,
 } from "../model/enginePage";
 import { browserToken, call, isTauri, tokenHeaders } from "../runtime";
 import type { FontCheckRow } from "../model/fontInstall";
@@ -23,28 +27,43 @@ function hasCode(error: unknown, code: string): boolean {
 async function requestPage<T>(
   operation: string,
   params: PageIdentity & {
-    page?: number; scale?: number; previewId?: string; ops?: EngineTextEdit[];
-    faces?: string[]; source?: RasterSource | "projection"; refresh?: boolean; refreshFonts?: "1";
+    page?: number;
+    scale?: number;
+    previewId?: string;
+    ops?: EngineTextEdit[];
+    faces?: string[];
+    source?: RasterSource | "projection";
+    refresh?: boolean;
+    refreshFonts?: "1";
   },
   signal: AbortSignal,
 ): Promise<T> {
   if (isTauri()) {
     const result = await call<T & { imageId?: string; imageBytes?: number; seq?: number }>(
-      "document/pageView", { operation, ...params },
+      "document/pageView",
+      { operation, ...params },
     );
     if (!result.imageId || !result.imageBytes) return result;
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     let offset = 0;
     while (offset < result.imageBytes) {
       signal.throwIfAborted();
-      const chunk = await call<{ png: string; rev: string; seq: number; offset: number }>("document/pageView", {
-        operation: "image", sessionId: params.sessionId, rev: params.rev, imageId: result.imageId, offset,
-      });
+      const chunk = await call<{ png: string; rev: string; seq: number; offset: number }>(
+        "document/pageView",
+        {
+          operation: "image",
+          sessionId: params.sessionId,
+          rev: params.rev,
+          imageId: result.imageId,
+          offset,
+        },
+      );
       if (chunk.rev !== params.rev || chunk.seq !== result.seq || chunk.offset !== offset) {
         throw new Error("Unexpected page image chunk");
       }
       const bytes = Uint8Array.from(atob(chunk.png), (ch) => ch.charCodeAt(0));
-      if (!bytes.length || offset + bytes.length > result.imageBytes) throw new Error("Invalid page image chunk");
+      if (!bytes.length || offset + bytes.length > result.imageBytes)
+        throw new Error("Invalid page image chunk");
       chunks.push(bytes);
       offset += bytes.length;
     }
@@ -101,15 +120,22 @@ async function retrySuperseded<T>(request: () => Promise<T>, signal: AbortSignal
 }
 
 type HeldRaster = {
-  sessionId: string; frame: RenderedPage; geometry: EngineGeometry | null; scale: number;
+  sessionId: string;
+  frame: RenderedPage;
+  geometry: EngineGeometry | null;
+  scale: number;
   edits: EngineTextEdit[];
   fontRefresh: number;
 };
 type PreviewRects = NonNullable<EngineGeometry["changed"]>;
 
 export function usePageRaster(
-  sessionId: string | undefined, rev: string | undefined, page: number, zoom: number | null,
-  edits: readonly EngineTextEdit[], fontRefresh: number,
+  sessionId: string | undefined,
+  rev: string | undefined,
+  page: number,
+  zoom: number | null,
+  edits: readonly EngineTextEdit[],
+  fontRefresh: number,
 ) {
   const [held, setHeld] = useState<HeldRaster | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -137,7 +163,9 @@ export function usePageRaster(
     if (!enabled || !sessionId || !rev || scale === null) return;
     const pending = new AbortController();
     const { signal } = pending;
-    const accept = (seq: number) => !signal.aborted && Number.isSafeInteger(seq) &&
+    const accept = (seq: number) =>
+      !signal.aborted &&
+      Number.isSafeInteger(seq) &&
       seq > (lastSequence.current.sessionId === sessionId ? lastSequence.current.seq : 0);
     const settle = (count?: number) => {
       setSettled({ key: requestKey, count });
@@ -148,7 +176,8 @@ export function usePageRaster(
       if (cachedPreview.current?.key === previewKey) return cachedPreview.current.value;
       const ops: EngineTextEdit[] = JSON.parse(editKey);
       const value = await retrySuperseded(
-        () => requestPage<PagePreview>("preview", { sessionId, rev, ops }, signal), signal,
+        () => requestPage<PagePreview>("preview", { sessionId, rev, ops }, signal),
+        signal,
       );
       signal.throwIfAborted();
       if (value.rev !== rev) throw new Error("Unexpected preview revision");
@@ -166,8 +195,16 @@ export function usePageRaster(
       const previewRev = previewId ? preview?.previewRev : undefined;
       const params = { sessionId, rev, page, ...(previewId ? { previewId } : {}) };
       const current = shown.current;
-      if (preview && !previewId && current?.sessionId === sessionId && current.frame.rev === rev &&
-          current.frame.page === page && current.scale === scale && !current.frame.previewId && current.fontRefresh === fontRefresh) {
+      if (
+        preview &&
+        !previewId &&
+        current?.sessionId === sessionId &&
+        current.frame.rev === rev &&
+        current.frame.page === page &&
+        current.scale === scale &&
+        !current.frame.previewId &&
+        current.fontRefresh === fontRefresh
+      ) {
         settle(preview.count);
         return;
       }
@@ -175,26 +212,43 @@ export function usePageRaster(
       const measure = async (): Promise<EngineGeometry | null> => {
         const key = `${sessionId}:${rev}:${fontRefresh}:${page}:${previewId ?? ""}`;
         if (measured.current?.key === key) return measured.current.value;
-        const result = await requestPage<EngineGeometry>("geometry", params, signal).catch(() => null);
-        const value = result?.rev === rev && result.page === page &&
-          result.previewId === previewId && result.previewRev === previewRev ? result : null;
+        const result = await requestPage<EngineGeometry>("geometry", params, signal).catch(
+          () => null,
+        );
+        const value =
+          result?.rev === rev &&
+          result.page === page &&
+          result.previewId === previewId &&
+          result.previewRev === previewRev
+            ? result
+            : null;
         if (!signal.aborted && value) measured.current = { key, value };
         return value;
       };
 
       // Resolve the preview's marks while the old PNG is still displayed.
-      const previewGeometry = previewId ? measure().then((geometry) => {
-        if (!signal.aborted) {
-          setChanged({ key: requestKey, rects: geometry?.changed ?? preview?.changed ?? [] });
-        }
-        return geometry;
-      }) : null;
+      const previewGeometry = previewId
+        ? measure().then((geometry) => {
+            if (!signal.aborted) {
+              setChanged({ key: requestKey, rects: geometry?.changed ?? preview?.changed ?? [] });
+            }
+            return geometry;
+          })
+        : null;
       if (previewId) setChanged({ key: requestKey, rects: preview?.changed ?? [] });
 
       const result = await retrySuperseded(
-        () => requestPage<PageReply>("render", {
-          ...params, scale, ...(fontRefresh ? { refreshFonts: "1" } : {}),
-        }, signal), signal,
+        () =>
+          requestPage<PageReply>(
+            "render",
+            {
+              ...params,
+              scale,
+              ...(fontRefresh ? { refreshFonts: "1" } : {}),
+            },
+            signal,
+          ),
+        signal,
       );
       if (result.rev !== rev || result.page !== page || !accept(result.seq)) return;
       if (result.source === "projection") {
@@ -205,9 +259,14 @@ export function usePageRaster(
         settle();
         return;
       }
-      if (result.previewId !== previewId || result.previewRev !== previewRev ||
-          !STORED_SOURCES.has(result.source) || !(result.widthPt > 0 && result.heightPt > 0) ||
-          !result.blob) throw new Error("Unexpected page raster");
+      if (
+        result.previewId !== previewId ||
+        result.previewRev !== previewRev ||
+        !STORED_SOURCES.has(result.source) ||
+        !(result.widthPt > 0 && result.heightPt > 0) ||
+        !result.blob
+      )
+        throw new Error("Unexpected page raster");
       const url = URL.createObjectURL(result.blob);
       let adopted = false;
       try {
@@ -220,8 +279,26 @@ export function usePageRaster(
         if (!accept(result.seq)) return;
         lastSequence.current = { sessionId, seq: result.seq };
         const { source, seq, page, count, approx, widthPt, heightPt } = result;
-        const next = { sessionId, geometry, scale, fontRefresh, edits: previewId ? JSON.parse(editKey) as EngineTextEdit[] : [],
-          frame: { rev, source, seq, page, count, approx, widthPt, heightPt, url, previewId, previewRev } };
+        const next = {
+          sessionId,
+          geometry,
+          scale,
+          fontRefresh,
+          edits: previewId ? (JSON.parse(editKey) as EngineTextEdit[]) : [],
+          frame: {
+            rev,
+            source,
+            seq,
+            page,
+            count,
+            approx,
+            widthPt,
+            heightPt,
+            url,
+            previewId,
+            previewRev,
+          },
+        };
         shown.current = next;
         adopted = true;
         setHeld(next);
@@ -233,22 +310,28 @@ export function usePageRaster(
 
     // Continuous zoom gestures reach the renderer as one request. Edits were
     // already debounced by the text control.
-    const debounce = window.setTimeout(() => {
-      const deadline = window.setTimeout(() => {
-        pending.abort();
-        setFailure(requestKey);
-      }, RENDER_TIMEOUT_MS);
-      void draw().catch((error) => {
-        if (!signal.aborted && hasCode(error, "preview_expired")) {
-          cachedPreview.current = null;
-          return draw();
-        }
-        throw error;
-      }).catch((error) => {
-        if (!signal.aborted && !hasCode(error, "render_superseded")) setFailure(requestKey);
-      }).finally(() => window.clearTimeout(deadline));
-      signal.addEventListener("abort", () => window.clearTimeout(deadline), { once: true });
-    }, editKey ? 0 : 100);
+    const debounce = window.setTimeout(
+      () => {
+        const deadline = window.setTimeout(() => {
+          pending.abort();
+          setFailure(requestKey);
+        }, RENDER_TIMEOUT_MS);
+        void draw()
+          .catch((error) => {
+            if (!signal.aborted && hasCode(error, "preview_expired")) {
+              cachedPreview.current = null;
+              return draw();
+            }
+            throw error;
+          })
+          .catch((error) => {
+            if (!signal.aborted && !hasCode(error, "render_superseded")) setFailure(requestKey);
+          })
+          .finally(() => window.clearTimeout(deadline));
+        signal.addEventListener("abort", () => window.clearTimeout(deadline), { once: true });
+      },
+      editKey ? 0 : 100,
+    );
     return () => {
       window.clearTimeout(debounce);
       pending.abort();
@@ -256,15 +339,19 @@ export function usePageRaster(
   }, [enabled, sessionId, rev, page, scale, editKey, previewKey, requestKey, fontRefresh]);
 
   const url = held?.frame.url;
-  useEffect(() => () => {
-    if (url) URL.revokeObjectURL(url);
-  }, [url]);
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url],
+  );
 
   const current = held?.sessionId === sessionId ? held : null;
   const raster = current?.frame ?? null;
   const isSettled = settled?.key === requestKey;
   return {
-    raster, geometry: current?.geometry ?? null,
+    raster,
+    geometry: current?.geometry ?? null,
     count: (isSettled ? settled.count : undefined) ?? raster?.count ?? 1,
     approx: Boolean(raster?.approx),
     failed: failure === requestKey,
@@ -294,7 +381,9 @@ export function geometryAddresses(geometry: Pick<EngineGeometry, "boxes">): stri
  * Failed pages stay unknown.
  */
 export function useMeasureOtherPages(
-  sessionId: string | undefined, rev: string | undefined, count: number,
+  sessionId: string | undefined,
+  rev: string | undefined,
+  count: number,
   drawnPage: number | null,
 ) {
   const enabled = Boolean(browserToken() || isTauri());
@@ -309,8 +398,11 @@ export function useMeasureOtherPages(
       for (let page = 1; page <= last; page += 1) {
         if (signal.aborted) return;
         if (isPageMeasured(rev, page)) continue;
-        const geometry: EngineGeometry | null = await requestPage<EngineGeometry>("geometry", { sessionId, rev, page }, signal)
-          .catch(() => null);
+        const geometry: EngineGeometry | null = await requestPage<EngineGeometry>(
+          "geometry",
+          { sessionId, rev, page },
+          signal,
+        ).catch(() => null);
         if (signal.aborted) return;
         if (geometry?.rev === rev && geometry.page === page && !geometry.previewId) {
           publishMeasuredPage(rev, page, geometryAddresses(geometry));
