@@ -66,13 +66,12 @@ import datetime
 import bisect
 import difflib
 import hashlib
+import importlib
 import importlib.util
 import io
-import itertools
 import json
 import math
 import os
-import queue
 import re
 import shutil
 import struct
@@ -505,235 +504,91 @@ def _engine_dir(env=None):
     return None, "engine_not_configured"
 
 
-class _Transport(Exception):
-    """The worker did not answer: it is gone, it timed out, or it spoke something that is not the protocol."""
-
-    def __init__(self, message, *, timeout=False):
-        super().__init__(message)
-        self.timeout = timeout
+_KIT_CLIENT_CACHE: dict[str, object] = {}
 
 
-class _Worker:
-    """One generation of the engine worker: ``kit_api.py serve`` on pipes (JSON lines, UTF-8 both ways).
-
-    A writer thread feeds stdin so a worker that stops reading can never block a caller past its deadline; a
-    reader thread hands answers to their waiting callers by id and wakes every caller when the pipe closes."""
-
-    def __init__(self, kit_dir: Path):
-        env = dict(os.environ)
-        env["PYTHONIOENCODING"] = "utf-8"       # the worker reads sys.stdin with its default encoding
-        env["PYTHONUTF8"] = "1"
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0   # no console flash
-        self.proc = subprocess.Popen([sys.executable, str(kit_dir / "kit_api.py"), "serve", "--threads", "4"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=str(kit_dir), env=env,
-                                     creationflags=flags)
-        self.ids = itertools.count(1)
-        self.wait = {}
-        self.lock = threading.Lock()
-        self.dead = None                        # why it stopped, once it has
-        self.ready = threading.Event()          # set once the handshake answered
-        self.settled = threading.Event()        # set once it is ready or dead
-        self.q = queue.Queue()
-        self.writer = threading.Thread(target=self._write, name="rt_doc-engine-writer", daemon=True)
-        self.reader = threading.Thread(target=self._read, name="rt_doc-engine-reader", daemon=True)
-        self.writer.start()
-        self.reader.start()
-
-    def _write(self):
-        while True:
-            data = self.q.get()
-            if data is None:
-                return
-            try:
-                self.proc.stdin.write(data)
-                self.proc.stdin.flush()
-            except (OSError, ValueError) as exc:
-                self._die("the engine worker stopped reading its requests (%s)" % exc)
-                return
-
-    def _read(self):
+def _load_kit_client(kit_dir: Path | None = None):
+    """Load the engine's stdlib-only ``kit_client`` module from ``kit_dir`` or an installed ``hwp_engine``."""
+    if kit_dir is not None:
+        kc_path = Path(os.path.abspath(kit_dir)) / "kit_client.py"
+        if kc_path.is_file():
+            key = str(kc_path)
+            mod = _KIT_CLIENT_CACHE.get(key)
+            if mod is None:
+                spec = importlib.util.spec_from_file_location("_rt_doc_kit_client", kc_path)
+                if spec is None or spec.loader is None:
+                    raise ImportError("cannot load kit_client from %s" % kc_path)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                _KIT_CLIENT_CACHE[key] = mod
+            return mod
+    for name in ("hwp_engine.kit_client", "kit_client"):
         try:
-            for line in self.proc.stdout:
-                try:
-                    r = json.loads(line.decode("utf-8"))
-                except ValueError:
-                    continue                    # not a protocol line; the worker sends those to stderr
-                slot = self.wait.get(r.get("id")) if isinstance(r, dict) else None
-                if slot is not None:
-                    slot[1] = r
-                    slot[0].set()
-        except (OSError, ValueError):
-            pass
-        self._die("the engine worker closed the connection")
-
-    def _die(self, why):
-        with self.lock:
-            if self.dead is None:
-                self.dead = why
-            slots = list(self.wait.values())
-        self.settled.set()
-        for slot in slots:
-            slot[0].set()
-
-    def alive(self):
-        return self.dead is None and self.proc.poll() is None
-
-    def call(self, fn, args, kwargs, deadline):
-        i = next(self.ids)
-        data = (json.dumps({"id": i, "fn": fn, "args": list(args), "kwargs": dict(kwargs)}, ensure_ascii=False)
-                + "\n").encode("utf-8")        # TypeError / ValueError: an argument JSON cannot carry
-        slot = [threading.Event(), None]
-        with self.lock:
-            if self.dead is not None:
-                raise _Transport(self.dead)
-            self.wait[i] = slot
-        try:
-            self.q.put(data)
-            left = deadline - time.monotonic()
-            if left <= 0 or not slot[0].wait(left):
-                raise _Transport("no answer to %s within the engine timeout" % fn, timeout=True)
-            r = slot[1]
-            if r is None:
-                raise _Transport(self.dead or "the engine worker closed the connection")
-            if not isinstance(r.get("ok"), bool) or (not r["ok"] and not isinstance(r.get("error"), dict)):
-                raise _Transport("the engine worker answered %s with something that is not an envelope" % fn)
-            return r
-        finally:
-            with self.lock:
-                self.wait.pop(i, None)
-
-    def handshake(self, deadline):
-        r = self.call("ping", (), {}, deadline)
-        if not r.get("ok") or r.get("api") != ENGINE_API:
-            raise _Transport("the engine at hand does not speak kit_api protocol %s (ping: %s)"
-                             % (ENGINE_API, {k: r.get(k) for k in ("ok", "api", "error")}))
-        self.ready.set()
-        self.settled.set()
-
-    def kill(self):
-        """End this generation now: no lock of a caller is needed, every waiting caller wakes up."""
-        self._die("the engine worker was stopped")
-        try:
-            self.proc.kill()
-        except OSError:
-            pass
-        self._reap(5)
-
-    def close(self, wait=10.0):
-        """End this generation politely: close stdin, wait for the worker, kill it if it lingers."""
-        self.q.put(None)
-        self.writer.join(1.0)
-        try:
-            self.proc.stdin.close()
-        except (OSError, ValueError):
-            pass
-        try:
-            self.proc.wait(wait)
-        except subprocess.TimeoutExpired:
-            try:
-                self.proc.kill()
-            except OSError:
-                pass
-        self._die("the engine worker was stopped")
-        self._reap(5)
-
-    def _reap(self, wait):
-        try:
-            self.proc.wait(wait)
-        except subprocess.TimeoutExpired:
-            pass
-        self.q.put(None)
-        for f in (self.proc.stdin, self.proc.stdout):
-            try:
-                f.close()
-            except (OSError, ValueError):
-                pass
+            return importlib.import_module(name)
+        except ImportError:
+            continue
+    raise ImportError("kit_client is not available in %s or on sys.path" % kit_dir)
 
 
 class _Engine:
     """The process's engine: one worker generation at a time, started lazily, replaced when it fails.
 
-    Every call has ONE deadline (``RIGORLOOM_DOC_ENGINE_TIMEOUT`` seconds) covering starting the worker, sending
-    the request and waiting for the answer. A failure retires only the generation that failed, so a late failure
-    of an old worker never stops a newer one. Failed starts back off (0.5 s, doubling, at most 30 s)."""
+    Delegates worker transport, handshake, generation-safe replacement and exponential backoff to the engine's
+    ``kit_client.SupervisedKitClient``."""
 
     def __init__(self, kit_dir: Path):
         self.dir = Path(os.path.abspath(kit_dir))
-        self.lock = threading.Lock()
-        self.start_lock = threading.Lock()
-        self.worker = None
-        self.fails = 0
-        self.next_start = 0.0
         self.timeout = float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
+        self._sup = None
 
-    def _current(self, deadline):
-        with self.lock:
-            w = self.worker
-        if w is not None and w.alive():
-            if not w.settled.wait(max(0.0, deadline - time.monotonic())):
-                raise _Transport("the engine worker did not start in time", timeout=True)
-            if w.alive() and w.ready.is_set():
-                return w
-        if w is not None:
-            self._retire(w)
-        left = deadline - time.monotonic()
-        if left <= 0 or not self.start_lock.acquire(timeout=left):
-            raise _Transport("the engine worker did not start in time", timeout=True)
-        try:
-            with self.lock:
-                w = self.worker
-            if w is not None and w.alive() and w.ready.is_set():
-                return w
-            if time.monotonic() < self.next_start:
-                raise _Transport("the engine worker failed to start a moment ago; retry shortly")
-            w = None
-            try:
-                w = _Worker(self.dir)
-                with self.lock:
-                    self.worker = w
-                w.handshake(deadline)
-            except Exception as exc:  # noqa: BLE001 - OSError, _Transport, a protocol mismatch
-                self.fails += 1
-                self.next_start = time.monotonic() + min(30.0, 0.5 * 2 ** (self.fails - 1))
-                if w is not None:
-                    self._retire(w)
-                if isinstance(exc, _Transport):
-                    raise
-                raise _Transport("the engine worker did not start: %s" % exc)
-            self.fails = 0
-            return w
-        finally:
-            self.start_lock.release()
+    def _supervisor(self):
+        if self._sup is None:
+            kc = _load_kit_client(self.dir)
+            env = dict(os.environ)
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["PYTHONUTF8"] = "1"
+            self._sup = kc.SupervisedKitClient(
+                kit_dir=self.dir,
+                env=env,
+                threads=4,
+                timeout=self.timeout,
+                api=ENGINE_API,
+            )
+        return self._sup
+
+    @property
+    def worker(self):
+        return self._sup.worker if self._sup is not None else None
+
+    @worker.setter
+    def worker(self, value):
+        if self._sup is not None:
+            self._sup.worker = value
 
     def call(self, fn, *args, **kwargs):
         """The engine's envelope, or an envelope saying why there is none. Never raises."""
-        deadline = time.monotonic() + self.timeout
         args = [os.fspath(a) if isinstance(a, os.PathLike) else a for a in args]
         kwargs = {k: os.fspath(v) if isinstance(v, os.PathLike) else v for k, v in kwargs.items()}
-        w = None
         try:
-            w = self._current(deadline)
-            return w.call(fn, args, kwargs, deadline)
+            sup = self._supervisor()
+            return sup.call(fn, *args, **kwargs)
         except (TypeError, ValueError) as exc:          # an argument JSON cannot carry: the worker is fine
             return {"ok": False, "error": {"code": "bad_input", "message": str(exc), "retryable": False}}
-        except _Transport as exc:
-            if w is not None:
-                self._retire(w)
-            return {"ok": False, "error": {"code": "engine_timeout" if exc.timeout else "engine_unavailable",
+        except Exception as exc:                        # KitError or ImportError
+            is_timeout = bool(getattr(exc, "timeout", False))
+            return {"ok": False, "error": {"code": "engine_timeout" if is_timeout else "engine_unavailable",
                                            "message": str(exc), "retryable": True}}
 
     def _retire(self, w):
         """Stop generation w; the current worker is touched only when it IS w."""
-        with self.lock:
-            if self.worker is w:
-                self.worker = None
-        w.kill()
+        if self._sup is not None:
+            self._sup.retire(w)
+        elif w is not None:
+            w.kill()
 
     def reset(self, kill=False):
-        with self.lock:
-            w, self.worker = self.worker, None
-        if w is not None:
-            w.kill() if kill else w.close()
+        if self._sup is not None:
+            self._sup.reset(kill=kill)
 
 
 _ENGINE = None

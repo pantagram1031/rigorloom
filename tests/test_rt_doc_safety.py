@@ -35,6 +35,14 @@ ENGINE_DIR = os.environ.get("RIGORLOOM_HWP_ENGINE", "").strip()
 HAS_ENGINE = bool(ENGINE_DIR) and (Path(ENGINE_DIR) / "kit_api.py").is_file()
 E = Path(ENGINE_DIR) if HAS_ENGINE else None
 engine = pytest.mark.skipif(not HAS_ENGINE, reason="RIGORLOOM_HWP_ENGINE is not set to an engine")
+try:
+    D._load_kit_client(E)
+    HAS_KIT_CLIENT = True
+except ImportError:
+    HAS_KIT_CLIENT = False
+kit_client_required = pytest.mark.skipif(
+    not HAS_KIT_CLIENT, reason="kit_client is not installed and RIGORLOOM_HWP_ENGINE is not set"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -461,9 +469,12 @@ def _stub(tmp_path, body, name="worker"):
     d = tmp_path / name
     d.mkdir()
     (d / "kit_api.py").write_text(body, encoding="utf-8")
+    if E is not None and (E / "kit_client.py").is_file():
+        shutil.copyfile(E / "kit_client.py", d / "kit_client.py")
     return d
 
 
+@kit_client_required
 @pytest.mark.parametrize("body", [STUB_SILENT, STUB_PING_THEN_DEAF])
 def test_b9_deadline_covers_start_write_and_wait(tmp_path, monkeypatch, body):
     monkeypatch.setenv(D.TIMEOUT_ENV, "0.5")
@@ -595,6 +606,7 @@ def test_s1_addresses_do_not_depend_on_call_order(kit):
 
 
 # ============================================================================ S2 worker generations
+@kit_client_required
 def test_s2_a_late_failure_never_kills_a_newer_worker(tmp_path):
     eng = D._Engine(_stub(tmp_path, STUB_ECHO))
     try:
@@ -612,6 +624,7 @@ def test_s2_a_late_failure_never_kills_a_newer_worker(tmp_path):
 
 
 # ============================================================================ S3 transport
+@kit_client_required
 def test_s3_relative_engine_dir_and_utf8_pipes(tmp_path, monkeypatch):
     d = _stub(tmp_path, STUB_ECHO, "engine-base")
     monkeypatch.chdir(tmp_path)
@@ -898,15 +911,17 @@ def test_outputs_keep_the_destination_mode_or_the_umask(no_engine, tmp_path):
     assert r["ok"] and os.stat(out).st_mode & 0o777 == 0o640
 
 
+@kit_client_required
 def test_worker_starts_without_a_console_window(tmp_path):
     seen = {}
+    kc = D._load_kit_client(E)
 
     def fake_popen(*a, **k):
         seen.update(k)
         raise OSError("stop here")
-    with patch.object(D.subprocess, "Popen", side_effect=fake_popen):
+    with patch.object(kc.subprocess, "Popen", side_effect=fake_popen):
         with pytest.raises(OSError):
-            D._Worker(tmp_path)
+            kc.KitClient(kit_dir=tmp_path)
     want = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     assert seen["creationflags"] == want and (os.name != "nt" or want == 0x08000000)
 
