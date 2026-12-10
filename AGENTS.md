@@ -32,3 +32,18 @@ or generated reports to this repository. Before review, run
 `python pipeline/scripts/privacy_scan.py .` locally and require exit code 0
 (0 HARD findings; the sha256-pinned corpus allowlist at
 `tests/corpus/forms/manifest.json` is auto-detected).
+
+## Local desktop native checks (Windows)
+
+To match `.github/workflows/desktop-native.yml` locally on Windows:
+
+1. Build the embedded desktop frontend:
+   `npm ci --prefix desktop && npm --prefix desktop run build`
+2. Create the sidecar placeholder required by `cargo check` / `cargo test`:
+   `mkdir -p desktop/src-tauri/resources/rigorloomd && echo "placeholder for cargo check" > desktop/src-tauri/resources/rigorloomd/README.txt`
+3. Run locked Cargo checks in `desktop/src-tauri`:
+   `cargo check --locked` and `cargo test --locked`
+
+Remove `desktop/src-tauri/resources/rigorloomd/README.txt` after local runs (or
+keep it untracked) because `desktop/src-tauri/tauri.conf.json` bundles
+`resources/rigorloomd/**/*` during packaging.
