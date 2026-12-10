@@ -328,10 +328,13 @@ def test_inventory_disabled_module_exit_codes(tmp_path: Path) -> None:
     """Rows 28f, 41d, 48: disabled-module exit distinctions (3, 2, 3)."""
     enabled = _enabled_modules_set()
 
-    # Row 41d: new_report --help exits 2 when report module is disabled
+    # Row 41d: new_report --help exits 0 before module enablement; non-help
+    # invocation still exits 2 when the report module is disabled
     if "report" in enabled:
         pytest.skip("requires report module disabled (modules/enabled.yaml absent)")
-    nr_res = _run_py(["scripts/new_report.py", "--help"])
+    nr_help = _run_py(["scripts/new_report.py", "--help"])
+    assert nr_help.returncode == 0
+    nr_res = _run_py(["scripts/new_report.py"])
     assert nr_res.returncode == 2
 
     # Row 28f: runtime module-check on disabled module exits 3

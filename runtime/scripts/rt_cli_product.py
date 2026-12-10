@@ -25,6 +25,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -46,15 +47,38 @@ except ImportError:  # a checkout, runtime/scripts on sys.path
 
 #: Verbs this module owns. ``open`` collides with the legacy protocol verb;
 #: cli.main sends ``open`` here only when no global --root/--engine-root
-#: precedes it (every legacy ``open`` has one).
+#: appears in argv (every legacy ``open`` takes --root).
 PRODUCT_VERBS = ("open", "outline", "read", "find", "edit", "fill", "new",
                  "preview", "check", "save", "changes", "undo", "convert", "guide",
-                 "mcp")
+                 "workflow", "mcp")
 
 LEGACY_GLOBALS = ("--root", "--engine-root")
 LEGACY_ALWAYS = ("install", "doctor", "guard", "style", "engine", "ui", "demo")
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED, EXIT_INTERNAL = 0, 2, 3, 4
+
+WORKFLOW_SCRIPTS: dict[str, tuple[str, str, str]] = {
+    "modules": (
+        "pipeline/scripts/module_registry.py",
+        "배포 모듈 활성화·목록 관리 (pipeline/scripts/module_registry.py)",
+        "manage distribution module enablement (pipeline/scripts/module_registry.py)",
+    ),
+    "bootstrap": (
+        "scripts/bootstrap.py",
+        "개발 환경·프로필 초기화 및 스모크 점검 (scripts/bootstrap.py)",
+        "verify interpreter, provision profile, and run smoke check (scripts/bootstrap.py)",
+    ),
+    "new-report": (
+        "scripts/new_report.py",
+        "새 보고서 작업공간 생성 (scripts/new_report.py)",
+        "create a new report workspace (scripts/new_report.py)",
+    ),
+    "pipeline": (
+        "modules/report/scripts/pipeline_ctl.py",
+        "보고서 파이프라인 단계 제어 (modules/report/scripts/pipeline_ctl.py)",
+        "control report pipeline stages and gates (modules/report/scripts/pipeline_ctl.py)",
+    ),
+}
 
 #: The top-level help, one (usage, what it does) row per verb. Usage columns
 #: are padded by terminal width, so Korean in a usage still lines up.
@@ -78,24 +102,129 @@ HELP_SECTIONS = (
         ("undo FILE", "마지막 저장 되돌리기"),
         ("guide [주제]", "공문·보고서·양식 작성 안내"),
     )),
+    ("워크플로 (체크아웃 전용)", (
+        ("workflow <하위명령>", "modules, bootstrap, new-report, pipeline 실행"),
+    )),
     ("에이전트", (
         ("mcp [--allow 폴더]", "에이전트가 이 명령들을 도구로 쓸 수 있도록 MCP 서버(stdio) 실행"),
     )),
 )
 HELP_TAIL = """\
-공통 옵션: --json (JSON으로 출력)  --color auto|always|never
+공통 옵션: --json (JSON으로 출력)  --lang en|ko (도움말 언어, RIGORLOOM_LANG)  --color auto|always|never
 명령마다 자세히: rigorloom <명령> --help
 
 앱·설치: ui  doctor  engine  install  demo  guard  style
-프로토콜 명령 (--root 필요): capabilities sessions inspect read-region render
-  geometry events modules module-check propose validate plan request-approval
-  approval approve reject apply candidates compare receipt verify
+프로토콜 명령 (--root 필요): capabilities sessions open inspect read-region render
+  render-prepare geometry events modules module-check propose validate plan
+  request-approval approval approve reject apply candidates compare receipt verify
   자세히: rigorloom protocol --help
 """
-HELP_USAGE_COLUMNS = 22
+HELP_SECTIONS_EN = (
+    ("Read", (
+        ("open FILE", "document outline: pages, fonts, headings, tables, fillable seats"),
+        ("read FILE [--at ADDR]", "read document text (continue long text with --cursor)"),
+        ("find FILE QUERY", "find matching text and print addresses"),
+        ("preview FILE", "render page previews (PNG)"),
+    )),
+    ("Write (source stays untouched until save)", (
+        ("edit FILE --op JSON", "edit draft: set, replace, insert_after, delete, table.*"),
+        ("fill FILE --set KEY=VAL", "fill form seats (skips signature/seal seats)"),
+        ("new CONTENT.md", "create a new document from Markdown"),
+        ("save FILE [--to PATH]", "save draft to disk (asks before overwrite; undo supported)"),
+        ("convert FILE -o OUT", "export to another format (pdf, docx, md, png)"),
+    )),
+    ("Check and history", (
+        ("check FILE", "check style, layout, fonts, and protected facts"),
+        ("changes [FILE]", "inspect drafts and save history"),
+        ("undo FILE", "revert the last save"),
+        ("guide [TOPIC]", "writing guides for gongmun, reports, and forms"),
+    )),
+    ("Workflow (checkout)", (
+        ("workflow <SUBCMD>", "run modules, bootstrap, new-report, or pipeline"),
+    )),
+    ("Agent", (
+        ("mcp [--allow DIR]", "run the stdio MCP server exposing these document tools"),
+    )),
+)
+HELP_TAIL_EN = """\
+Common options: --json (JSON output)  --lang en|ko (help language, RIGORLOOM_LANG)  --color auto|always|never
+Per-command help: rigorloom <command> --help
+
+App & install: ui  doctor  engine  install  demo  guard  style
+Protocol commands (require --root): capabilities sessions open inspect read-region render
+  render-prepare geometry events modules module-check propose validate plan
+  request-approval approval approve reject apply candidates compare receipt verify
+  Details: rigorloom protocol --help
+"""
+HELP_USAGE_COLUMNS = 24
 
 
-def help_text() -> str:
+def _normalize_lang(value: str | None) -> str | None:
+    if value is None:
+        return None
+    low = value.strip().lower()
+    if low in ("en", "en-us", "en_us", "english"):
+        return "en"
+    if low in ("ko", "ko-kr", "ko_kr", "korean"):
+        return "ko"
+    return None
+
+
+def strip_lang(argv: list[str]) -> tuple[list[str], str | None, str | None]:
+    """Strip --lang en|ko (or --lang=...) from argv, returning (cleaned, lang, error)."""
+    cleaned: list[str] = []
+    chosen: str | None = None
+    error: str | None = None
+    i = 0
+    while i < len(argv):
+        token = argv[i]
+        if token == "--":
+            cleaned.extend(argv[i:])
+            break
+        if token == "--lang":
+            if i + 1 >= len(argv):
+                error = "--lang requires a value (en or ko)"
+                i += 1
+                continue
+            norm = _normalize_lang(argv[i + 1])
+            if norm is None:
+                error = f"unsupported --lang value: {argv[i + 1]!r} (expected en or ko)"
+            else:
+                chosen = norm
+            i += 2
+            continue
+        if token.startswith("--lang="):
+            raw = token.split("=", 1)[1]
+            norm = _normalize_lang(raw)
+            if norm is None:
+                error = f"unsupported --lang value: {raw!r} (expected en or ko)"
+            else:
+                chosen = norm
+            i += 1
+            continue
+        cleaned.append(token)
+        i += 1
+    return cleaned, chosen, error
+
+
+def resolve_lang(argv: list[str]) -> tuple[list[str], str, str | None]:
+    cleaned, chosen, error = strip_lang(argv)
+    if chosen is not None:
+        return cleaned, chosen, error
+    env_lang = _normalize_lang(os.environ.get("RIGORLOOM_LANG"))
+    return cleaned, env_lang or "ko", error
+
+
+def help_text(lang: str = "ko") -> str:
+    if lang == "en":
+        lines = ["usage: rigorloom [--lang en|ko] <command> [args ...]", "",
+                 "rigorloom — edit Hangul, Word, and Markdown documents with an agent", ""]
+        for title, rows in HELP_SECTIONS_EN:
+            lines.append(title)
+            for usage, what in rows:
+                lines.append(f"  {pad(usage, HELP_USAGE_COLUMNS)}  {what}".rstrip())
+            lines.append("")
+        return "\n".join(lines) + "\n" + HELP_TAIL_EN
     lines = ["rigorloom — 에이전트와 함께 한글·워드·마크다운 문서를 편집하는 도구", ""]
     for title, rows in HELP_SECTIONS:
         lines.append(title)
@@ -103,6 +232,52 @@ def help_text() -> str:
             lines.append(f"  {pad(usage, HELP_USAGE_COLUMNS)}  {what}".rstrip())
         lines.append("")
     return "\n".join(lines) + "\n" + HELP_TAIL
+
+
+VERB_HELP_EN = {
+    "open": ("Inspect pages, fonts, headings, tables, and fillable seats with their addresses.",
+             ("rigorloom open report.hwpx",
+              "rigorloom open form.hwpx --source draft")),
+    "outline": ("Alias for open.", ("rigorloom outline report.hwpx",)),
+    "read": ("Read document text with addresses. Use --cursor to continue long documents.",
+             ("rigorloom read report.hwpx --at p12",
+              "rigorloom read report.hwpx --at t3")),
+    "find": ("Search for text and print the address of every match.",
+             ("rigorloom find report.hwpx budget",
+              'rigorloom find contract.hwpx "Article [0-9]+" --regex')),
+    "edit": ("Edit the draft. The source file stays untouched until save.",
+             ("""rigorloom edit report.hwpx --op '{"op":"replace","at":"p3","find":"old","with":"new"}'""",
+              """rigorloom edit report.hwpx --op '{"op":"set","at":"p0","text":"Title"}' -o out.hwpx""")),
+    "fill": ("Fill blank form seats while skipping signature/seal seats.",
+             ("rigorloom fill form.hwpx --set Name=Alice --set Dept=Ops",
+              "rigorloom fill form.hwpx --values values.json -o filled.hwpx")),
+    "new": ("Create a new document from Markdown, optionally filling a form template.",
+            ("rigorloom new draft.md -o report.hwpx",
+             "rigorloom new draft.md --form template.hwpx -o out.hwpx")),
+    "preview": ("Render document pages to PNG images (requires HWP engine).",
+                ("rigorloom preview report.hwpx --page 1",
+                 "rigorloom preview report.hwpx --source draft --changed")),
+    "check": ("Check style, layout, fonts, and protected facts.",
+              ("rigorloom check report.hwpx --source draft",
+               "rigorloom check edited.hwpx --against orig.hwpx --pack gongmun")),
+    "save": ("Save the draft to disk, recording previous bytes in history.",
+             ("rigorloom save report.hwpx",
+              "rigorloom save report.hwpx --to report-edited.hwpx")),
+    "changes": ("Inspect drafts and save history, discard a draft, or clean old artifacts.",
+                ("rigorloom changes report.hwpx",
+                 "rigorloom changes clean --older-than 30")),
+    "undo": ("Revert the last save if the file has not been modified externally.",
+             ("rigorloom undo report.hwpx",)),
+    "convert": ("Export a document to another format (pdf, docx, md, png, hwpx, hwp).",
+                ("rigorloom convert report.hwpx --to pdf -o report.pdf",
+                 "rigorloom convert report.hwpx --to docx -o report.docx")),
+    "guide": ("Read writing guides for gongmun, reports, and forms.",
+              ("rigorloom guide", "rigorloom guide gongmun")),
+    "workflow": ("Run checkout workflow scripts (modules, bootstrap, new-report, pipeline).",
+                 ("rigorloom workflow modules write-enabled --all",
+                  "rigorloom workflow bootstrap",
+                  "rigorloom workflow new-report --help")),
+}
 
 
 #: Each verb's own --help: what it does, then two command lines to copy.
@@ -189,26 +364,54 @@ class _Help(argparse.RawDescriptionHelpFormatter):
         return "\n".join(out)
 
 
-def _verb(sub, name: str, summary: str) -> argparse.ArgumentParser:
+def _verb(sub, name: str, summary: str, lang: str = "ko") -> argparse.ArgumentParser:
+    if lang == "en":
+        what, examples = VERB_HELP_EN[name]
+        epilog = "Examples:\n" + "\n".join(f"  {line}" for line in examples)
+        return sub.add_parser(name, help=summary, description=what, epilog=epilog,
+                              formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False)
     what, examples = VERB_HELP[name]
     epilog = "예:\n" + "\n".join(f"  {line}" for line in examples)
     return sub.add_parser(name, help=summary, description=what, epilog=epilog,
                           formatter_class=_Help, add_help=False)
 
 
-def is_product(argv: list[str]) -> bool:
-    """Does this argv belong to the product verbs (not the legacy parser)?"""
-    for token in argv:
-        if token in LEGACY_GLOBALS or any(token.startswith(g + "=") for g in LEGACY_GLOBALS):
-            return False
+def _first_verb(argv: list[str]) -> str | None:
+    cleaned, _, _ = strip_lang(argv)
+    for token in cleaned:
+        if token == "--":
+            return None
         if token.startswith("-"):
             continue
-        return token in PRODUCT_VERBS
+        return token
+    return None
+
+
+def _has_legacy_global(argv: list[str]) -> bool:
+    for token in argv:
+        if token == "--":
+            return False
+        if token in LEGACY_GLOBALS or any(token.startswith(g + "=") for g in LEGACY_GLOBALS):
+            return True
     return False
 
 
+def is_product(argv: list[str]) -> bool:
+    """Does this argv belong to the product verbs (not the legacy parser)?"""
+    cleaned, _, _ = strip_lang(argv)
+    verb = _first_verb(cleaned)
+    if verb == "workflow":
+        return True
+    if _has_legacy_global(cleaned):
+        return False
+    return verb in PRODUCT_VERBS
+
+
 def wants_product_help(argv: list[str]) -> bool:
-    return argv in (["--help"], ["-h"], ["help"], [])
+    cleaned, _, lang_err = strip_lang(argv)
+    if lang_err and not cleaned:
+        return True
+    return cleaned in (["--help"], ["-h"], ["help"], [])
 
 
 def is_unknown(argv: list[str], legacy_commands) -> bool:
@@ -217,16 +420,22 @@ def is_unknown(argv: list[str], legacy_commands) -> bool:
     Without this, a typo (``opn``) fell through to the protocol parser and
     printed its English list of 28 internal commands.
     """
-    if not argv or argv[0].startswith("-"):
+    cleaned, _, _ = strip_lang(argv)
+    if not cleaned or cleaned[0].startswith("-"):
         return False
-    return argv[0] not in PRODUCT_VERBS and argv[0] not in legacy_commands \
-        and argv[0] not in ("protocol", "help")
+    return cleaned[0] not in PRODUCT_VERBS and cleaned[0] not in legacy_commands \
+        and cleaned[0] not in ("protocol", "help")
 
 
-def _unknown(word: str) -> "_Usage":
+def _unknown(word: str, lang: str = "ko") -> "_Usage":
     import difflib
     known = list(PRODUCT_VERBS) + list(LEGACY_ALWAYS)
     near = difflib.get_close_matches(word, known, n=1, cutoff=0.6)
+    if lang == "en":
+        if near:
+            return _Usage(f"Unknown command: {word} (did you mean {near[0]}?)",
+                          "Command list: rigorloom --lang en --help")
+        return _Usage(f"Unknown command: {word}", "Command list: rigorloom --lang en --help")
     if near:
         return _Usage(f"알 수 없는 명령입니다: {word} (혹시 {near[0]}?)",
                       f"명령 목록: rigorloom --help")
@@ -237,9 +446,21 @@ def _unknown(word: str) -> "_Usage":
 # argv -> typed request
 # --------------------------------------------------------------------------
 
-def _common(p: argparse.ArgumentParser, *, source: bool = False) -> None:
+def _common(p: argparse.ArgumentParser, *, source: bool = False, lang: str = "ko") -> None:
+    if lang == "en":
+        p.add_argument("-h", "--help", action="help", help="show this help message and exit")
+        p.add_argument("--json", action="store_true", help="print result as JSON")
+        p.add_argument("--lang", choices=("en", "ko"), default=None, help="help language (en or ko; env: RIGORLOOM_LANG)")
+        if source:
+            p.add_argument("--source", choices=("disk", "draft"), default="disk",
+                           help="read saved file (disk, default) or active draft (draft)")
+        p.add_argument("--color", choices=("auto", "always", "never"), default="auto",
+                       help="color output (default: auto)")
+        p.add_argument("--debug", action="store_true", help=argparse.SUPPRESS)
+        return
     p.add_argument("-h", "--help", action="help", help="이 도움말")
     p.add_argument("--json", action="store_true", help="결과를 JSON으로 출력 (프로그램·에이전트용)")
+    p.add_argument("--lang", choices=("en", "ko"), default=None, help="도움말 언어 (en 또는 ko, 환경변수 RIGORLOOM_LANG)")
     if source:
         p.add_argument("--source", choices=("disk", "draft"), default="disk",
                        help="저장된 파일(disk, 기본값) 또는 초안(draft) 읽기")
@@ -257,111 +478,150 @@ class _Parser(argparse.ArgumentParser):
                      f"도움말: rigorloom {verb} --help".replace("  ", " "))
 
 
-def _parser() -> argparse.ArgumentParser:
+def _parser(lang: str = "ko") -> argparse.ArgumentParser:
+    en = lang == "en"
     root = _Parser(prog="rigorloom", add_help=False)
     sub = root.add_subparsers(dest="verb", required=True)
 
     for name in ("open", "outline"):
-        p = _verb(sub, name, "문서 구조")
-        p.add_argument("path", metavar="FILE", help="열 문서"); _common(p, source=True)
+        p = _verb(sub, name, "document outline" if en else "문서 구조", lang=lang)
+        p.add_argument("path", metavar="FILE", help="document to open" if en else "열 문서")
+        _common(p, source=True, lang=lang)
 
-    p = _verb(sub, "read", "본문 읽기")
-    p.add_argument("path", metavar="FILE", help="읽을 문서")
-    p.add_argument("--at", metavar="주소", help="이 주소만 읽기 (p12, t3, t3/r2/c1, place:성명)")
-    p.add_argument("--cursor", help="이어 읽을 위치 (이전 출력의 마지막 줄에 표시)")
-    p.add_argument("--max-chars", type=int, metavar="글자수", help="한 번에 읽을 최대 글자 수")
-    p.add_argument("--runs", action="store_true", help="글자 모양(굵게, 글꼴 등)도 표시")
-    _common(p, source=True)
+    p = _verb(sub, "read", "read text" if en else "본문 읽기", lang=lang)
+    p.add_argument("path", metavar="FILE", help="document to read" if en else "읽을 문서")
+    p.add_argument("--at", metavar="ADDR" if en else "주소",
+                   help="read only this address (p12, t3, t3/r2/c1, place:name)" if en
+                   else "이 주소만 읽기 (p12, t3, t3/r2/c1, place:성명)")
+    p.add_argument("--cursor", help="resume token from the previous output" if en
+                   else "이어 읽을 위치 (이전 출력의 마지막 줄에 표시)")
+    p.add_argument("--max-chars", type=int, metavar="CHARS" if en else "글자수",
+                   help="maximum characters per read" if en else "한 번에 읽을 최대 글자 수")
+    p.add_argument("--runs", action="store_true",
+                   help="include character formatting (bold, font, etc.)" if en else "글자 모양(굵게, 글꼴 등)도 표시")
+    _common(p, source=True, lang=lang)
 
-    p = _verb(sub, "find", "찾기")
-    p.add_argument("path", metavar="FILE", help="찾을 문서")
-    p.add_argument("query", metavar="찾을말", help="찾을 말")
-    p.add_argument("--regex", action="store_true", help="말을 정규식으로 해석")
-    p.add_argument("--scope", metavar="주소", help="이 주소 안에서만 찾기 (예: t3)")
-    p.add_argument("--limit", type=int, metavar="개수", help="보여 줄 최대 개수")
-    _common(p, source=True)
+    p = _verb(sub, "find", "find text" if en else "찾기", lang=lang)
+    p.add_argument("path", metavar="FILE", help="document to search" if en else "찾을 문서")
+    p.add_argument("query", metavar="QUERY" if en else "찾을말", help="search text" if en else "찾을 말")
+    p.add_argument("--regex", action="store_true", help="treat query as regex" if en else "말을 정규식으로 해석")
+    p.add_argument("--scope", metavar="ADDR" if en else "주소",
+                   help="search only within this address (e.g. t3)" if en else "이 주소 안에서만 찾기 (예: t3)")
+    p.add_argument("--limit", type=int, metavar="N" if en else "개수",
+                   help="maximum matches to show" if en else "보여 줄 최대 개수")
+    _common(p, source=True, lang=lang)
 
-    p = _verb(sub, "edit", "고치기")
-    p.add_argument("path", metavar="FILE", help="고칠 문서")
+    p = _verb(sub, "edit", "edit draft" if en else "고치기", lang=lang)
+    p.add_argument("path", metavar="FILE", help="document to edit" if en else "고칠 문서")
     p.add_argument("--op", action="append", default=[], metavar="JSON",
-                   help="작업 하나 (여러 번 쓸 수 있음, 아래 예 참고)")
-    p.add_argument("--ops-file", metavar="파일", help="작업 목록 JSON 파일 (파일 대신 -를 쓰면 표준 입력)")
+                   help="one operation object (repeatable)" if en else "작업 하나 (여러 번 쓸 수 있음, 아래 예 참고)")
+    p.add_argument("--ops-file", metavar="FILE" if en else "파일",
+                   help="JSON file of operations (- for stdin)" if en else "작업 목록 JSON 파일 (파일 대신 -를 쓰면 표준 입력)")
     p.add_argument("--base", metavar="REV", help=argparse.SUPPRESS)
-    p.add_argument("-o", "--out", metavar="OUT", help="고친 결과를 이 새 파일로 바로 저장")
-    p.add_argument("--force", action="store_true", help="OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
-    _common(p)
-
-    p = _verb(sub, "fill", "양식 채우기")
-    p.add_argument("path", metavar="FILE", help="채울 양식")
-    p.add_argument("--set", action="append", default=[], metavar="칸=값",
-                   help="채울 칸과 값 (여러 번 쓸 수 있음). 칸 이름은 open에 나옴")
-    p.add_argument("--values", metavar="파일", help="칸 이름과 값을 짝지은 JSON 파일 (파일 대신 -를 쓰면 표준 입력)")
-    p.add_argument("--base", metavar="REV", help=argparse.SUPPRESS)
-    p.add_argument("-o", "--out", metavar="OUT", help="채운 결과를 이 새 파일로 바로 저장")
-    p.add_argument("--force", action="store_true", help="OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
-    _common(p)
-
-    p = _verb(sub, "new", "새 문서")
-    p.add_argument("markdown", metavar="내용.md", help="마크다운 파일 (파일 대신 -를 쓰면 표준 입력)")
-    p.add_argument("--form", metavar="양식", help="새 문서 작성에 사용할 양식")
-    p.add_argument("--dialect", choices=("commonmark", "report"),
-                   help="마크다운 문법: commonmark(기본값, 표와 목록) 또는 report(□/○ 기호, 번호가 붙은 제목)")
-    p.add_argument("--name", metavar="이름", help="초안 이름 (changes 목록에 보임)")
-    p.add_argument("-o", "--out", metavar="OUT", help="만든 문서를 이 새 파일로 바로 저장")
-    p.add_argument("--force", action="store_true", help="OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
-    _common(p)
-
-    p = _verb(sub, "preview", "쪽 미리보기")
-    p.add_argument("path", metavar="FILE", help="볼 문서")
-    p.add_argument("--page", type=int, action="append", metavar="쪽", help="볼 쪽 (여러 번 쓸 수 있음)")
-    p.add_argument("--changed", action="store_true", help="초안에서 바뀐 쪽만")
-    p.add_argument("--scale", type=float, metavar="배율", help="그림 배율 (기본 1.0)")
-    _common(p, source=True)
-
-    p = _verb(sub, "check", "점검")
-    p.add_argument("path", metavar="FILE", help="점검할 문서")
-    p.add_argument("--against", metavar="원본", help="이 문서와 비교해 숫자·사실이 바뀌었는지 보기")
-    p.add_argument("--pack", choices=("gongmun", "minwon", "hr", "grant"),
-                   help="문서 종류별 규칙 (공문, 민원, 인사, 지원사업)")
-    p.add_argument("--only", action="append", choices=("style", "layout", "fonts", "guard"),
-                   help="이 점검만 (여러 번 쓸 수 있음)")
-    _common(p, source=True)
-
-    p = _verb(sub, "save", "초안 저장")
-    p.add_argument("path", metavar="FILE", help="초안이 있는 문서")
-    p.add_argument("--to", metavar="경로", help="다른 이름으로 저장 (형식은 확장자를 따름)")
+    p.add_argument("-o", "--out", metavar="OUT",
+                   help="write edited result directly to a new file" if en else "고친 결과를 이 새 파일로 바로 저장")
     p.add_argument("--force", action="store_true",
-                   help="있는 파일을 묻지 않고 덮어씀 (이전 내용은 저장 기록에 남음)")
-    _common(p)
+                   help="overwrite OUT if it exists (previous copy kept in history)" if en
+                   else "OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
+    _common(p, lang=lang)
 
-    p = _verb(sub, "changes", "초안과 저장 기록")
+    p = _verb(sub, "fill", "fill form" if en else "양식 채우기", lang=lang)
+    p.add_argument("path", metavar="FILE", help="form to fill" if en else "채울 양식")
+    p.add_argument("--set", action="append", default=[], metavar="KEY=VAL" if en else "칸=값",
+                   help="seat name and value (repeatable; names shown by open)" if en
+                   else "채울 칸과 값 (여러 번 쓸 수 있음). 칸 이름은 open에 나옴")
+    p.add_argument("--values", metavar="FILE" if en else "파일",
+                   help="JSON object mapping seat names to values (- for stdin)" if en
+                   else "칸 이름과 값을 짝지은 JSON 파일 (파일 대신 -를 쓰면 표준 입력)")
+    p.add_argument("--base", metavar="REV", help=argparse.SUPPRESS)
+    p.add_argument("-o", "--out", metavar="OUT",
+                   help="write filled result directly to a new file" if en else "채운 결과를 이 새 파일로 바로 저장")
+    p.add_argument("--force", action="store_true",
+                   help="overwrite OUT if it exists (previous copy kept in history)" if en
+                   else "OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
+    _common(p, lang=lang)
+
+    p = _verb(sub, "new", "new document" if en else "새 문서", lang=lang)
+    p.add_argument("markdown", metavar="CONTENT.md" if en else "내용.md",
+                   help="Markdown input file (- for stdin)" if en else "마크다운 파일 (파일 대신 -를 쓰면 표준 입력)")
+    p.add_argument("--form", metavar="FORM" if en else "양식",
+                   help="template form for the new document" if en else "새 문서 작성에 사용할 양식")
+    p.add_argument("--dialect", choices=("commonmark", "report"),
+                   help="Markdown dialect: commonmark (default) or report" if en
+                   else "마크다운 문법: commonmark(기본값, 표와 목록) 또는 report(□/○ 기호, 번호가 붙은 제목)")
+    p.add_argument("--name", metavar="NAME" if en else "이름",
+                   help="draft name shown in changes" if en else "초안 이름 (changes 목록에 보임)")
+    p.add_argument("-o", "--out", metavar="OUT",
+                   help="write created document directly to a new file" if en else "만든 문서를 이 새 파일로 바로 저장")
+    p.add_argument("--force", action="store_true",
+                   help="overwrite OUT if it exists (previous copy kept in history)" if en
+                   else "OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
+    _common(p, lang=lang)
+
+    p = _verb(sub, "preview", "page preview" if en else "쪽 미리보기", lang=lang)
+    p.add_argument("path", metavar="FILE", help="document to preview" if en else "볼 문서")
+    p.add_argument("--page", type=int, action="append", metavar="PAGE" if en else "쪽",
+                   help="page number to render (repeatable)" if en else "볼 쪽 (여러 번 쓸 수 있음)")
+    p.add_argument("--changed", action="store_true",
+                   help="render only pages changed in draft" if en else "초안에서 바뀐 쪽만")
+    p.add_argument("--scale", type=float, metavar="SCALE" if en else "배율",
+                   help="image scale factor (default: 1.0)" if en else "그림 배율 (기본 1.0)")
+    _common(p, source=True, lang=lang)
+
+    p = _verb(sub, "check", "check document" if en else "점검", lang=lang)
+    p.add_argument("path", metavar="FILE", help="document to check" if en else "점검할 문서")
+    p.add_argument("--against", metavar="ORIG" if en else "원본",
+                   help="compare against original to detect protected fact changes" if en
+                   else "이 문서와 비교해 숫자·사실이 바뀌었는지 보기")
+    p.add_argument("--pack", choices=("gongmun", "minwon", "hr", "grant"),
+                   help="document-type rule pack" if en else "문서 종류별 규칙 (공문, 민원, 인사, 지원사업)")
+    p.add_argument("--only", action="append", choices=("style", "layout", "fonts", "guard"),
+                   help="run only this check (repeatable)" if en else "이 점검만 (여러 번 쓸 수 있음)")
+    _common(p, source=True, lang=lang)
+
+    p = _verb(sub, "save", "save draft" if en else "초안 저장", lang=lang)
+    p.add_argument("path", metavar="FILE", help="document with a draft" if en else "초안이 있는 문서")
+    p.add_argument("--to", metavar="PATH" if en else "경로",
+                   help="save to another path (format follows extension)" if en else "다른 이름으로 저장 (형식은 확장자를 따름)")
+    p.add_argument("--force", action="store_true",
+                   help="overwrite without prompting (previous copy kept in history)" if en
+                   else "있는 파일을 묻지 않고 덮어씀 (이전 내용은 저장 기록에 남음)")
+    _common(p, lang=lang)
+
+    p = _verb(sub, "changes", "drafts and history" if en else "초안과 저장 기록", lang=lang)
     p.add_argument("action", nargs="?", default="list",
                    choices=("list", "show", "discard", "clean"), metavar="list|show|discard|clean",
-                   help="list(기본): 초안 목록, show: 한 문서의 기록, discard: 초안 버리기, "
+                   help="list (default), show, discard, or clean" if en
+                   else "list(기본): 초안 목록, show: 한 문서의 기록, discard: 초안 버리기, "
                         "clean: 오래된 초안·미리보기·저장 기록 지우기")
-    p.add_argument("path", nargs="?", metavar="FILE", help="문서 (show, discard)")
+    p.add_argument("path", nargs="?", metavar="FILE", help="document (show, discard)" if en else "문서 (show, discard)")
     p.add_argument("--id", help=argparse.SUPPRESS)
-    p.add_argument("--older-than", type=int, metavar="일", default=RETENTION_DAYS,
-                   help=f"clean: 이 날수보다 오래된 것만 지움 (기본 {RETENTION_DAYS}일)")
+    p.add_argument("--older-than", type=int, metavar="DAYS" if en else "일", default=RETENTION_DAYS,
+                   help=f"clean: remove entries older than N days (default: {RETENTION_DAYS})" if en
+                   else f"clean: 이 날수보다 오래된 것만 지움 (기본 {RETENTION_DAYS}일)")
     p.add_argument("--all", action="store_true",
-                   help="clean: 저장 안 한 초안까지 모두 지움")
-    p.add_argument("--yes", action="store_true", help="clean: 묻지 않고 지움")
-    _common(p)
+                   help="clean: also remove unsaved drafts" if en else "clean: 저장 안 한 초안까지 모두 지움")
+    p.add_argument("--yes", action="store_true", help="clean: do not prompt" if en else "clean: 묻지 않고 지움")
+    _common(p, lang=lang)
 
-    p = _verb(sub, "undo", "마지막 저장 되돌리기")
-    p.add_argument("path", metavar="FILE", help="되돌릴 파일"); _common(p)
+    p = _verb(sub, "undo", "undo last save" if en else "마지막 저장 되돌리기", lang=lang)
+    p.add_argument("path", metavar="FILE", help="file to revert" if en else "되돌릴 파일")
+    _common(p, lang=lang)
 
-    p = _verb(sub, "convert", "형식 바꾸기")
-    p.add_argument("path", metavar="FILE", help="바꿀 문서")
+    p = _verb(sub, "convert", "convert format" if en else "형식 바꾸기", lang=lang)
+    p.add_argument("path", metavar="FILE", help="source document" if en else "바꿀 문서")
     p.add_argument("--to", required=True, choices=("hwpx", "hwp", "pdf", "png", "md", "docx"),
-                   help="만들 형식")
-    p.add_argument("-o", "--out", required=True, metavar="OUT", help="만들 파일")
-    p.add_argument("--force", action="store_true", help="OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
-    _common(p)
+                   help="target format" if en else "만들 형식")
+    p.add_argument("-o", "--out", required=True, metavar="OUT", help="output file" if en else "만들 파일")
+    p.add_argument("--force", action="store_true",
+                   help="overwrite OUT if it exists (previous copy kept in history)" if en
+                   else "OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
+    _common(p, lang=lang)
 
-    p = _verb(sub, "guide", "작성 안내")
-    p.add_argument("topic", nargs="?", metavar="주제", help="gongmun, report, forms, layout, writing, workflow")
-    _common(p)
+    p = _verb(sub, "guide", "writing guide" if en else "작성 안내", lang=lang)
+    p.add_argument("topic", nargs="?", metavar="TOPIC" if en else "주제",
+                   help="gongmun, report, forms, layout, writing, workflow")
+    _common(p, lang=lang)
     return root
 
 
@@ -792,17 +1052,212 @@ def _usage(exc: "_Usage", argv: list[str]) -> int:
     return EXIT_USAGE
 
 
+def _workflow_help(lang: str = "ko") -> str:
+    if lang == "en":
+        lines = [
+            "usage: rigorloom workflow [--engine-root DIR] <subcommand> [args ...]",
+            "",
+            "Run Rigorloom checkout workflow scripts through the unified CLI.",
+            "",
+            "subcommands:",
+        ]
+        for name, (_, _, desc_en) in WORKFLOW_SCRIPTS.items():
+            lines.append(f"  {name:<14} {desc_en}")
+        lines += [
+            "",
+            "options:",
+            "  --engine-root DIR  path to a Rigorloom checkout (auto-detected when run from one)",
+            "  --lang en|ko       help language (env: RIGORLOOM_LANG)",
+            "  -h, --help         show this help message and exit",
+            "",
+            "Examples:",
+            "  rigorloom workflow modules write-enabled --all",
+            "  rigorloom workflow bootstrap",
+            "  rigorloom workflow new-report --help",
+            "  rigorloom workflow pipeline resume ~/.rigorloom/workspaces/report-demo",
+        ]
+        return "\n".join(lines) + "\n"
+    lines = [
+        "사용법: rigorloom workflow [--engine-root DIR] <하위명령> [인자 ...]",
+        "",
+        "체크아웃 워크플로 스크립트를 rigorloom 명령으로 실행합니다.",
+        "",
+        "하위 명령:",
+    ]
+    for name, (_, desc_ko, _) in WORKFLOW_SCRIPTS.items():
+        lines.append(f"  {name:<14} {desc_ko}")
+    lines += [
+        "",
+        "옵션:",
+        "  --engine-root DIR  Rigorloom 체크아웃 경로 (체크아웃 안에서는 자동 감지)",
+        "  --lang en|ko       도움말 언어 (환경변수 RIGORLOOM_LANG)",
+        "  -h, --help         이 도움말",
+        "",
+        "예:",
+        "  rigorloom workflow modules write-enabled --all",
+        "  rigorloom workflow bootstrap",
+        "  rigorloom workflow new-report --help",
+        "  rigorloom workflow pipeline resume ~/.rigorloom/workspaces/report-demo",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _is_checkout_root(path: Path) -> bool:
+    return (path / "pipeline" / "scripts" / "module_registry.py").is_file() \
+        and (path / "scripts" / "bootstrap.py").is_file()
+
+
+def _find_checkout_root(explicit: str | None) -> Path | None:
+    if explicit:
+        cand = Path(explicit).expanduser().resolve()
+        return cand if _is_checkout_root(cand) else None
+    here_root = Path(__file__).resolve().parents[2]
+    if _is_checkout_root(here_root):
+        return here_root
+    cwd = Path.cwd().resolve()
+    if _is_checkout_root(cwd):
+        return cwd
+    return None
+
+
+def _run_workflow(argv: list[str], lang: str) -> int:
+    # argv is everything after "workflow"
+    engine_root: str | None = None
+    json_out = False
+    rest: list[str] = []
+    subcmd: str | None = None
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if subcmd is None:
+            if tok in ("-h", "--help"):
+                sys.stdout.write(_workflow_help(lang))
+                return EXIT_OK
+            if tok == "--json":
+                json_out = True
+                i += 1
+                continue
+            if tok == "--engine-root" and i + 1 < len(argv):
+                engine_root = argv[i + 1]
+                i += 2
+                continue
+            if tok.startswith("--engine-root="):
+                engine_root = tok.split("=", 1)[1]
+                i += 1
+                continue
+            if tok.startswith("-"):
+                msg = (f"Unknown option for workflow: {tok}" if lang == "en"
+                       else f"알 수 없는 workflow 옵션입니다: {tok}")
+                hint = ("Run: rigorloom workflow --help" if lang == "en"
+                        else "도움말: rigorloom workflow --help")
+                return _usage(_Usage(msg, hint), ["workflow", *argv])
+            subcmd = tok
+            rest = argv[i + 1:]
+            break
+        i += 1
+
+    if subcmd is None:
+        sys.stdout.write(_workflow_help(lang))
+        return EXIT_OK
+
+    if subcmd not in WORKFLOW_SCRIPTS:
+        msg = (f"Unknown workflow subcommand: {subcmd}" if lang == "en"
+               else f"알 수 없는 workflow 하위 명령입니다: {subcmd}")
+        hint = ("Available: modules, bootstrap, new-report, pipeline (rigorloom workflow --help)" if lang == "en"
+                else "사용 가능: modules, bootstrap, new-report, pipeline (rigorloom workflow --help)")
+        return _usage(_Usage(msg, hint), ["workflow", *argv])
+
+    rel_script, desc_ko, desc_en = WORKFLOW_SCRIPTS[subcmd]
+    wants_sub_help = any(t in ("-h", "--help") for t in rest[:rest.index("--")] if "--" in rest) \
+        if "--" in rest else any(t in ("-h", "--help") for t in rest)
+    checkout = _find_checkout_root(engine_root)
+    if checkout is None:
+        if wants_sub_help:
+            desc = desc_en if lang == "en" else desc_ko
+            note = (
+                "This workflow command delegates to a checkout script and requires a Rigorloom source checkout.\n"
+                "Next steps:\n"
+                "  git clone https://github.com/pantagram1031/rigorloom.git && cd rigorloom\n"
+                "  # or pass --engine-root /path/to/rigorloom"
+                if lang == "en" else
+                "이 명령은 소스 체크아웃 스크립트에 위임하며 Rigorloom 체크아웃이 필요합니다.\n"
+                "다음 단계:\n"
+                "  git clone https://github.com/pantagram1031/rigorloom.git && cd rigorloom\n"
+                "  # 또는 --engine-root /path/to/rigorloom 지정"
+            )
+            sys.stdout.write(f"usage: rigorloom workflow {subcmd} [args ...]\n\n{desc}\n\n{note}\n")
+            return EXIT_OK
+        msg = (
+            f"rigorloom workflow {subcmd} requires a Rigorloom source checkout (wheel-only install detected)."
+            if lang == "en" else
+            f"rigorloom workflow {subcmd} 명령은 Rigorloom 소스 체크아웃이 필요합니다 (휠 단독 설치)."
+        )
+        hint = (
+            "Next steps: clone https://github.com/pantagram1031/rigorloom and run from the checkout, "
+            "or pass --engine-root /path/to/rigorloom."
+            if lang == "en" else
+            "다음 단계: https://github.com/pantagram1031/rigorloom 을 클론해 체크아웃에서 실행하거나 "
+            "--engine-root /path/to/rigorloom 을 지정하세요."
+        )
+        if json_out or "--json" in rest:
+            sys.stdout.write(json.dumps({
+                "ok": False,
+                "command": f"workflow {subcmd}",
+                "error": {
+                    "code": "checkout_required",
+                    "message": msg,
+                    "hint": hint,
+                    "script": rel_script,
+                },
+            }, ensure_ascii=False, indent=2) + "\n")
+        else:
+            sys.stderr.write(f"{msg}\n  {hint}\n")
+        return EXIT_REFUSED
+
+    script = checkout / rel_script
+    if not script.is_file():
+        msg = (
+            f"workflow script not found in checkout: {rel_script}"
+            if lang == "en" else
+            f"체크아웃에서 워크플로 스크립트를 찾을 수 없습니다: {rel_script}"
+        )
+        hint = (
+            "Ensure distribution modules are present or enable them with: rigorloom workflow modules write-enabled --all"
+            if lang == "en" else
+            "배포 모듈이 있는지 확인하고 rigorloom workflow modules write-enabled --all 로 활성화하세요."
+        )
+        if json_out or "--json" in rest:
+            sys.stdout.write(json.dumps({
+                "ok": False,
+                "command": f"workflow {subcmd}",
+                "error": {"code": "script_not_found", "message": msg, "hint": hint, "script": rel_script},
+            }, ensure_ascii=False, indent=2) + "\n")
+        else:
+            sys.stderr.write(f"{msg}\n  {hint}\n")
+        return EXIT_REFUSED
+
+    completed = subprocess.run([sys.executable, str(script), *rest])
+    return completed.returncode
+
+
 def _main(argv: list[str]) -> int:
     prepare_stdio()
+    argv, lang, lang_err = resolve_lang(argv)
+    if lang_err:
+        hint = "Use --lang en or --lang ko (or RIGORLOOM_LANG=en|ko)" if lang == "en" \
+            else "--lang en 또는 --lang ko (또는 RIGORLOOM_LANG=en|ko)를 사용하세요."
+        return _usage(_Usage(lang_err, hint), argv)
     if wants_product_help(argv):
-        sys.stdout.write(help_text())
+        sys.stdout.write(help_text(lang))
         return EXIT_OK
+    if argv[:1] == ["workflow"]:
+        return _run_workflow(argv[1:], lang)
     if argv and not argv[0].startswith("-") and argv[0] not in PRODUCT_VERBS:
-        return _usage(_unknown(argv[0]), argv)
+        return _usage(_unknown(argv[0], lang), argv)
     if argv[:1] == ["changes"] and len(argv) > 1 and not argv[1].startswith("-") \
             and argv[1] not in ("list", "show", "discard", "clean"):
         argv = ["changes", "show", *argv[1:]]  # `changes FILE`, as --help shows it
-    parser = _parser()
+    parser = _parser(lang)
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:  # --help

@@ -134,7 +134,20 @@ def test_installed_cli_matches_goldens(installed_cli: Path):
         engine_root=REPO_ROOT,
     )
     for case_name in capture.CASE_ORDER:
-        _assert_matches_golden(case_name, actuals[case_name], GOLDENS[case_name])
+        actual = actuals[case_name]
+        golden = GOLDENS[case_name]
+        if case_name.startswith("help_"):
+            assert actual["stdout_normalized"].startswith("usage: rigorloom"), (
+                f"{case_name}: installed CLI should report prog='rigorloom', got:\n"
+                f"{actual['stdout_normalized'][:200]}"
+            )
+            golden = {
+                **golden,
+                "stdout_normalized": golden["stdout_normalized"].replace(
+                    "usage: runtime/scripts/cli.py", "usage: rigorloom", 1
+                ),
+            }
+        _assert_matches_golden(case_name, actual, golden)
 
 
 def test_doctor_no_engine_root_contract():
