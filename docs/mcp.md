@@ -6,8 +6,55 @@ same registry, so an agent and a person at the terminal get the same results.
 
 ## Add it to a client
 
-Any MCP client that starts a stdio server can run it. Name the folders the
-agent may read and write with `--allow`, once per folder:
+Use `rigorloom mcp setup` to register `rigorloom mcp` in your MCP client
+automatically. It validates every `--allow` folder (refusing `$HOME` and
+filesystem roots), backs up any pre-existing config file, preserves unrelated
+entries, and runs a live stdio `initialize` + `tools/list` verification check:
+
+```sh
+# Claude Code (writes .mcp.json by default; pass --scope user for ~/.claude.json)
+rigorloom mcp setup --client claude-code --allow "$HOME/Documents"
+
+# Codex CLI (updates ~/.codex/config.toml in place)
+rigorloom mcp setup --client codex --allow "$HOME/Documents"
+
+# Cursor (writes .cursor/mcp.json by default; pass --scope user for ~/.cursor/mcp.json)
+rigorloom mcp setup --client cursor --allow "$HOME/Documents"
+
+# Claude Desktop (updates OS-specific claude_desktop_config.json)
+rigorloom mcp setup --client claude-desktop --allow "$HOME/Documents"
+```
+
+Preview changes without touching disk using `--dry-run`, inspect current
+registrations and legacy entries with `status`, re-run the handshake with
+`verify`, or remove the entry with `uninstall`:
+
+```sh
+rigorloom mcp setup --client claude-code --allow "$HOME/Documents" --dry-run
+rigorloom mcp status
+rigorloom mcp verify --client claude-code
+rigorloom mcp uninstall --client claude-code
+```
+
+If `--allow` is omitted, `setup` uses the current working directory only when
+it is not `$HOME` or a filesystem root; otherwise it exits with code `2` and
+prints the exact command to run. Add `--json` to any management subcommand for
+machine-readable output.
+
+### Migrating from deprecated `mcp_server.py`
+
+`runtime/scripts/mcp_server.py` (`rigorloom-runtime`) is **deprecated** and
+will be removed in `0.20`. Run `rigorloom mcp status` to detect legacy entries,
+then migrate and clean them up with:
+
+```sh
+rigorloom mcp setup --client claude-code --allow "$HOME/Documents" --remove-legacy
+```
+
+### Manual configuration
+
+Any MCP client that starts a stdio server can also be configured directly. Name
+the folders the agent may read and write with `--allow`, once per folder:
 
 ```sh
 claude mcp add rigorloom -- rigorloom mcp --allow "$HOME/문서"

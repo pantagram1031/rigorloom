@@ -308,6 +308,10 @@ models, or any coding-capable agent can orchestrate it. Provider roles
 are assigned by capability (`high-reasoning`, `research`, `vision`),
 not by vendor name.
 
+- **MCP server & client setup:** [docs/mcp.md](docs/mcp.md) — connect
+  Claude Code, Codex CLI, Cursor, or Claude Desktop via
+  `rigorloom mcp setup --client <client> --allow <folder>` (and verify with
+  `rigorloom mcp verify`).
 - **Agent bootstrap:** [AGENTS.md](AGENTS.md) — the entry point every
   agent reads first.
 - **Adapters:** [adapters/](adapters/) — drop-in entrypoints for
@@ -345,6 +349,7 @@ See [docs/web-ui.md](docs/web-ui.md) for options, security model, and limits.
 | [docs/hwp-engine-adapter.md](docs/hwp-engine-adapter.md) | Optional adapter for a separately installed HWP engine |
 | [docs/demo-gongmun.md](docs/demo-gongmun.md) | `rigorloom demo gongmun`: fill and verify a 기안문 end to end |
 | [docs/web-ui.md](docs/web-ui.md) | `rigorloom ui`: the local browser workspace, its token model and approval binding |
+| [docs/mcp.md](docs/mcp.md) | `rigorloom mcp` and `rigorloom mcp setup`: stdio MCP server, client setup, and root confinement |
 | [evals/README.md](evals/README.md) | Clean-room validation harness |
 | [AGENTS.md](AGENTS.md) | Agent operating instructions |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |

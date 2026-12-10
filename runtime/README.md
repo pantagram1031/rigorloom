@@ -137,65 +137,40 @@ reporting the candidate that exists. `verify` is fail-closed by construction.
 
 ## MCP
 
-Newline-delimited JSON-RPC 2.0 over stdio, which is what the MCP stdio
-transport specifies — messages are newline-delimited and must not contain
-embedded newlines. (`Content-Length` header framing is the Language Server
-Protocol's, not MCP's.) `initialize`, `notifications/initialized`, `ping`,
-`tools/list` and `tools/call` are implemented; nothing else is claimed.
+The primary MCP server is `rigorloom mcp` (`runtime/scripts/rt_mcp.py`). See
+[docs/mcp.md](../docs/mcp.md) for the full tool surface, root confinement, and
+elicitation rules.
 
-Sixteen tools, derived from the agent registry: `capabilities_list`,
-`session_list`, `document_inspect`, `document_readRegion`, `plan_propose`,
-`plan_validate`, `plan_get`, `approval_request`, `approval_get`,
-`candidate_list`, `receipt_read`, `document_render`, `document_pageGeometry`,
-`event_poll`, `module_list`, `module_check`.
+Connect Claude Code, Codex CLI, Cursor, or Claude Desktop in one command:
 
-There is no `workspace_openPath`, no `approval_resolve` and no `plan_apply`,
-and there cannot be: the tool list is computed from `rt_core.AGENT_METHODS`,
-and a schema for a host-only method fails at import. An MCP client inspects,
-proposes, validates and asks for approval; a human on the host CLI does the
-rest.
-
-`python runtime/scripts/mcp_server.py --root <dir> --list-tools` prints the
-surface, including what is deliberately not exposed.
-
-### Claude Code
-
-`.mcp.json` in the project, or `~/.claude.json` for a user-level server:
-
-```json
-{
-  "mcpServers": {
-    "rigorloom-runtime": {
-      "command": "python",
-      "args": [
-        "/abs/path/to/rigorloom/runtime/scripts/mcp_server.py",
-        "--root", "/abs/path/to/your/runtime-root"
-      ],
-      "env": { "PYTHONIOENCODING": "utf-8" }
-    }
-  }
-}
+```sh
+rigorloom mcp setup --client claude-code --allow "$HOME/Documents"
+rigorloom mcp setup --client codex --allow "$HOME/Documents"
+rigorloom mcp setup --client cursor --allow "$HOME/Documents"
+rigorloom mcp setup --client claude-desktop --allow "$HOME/Documents"
 ```
 
-### Codex CLI
+Use `--dry-run` to preview changes without modifying disk, `rigorloom mcp status`
+to inspect client configs and flag legacy entries, `rigorloom mcp verify` to run
+a live stdio handshake check, and `rigorloom mcp uninstall --client <client>` to
+remove an entry.
 
-`~/.codex/config.toml`:
+### Legacy adapter (`mcp_server.py` — deprecated, removed in 0.20)
 
-```toml
-[mcp_servers.rigorloom-runtime]
-command = "python"
-args = [
-  "/abs/path/to/rigorloom/runtime/scripts/mcp_server.py",
-  "--root", "/abs/path/to/your/runtime-root",
-]
+`runtime/scripts/mcp_server.py` (`rigorloom-runtime`) is **deprecated** and
+will be removed in `0.20`. It serves the older session-store agent subset over
+newline-delimited JSON-RPC 2.0 (`rt_core.AGENT_METHODS`, requiring `--root`).
+New clients should not configure `mcp_server.py`; migrate existing
+`rigorloom-runtime` entries with:
 
-[mcp_servers.rigorloom-runtime.env]
-PYTHONIOENCODING = "utf-8"
+```sh
+rigorloom mcp status
+rigorloom mcp setup --client <client> --allow "$HOME/Documents" --remove-legacy
 ```
 
-Both need absolute paths — the adapter has no ambient working directory and
-refuses to start without `--root`. Open documents with the host CLI first;
-`session_list` is how the agent finds them.
+For reference on the legacy surface while it remains in the tree,
+`python runtime/scripts/mcp_server.py --root <dir> --list-tools` prints its
+tool list and what is not exposed.
 
 ## Page rendering
 

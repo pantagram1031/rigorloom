@@ -371,8 +371,13 @@ class McpServer:
         self.cwd_root = cwd_fallback(self.cwd, home_path)
         self._cwd_entry = ([self.cwd_root, _identity(self.cwd_root)]
                            if self.cwd_root is not None else None)
+        setup_folder = (
+            str(self.cwd_root) if self.cwd_root is not None
+            else ("D:\\문서" if os.name == "nt" else "$HOME/문서")
+        )
         self.no_roots_hint = (
-            "사용자에게 다음 예처럼 MCP 클라이언트 설정의 서버 명령에 폴더를 추가해 달라고 요청하세요. "
+            f'사용자에게 `rigorloom mcp setup --client <client> --allow "{setup_folder}"`로 설정하거나, '
+            "다음 예처럼 MCP 클라이언트 설정의 서버 명령에 폴더를 추가해 달라고 요청하세요. "
             + allow_line(self.cwd_root))
 
         self.version: str | None = None
@@ -1011,15 +1016,24 @@ def _error(mid, code: int, message: str, data: Any = None) -> dict:
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rigorloom mcp",
-        description="stdio로 통신하는 MCP 서버를 실행합니다. MCP 클라이언트 설정에 이 명령을 등록하세요. "
-                    "예: claude mcp add rigorloom -- rigorloom mcp --allow \"$HOME/문서\"")
+        description="stdio로 통신하는 MCP 서버를 실행합니다. "
+                    "클라이언트 자동 설정·상태·검증·제거: "
+                    "`rigorloom mcp setup|status|verify|uninstall --help` "
+                    '(예: rigorloom mcp setup --client claude-code --allow "$HOME/문서")')
     p.add_argument("--allow", action="append", default=[], metavar="DIR",
                    help="에이전트가 읽고 쓸 수 있는 폴더 (폴더마다 --allow 지정)")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] in ("setup", "status", "verify", "uninstall"):
+        try:
+            from . import rt_mcp_setup
+        except ImportError:
+            import rt_mcp_setup
+        return rt_mcp_setup.main(raw_argv)
+    args = _parser().parse_args(raw_argv)
     try:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError, OSError):

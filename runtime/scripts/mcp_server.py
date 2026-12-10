@@ -690,6 +690,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE
     adapter = McpAdapter(root=root, engine_root=args.engine_root,
                          provider_identity=args.provider_identity)
+    log("DEPRECATED: runtime/scripts/mcp_server.py (rigorloom-runtime) is deprecated "
+        "and will be removed in 0.20. Migrate to `rigorloom mcp` "
+        "(`rigorloom mcp setup --client <client> --allow <folder>`).")
     log(f"{SERVER_NAME} mcp adapter ready: {len(EXPOSED_METHODS)} tools, "
         f"impl {IMPL_VERSION}")
     return adapter.serve()
