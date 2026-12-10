@@ -1,0 +1,28 @@
+{
+  "schema": "rigorloom-fuzz-xfail/v1",
+  "probe_executions": 1071,
+  "crashes_observed": 155,
+  "unique_signatures": 9,
+  "signatures": {
+    "form_inspect:KeyError:zipfile:getinfo": "KeyError at zipfile:getinfo: \"There is no item named 'Contents/header.xml' in the archive\"",
+    "form_inspect:OSError:zipfile:read": "OSError at zipfile:read: [Errno 22] Invalid argument",
+    "form_inspect:error:zipfile:_read1": "error at zipfile:_read1: Error -3 while decompressing data: invalid distance too far back",
+    "preedit:NotImplementedError:zipfile:_RealGetContents": "NotImplementedError at zipfile:_RealGetContents: zip file version 21.2",
+    "preedit:NotImplementedError:zipfile:_check_compression": "NotImplementedError at zipfile:_check_compression: That compression method is not supported",
+    "preedit:NotImplementedError:zipfile:open": "NotImplementedError at zipfile:open: compressed patched data (flag bit 5)",
+    "preedit:OSError:zipfile:read": "OSError at zipfile:read: [Errno 22] Invalid argument",
+    "preedit:RuntimeError:zipfile:open": "RuntimeError at zipfile:open: File 'version.xml' is encrypted, password required for extraction",
+    "preedit:error:zipfile:_read1": "error at zipfile:_read1: Error -3 while decompressing data: invalid bit length repeat"
+  },
+  "fixtures": {
+    "form_inspect/crash_1227ba7975.bin": "error at zipfile:_read1: Error -3 while decompressing data: invalid distance too far back",
+    "form_inspect/crash_3204057aeb.bin": "KeyError at zipfile:getinfo: \"There is no item named 'Contents/header.xml' in the archive\"",
+    "form_inspect/crash_f657cc5b16.bin": "OSError at zipfile:read: [Errno 22] Invalid argument",
+    "preedit/crash_20b48b9794.bin": "NotImplementedError at zipfile:open: compressed patched data (flag bit 5)",
+    "preedit/crash_2ec5fefcc1.bin": "RuntimeError at zipfile:open: File 'version.xml' is encrypted, password required for extraction",
+    "preedit/crash_31fdc1a927.bin": "OSError at zipfile:read: [Errno 22] Invalid argument",
+    "preedit/crash_36e0a0f550.bin": "NotImplementedError at zipfile:_RealGetContents: zip file version 21.2",
+    "preedit/crash_c633c96d87.bin": "NotImplementedError at zipfile:_check_compression: That compression method is not supported",
+    "preedit/crash_cbeda01b90.bin": "error at zipfile:_read1: Error -3 while decompressing data: invalid bit length repeat"
+  }
+}

@@ -25,7 +25,7 @@ rigorloom = "rigorloom_runtime.cli:main"
 [project.optional-dependencies]
 docx = ["python-docx>=1.1"]
 engine = ["pillow>=10", "pymupdf>=1.23", "pyyaml>=6"]
-test = ["pytest>=8"]
+test = ["pytest>=8", "hypothesis>=6.100"]
 
 [tool.pytest.ini_options]
 # MODULE-AGNOSTIC by contract (modules/README.md rule 4: "adding a module
