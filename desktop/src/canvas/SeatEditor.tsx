@@ -6,7 +6,7 @@
  * `isComposing` or `keyCode === 229` so Korean syllable composition finishes
  * intact before committing.
  */
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 import { wp3t } from "../i18n/v2/wp3";
 import {
@@ -40,6 +40,7 @@ export interface SeatEditorProps {
   onMultilineChange?: (multi: boolean) => void;
   onCycleBlank?: (direction: 1 | -1, currentValue: string) => boolean | void;
   onEscapeExit?: () => void;
+  onRestoreFocus?: () => boolean | void;
   ariaLabel?: string;
   placeholder?: string;
   fontCategory?: "serif" | "sans";
@@ -64,6 +65,7 @@ export function SeatEditor({
   onMultilineChange,
   onCycleBlank,
   onEscapeExit,
+  onRestoreFocus,
   ariaLabel,
   placeholder,
   fontCategory = "serif",
@@ -87,6 +89,14 @@ export function SeatEditor({
   const switchingRef = useRef(false);
   const nextCaretRef = useRef<number | null>(null);
   const restoreSelectionRef = useRef<[number, number] | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(
+    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null,
+  );
+  const restoreFocusOnUnmountRef = useRef(false);
+  const onRestoreFocusRef = useRef(onRestoreFocus);
+  onRestoreFocusRef.current = onRestoreFocus;
   // The coloured mirror is chosen once: on mount when the runs are known, or
   // when they arrive before the person has typed. Switching later would swap
   // the text control under a composition in progress.
@@ -97,7 +107,19 @@ export function SeatEditor({
   idleCommit.current = onIdleCommit;
 
   const clearEditTimer = () => window.clearTimeout(editTimer.current);
-  useEffect(() => () => window.clearTimeout(editTimer.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(editTimer.current);
+      if (!restoreFocusOnUnmountRef.current) return;
+      restoreFocusOnUnmountRef.current = false;
+      if (onRestoreFocusRef.current?.() === true) return;
+      const prev = previousFocusRef.current;
+      if (prev && prev.isConnected && typeof prev.focus === "function") {
+        prev.focus({ preventScroll: true });
+      }
+    },
+    [],
+  );
 
   const syncMirrorScroll = (
     el: HTMLInputElement | HTMLTextAreaElement | null | undefined,
@@ -232,6 +254,19 @@ export function SeatEditor({
       e.stopPropagation();
       return;
     }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      clearEditTimer();
+      skipBlurRef.current = true;
+      restoreFocusOnUnmountRef.current = true;
+      if (onEscapeExit) {
+        onEscapeExit();
+      } else {
+        onCancel();
+      }
+      e.stopPropagation();
+      return;
+    }
     const cur = currentField()?.value ?? text;
     if (e.key === "Enter") {
       if (e.shiftKey && allowMultiline && !isMultiline && !readOnly) {
@@ -253,6 +288,7 @@ export function SeatEditor({
         e.preventDefault();
         clearEditTimer();
         skipBlurRef.current = true;
+        restoreFocusOnUnmountRef.current = true;
         if (readOnly) onCancel(); else onCommit(cur, "enter");
         e.stopPropagation();
         return;
@@ -264,32 +300,26 @@ export function SeatEditor({
       e.preventDefault();
       clearEditTimer();
       skipBlurRef.current = true;
+      restoreFocusOnUnmountRef.current = false;
       if (onCycleBlank(e.shiftKey ? -1 : 1, cur) === false) skipBlurRef.current = false;
-      e.stopPropagation();
-      return;
-    }
-    if (e.key === "Escape") {
-      e.preventDefault();
-      clearEditTimer();
-      skipBlurRef.current = true;
-      if (onEscapeExit) {
-        onEscapeExit();
-      } else {
-        onCancel();
-      }
       e.stopPropagation();
       return;
     }
     e.stopPropagation();
   };
 
-  const handleBlur = () => {
+  const handleBlur = (e?: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (switchingRef.current) return;
     if (skipBlurRef.current) {
       skipBlurRef.current = false;
       return;
     }
     clearEditTimer();
+    const related = e?.relatedTarget ?? null;
+    const focusDroppedToBody =
+      related === null ||
+      (typeof document !== "undefined" && related === document.body);
+    restoreFocusOnUnmountRef.current = focusDroppedToBody;
     if (readOnly) {
       onCancel();
       return;

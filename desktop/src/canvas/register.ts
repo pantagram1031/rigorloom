@@ -14,12 +14,20 @@ import {
   decideCanvasItem,
   fitCanvasPage,
   fitCanvasWidth,
+  notifyParagraphNotEditable,
   stepCanvasChange,
   stepCanvasZoom,
   undoCanvasDecision,
 } from "./actions";
 import { CanvasPane, CanvasStatusLeft, CanvasStatusRight } from "./CanvasPane";
-import { getCanvasSlice, getPublishedChanges, setCanvasSlice, type CanvasDocSlice } from "./controller";
+import {
+  getCanvasSlice,
+  getPublishedChanges,
+  getSelectedParagraphAtPara,
+  setCanvasSlice,
+  triggerParagraphEdit,
+  type CanvasDocSlice,
+} from "./controller";
 import { DocumentStrip, DocumentStripStart } from "./DocumentStrip";
 
 let cleanup: (() => void) | null = null;
@@ -49,8 +57,33 @@ function focusFind(request: NonNullable<CanvasDocSlice["findRequest"]>): void {
 function editSelection(): boolean {
   const { selectedChangeId, selectedSeatKey } = getCanvasSlice();
   const change = getPublishedChanges().find((item) => item.id === selectedChangeId);
+  const selectedPara = getSelectedParagraphAtPara();
+  if (selectedPara !== null) {
+    const started = triggerParagraphEdit(selectedPara);
+    if (!started) notifyParagraphNotEditable();
+    return true;
+  }
   const match = (change?.cellKey ?? selectedSeatKey)?.match(/^c:(\d+):(\d+):(\d+)$/);
-  return match ? beginCellEditV2(Number(match[1]), Number(match[2]), Number(match[3])) : false;
+  if (match) {
+    return beginCellEditV2(Number(match[1]), Number(match[2]), Number(match[3]));
+  }
+  if (change?.atPara !== undefined) {
+    const started = triggerParagraphEdit(change.atPara);
+    if (!started) notifyParagraphNotEditable();
+    return true;
+  }
+  return false;
+}
+
+function isGridCellEvent(event: Parameters<KeyBinding["run"]>[0]): boolean {
+  if (event.defaultPrevented) return true;
+  const target = event.target as { closest?: (selector: string) => unknown } | null | undefined;
+  if (!target || typeof target.closest !== "function") return false;
+  try {
+    return Boolean(target.closest('[role="gridcell"], [role="grid"]'));
+  } catch {
+    return false;
+  }
 }
 
 function decideSelection(decision: "accepted" | "rejected" | "pending"): boolean {
@@ -90,8 +123,14 @@ export function registerCanvasModule(): () => void {
 
   const reviewKey = (id: string, chords: string[], run: KeyBinding["run"]) =>
     bindings.push(keys.register({ id, chords, run, when: reviewCanvas }));
-  reviewKey("canvas.nextChange", ["J", "ArrowDown", "Alt+ArrowDown"], () => { stepCanvasChange(1); });
-  reviewKey("canvas.prevChange", ["K", "ArrowUp", "Alt+ArrowUp"], () => { stepCanvasChange(-1); });
+  reviewKey("canvas.nextChange", ["J", "ArrowDown", "Alt+ArrowDown"], (e) => {
+    if (e.code === "ArrowDown" && !e.altKey && isGridCellEvent(e)) return false;
+    stepCanvasChange(1);
+  });
+  reviewKey("canvas.prevChange", ["K", "ArrowUp", "Alt+ArrowUp"], (e) => {
+    if (e.code === "ArrowUp" && !e.altKey && isGridCellEvent(e)) return false;
+    stepCanvasChange(-1);
+  });
   reviewKey("canvas.acceptSelected", ["Y"], () => decideSelection("accepted"));
   reviewKey("canvas.rejectSelected", ["N"], () => decideSelection("rejected"));
   reviewKey("canvas.restoreSelected", ["U"], () => decideSelection("pending"));
