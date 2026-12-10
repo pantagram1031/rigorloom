@@ -350,6 +350,8 @@ def _standin_fonts(root: Path):
 
 @pytest.fixture(scope="module")
 def kit(tmp_path_factory):
+    if not HAS_ENGINE:
+        pytest.skip("RIGORLOOM_HWP_ENGINE is not set to an engine")
     D.close()
     old = os.environ.get("FONTCONFIG_FILE")
     try:
@@ -953,6 +955,8 @@ def test_preview_edits_are_drafts_and_older_engines_are_asked_without(kit, tmp_p
         b = D.edit(str(src), [{"op": "set", "at": "p0", "text": "신청서 양식 (안)"}], base=rev,
                    out=str(tmp_path / "b.hwpx"))
     assert calls == [False]                     # a real edit is never a draft
+    if not shutil.which("pdftoppm"):
+        pytest.skip("pdftoppm (poppler-utils) is required to redraw Preview/PrvImage.png")
     assert _prv(b["out"]) != _prv(src)          # and it draws the changed page 1 into its thumbnail
     if not old_engine:                          # the preview differs from the real output only by that thumbnail
         with zipfile.ZipFile(r["out"]) as za, zipfile.ZipFile(b["out"]) as zb:
@@ -984,11 +988,14 @@ def test_older_engine_without_draft_is_asked_once(kit, tmp_path, monkeypatch):
 @pytest.mark.parametrize("scale", [2.0, 1.37])
 def test_render_png_through_the_engine_matches_the_pdf_path_pixel_for_pixel(kit, tmp_path, scale):
     PIL = pytest.importorskip("PIL.Image")
+    pytest.importorskip("pypdfium2")
     src = shutil.copyfile(FX_DOC, tmp_path / "doc.hwpx")
     a = D.render(str(src), [1], scale=scale, out_dir=str(tmp_path / "a"))
+    assert a.get("ok"), a
     assert a["via"] == "engine_png"             # the engine has png(): the new path ran, not the fallback twice
     with patch.object(D, "_engine_png", lambda *a_, **k: None):
         b = D.render(str(src), [1], scale=scale, out_dir=str(tmp_path / "b"))
+    assert b.get("ok"), b
     assert b["via"] == "engine_pdf+pypdfium2"
     pa, pb = a["pages"][0], b["pages"][0]
     assert {k: pa[k] for k in ("n", "width_pt", "height_pt", "px_w", "px_h")} == \
@@ -998,6 +1005,7 @@ def test_render_png_through_the_engine_matches_the_pdf_path_pixel_for_pixel(kit,
 
 
 def test_older_engine_png_without_notes_is_asked_once(kit, tmp_path, monkeypatch):
+    pytest.importorskip("pypdfium2")
     src = shutil.copyfile(FX_DOC, tmp_path / "doc.hwpx")
     monkeypatch.setattr(D, "_NO_OPT", set())
     real, calls = D._Engine.call, []
@@ -1012,6 +1020,8 @@ def test_older_engine_png_without_notes_is_asked_once(kit, tmp_path, monkeypatch
     with patch.object(D._Engine, "call", old_engine):
         a = D.render(str(src), [1], out_dir=str(tmp_path / "a"))
         b = D.render(str(src), [1], out_dir=str(tmp_path / "b"))
+    assert a.get("ok"), a
+    assert b.get("ok"), b
     assert calls == ["layout", None, None] and a["via"] == b["via"] == "engine_png"
 
 
