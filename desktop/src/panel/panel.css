@@ -523,7 +523,10 @@
 }
 
 .rp-row-actions .rp-btn {
-  height: 20px;
+  height: auto;
+  min-width: var(--ctl-min, 24px);
+  min-height: var(--ctl-min, 24px);
+  justify-content: center;
   border-color: transparent;
   font-size: var(--text-xs);
 }
@@ -1251,6 +1254,6 @@
   .rp-footer-reason { margin-top: 4px; }
   .rp-row-actions .rp-btn { min-height: 30px; }
   .rp-filters { padding-block: 0; }
-  .rp-thread-row { height: 20px; }
+  .rp-thread-row { height: auto; min-height: var(--ctl-min, 24px); }
   .rp-row-head { scroll-margin-block: 2px; }
 }
