@@ -700,6 +700,10 @@
   background: var(--hover);
 }
 
+.rl-menu-item[data-selected="true"] {
+  background: var(--selected);
+}
+
 .rl-menu-item:disabled {
   color: var(--text-disabled);
   cursor: not-allowed;

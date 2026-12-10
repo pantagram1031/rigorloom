@@ -12,6 +12,7 @@ import { errorCodeMessage } from "../i18n/vocabulary";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
 import { useWorkspace } from "../store";
+import { Menu } from "../ui/Menu";
 import { installShellBindings, openPalette, showRightTab, toggleLeft, toggleRight } from "./bindings";
 import { AppMenu } from "./AppMenu";
 import { docTitle, engineLabel, engineState, agentStatus, pendingCount } from "./docInfo";
@@ -216,22 +217,7 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
       >
         <span aria-hidden="true">+</span>
       </button>
-      {overflow ? (
-        <div className="sh-menu-anchor">
-          <button
-            type="button"
-            className="sh-iconbtn"
-            aria-label={S.t("shell_tab_list", lang)}
-            aria-haspopup="menu"
-            aria-expanded={tabListOpen}
-            data-testid={TID.tabList}
-            onClick={() => setShell({ tabListOpen: !getShell().tabListOpen, appMenuOpen: false })}
-          >
-            <Icon name="chevronDown" />
-          </button>
-          {tabListOpen ? <TabListMenu /> : null}
-        </div>
-      ) : null}
+      {overflow ? <TabListMenu open={tabListOpen} /> : null}
       <div className="sh-drag" data-tauri-drag-region />
       {sessionId ? <Strip sessionId={sessionId} /> : null}
       <button
@@ -336,33 +322,47 @@ function TabItem({ tab, active, index }: { tab: Tab; active: boolean; index: num
   );
 }
 
-function TabListMenu() {
+function TabListMenu({ open }: { open: boolean }) {
   const tabs = useShell((s) => s.tabs);
   const active = useShell((s) => s.activeTab);
   const workspace = useWorkspace((s) => s);
+  const label = S.t("shell_tab_list", workspace.language);
+  const items = tabs.map((tab) => {
+    const title =
+      tab.kind === "start"
+        ? S.t("shell_tab_start", workspace.language)
+        : tab.kind === "doc"
+          ? docTitle(workspace, tab.sessionId)
+          : tab.name;
+    return {
+      id: tab.id,
+      label: title,
+      selected: tab.id === active,
+      onSelect: () => activateTab(tab.id),
+    };
+  });
   return (
-    <div className="sh-menu" role="menu" data-testid="tab-list-menu">
-      {tabs.map((tab) => {
-        const title =
-          tab.kind === "start"
-            ? S.t("shell_tab_start", workspace.language)
-            : tab.kind === "doc"
-              ? docTitle(workspace, tab.sessionId)
-              : tab.name;
-        return (
-          <button
-            type="button"
-            key={tab.id}
-            role="menuitem"
-            className="sh-menu-row"
-            data-selected={tab.id === active || undefined}
-            onClick={() => activateTab(tab.id)}
-          >
-            <span className="sh-menu-label">{title}</span>
-          </button>
-        );
-      })}
-    </div>
+    <Menu
+      open={open}
+      onOpenChange={(next) => setShell({ tabListOpen: next, ...(next ? { appMenuOpen: false } : {}) })}
+      items={items}
+      ariaLabel={label}
+      testId="tab-list-menu"
+      className="sh-menu-anchor"
+      trigger={
+        <button
+          type="button"
+          className="sh-iconbtn"
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          data-testid={TID.tabList}
+          onClick={() => setShell({ tabListOpen: !getShell().tabListOpen, appMenuOpen: false })}
+        >
+          <Icon name="chevronDown" />
+        </button>
+      }
+    />
   );
 }
 

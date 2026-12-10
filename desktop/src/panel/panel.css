@@ -308,24 +308,24 @@
   background: transparent;
 }
 
-.rp-row[aria-selected="true"] {
+.rp-row[data-selected="true"] {
   background: var(--selected);
 }
 
-.rp-row[data-source="agent"][aria-selected="true"][data-hue="pending"]::before {
+.rp-row[data-source="agent"][data-selected="true"][data-hue="pending"]::before {
   background: var(--accent);
 }
 
-.rp-row[aria-selected="true"][data-hue="decided"]::before {
+.rp-row[data-selected="true"][data-hue="decided"]::before {
   background: var(--ink);
 }
 
-.rp-row[aria-selected="true"][data-hue="attn"]::before,
-.rp-row[aria-selected="true"][data-hue="test"]::before {
+.rp-row[data-selected="true"][data-hue="attn"]::before,
+.rp-row[data-selected="true"][data-hue="test"]::before {
   background: var(--attn-line);
 }
 
-.rp-row[data-fact][aria-selected="true"][data-hue="fact"]::before {
+.rp-row[data-fact][data-selected="true"][data-hue="fact"]::before {
   background: var(--fact);
 }
 
@@ -341,11 +341,11 @@
   cursor: pointer;
 }
 
-.rp-row:not([aria-selected="true"]) .rp-row-head:hover {
+.rp-row:not([data-selected="true"]) .rp-row-head:hover {
   background: var(--hover);
 }
 
-.rp-row[aria-selected="true"] > .rp-row-head { background: var(--selected); }
+.rp-row[data-selected="true"] > .rp-row-head { background: var(--selected); }
 
 .rp-row-line1 {
   width: 100%;
@@ -476,25 +476,25 @@
 .rp-diff-line--after { background: var(--diff-ins-bg); color: var(--diff-ins-fg); }
 .rp-row[data-fact] .rp-diff-line--after { background: var(--fact-tint); color: var(--fact); }
 
-.rp-row[aria-selected="true"] .rp-diff {
+.rp-row[data-selected="true"] .rp-diff {
   width: calc(100% - 16px);
   margin: 4px 8px;
 }
 
-.rp-row[aria-selected="true"] .rp-diff :is(th, td) {
+.rp-row[data-selected="true"] .rp-diff :is(th, td) {
   padding-block: 3px;
   border: var(--border-strong-line);
   vertical-align: top;
 }
 
-.rp-row[aria-selected="true"] .rp-diff th { width: 80px; }
-.rp-row[aria-selected="true"] .rp-diff td {
+.rp-row[data-selected="true"] .rp-diff th { width: 80px; }
+.rp-row[data-selected="true"] .rp-diff td {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   text-decoration: none;
 }
 
-.rp-row[aria-selected="true"] .rp-diff-label {
+.rp-row[data-selected="true"] .rp-diff-label {
   position: static;
   clip-path: none;
   margin-inline-start: 4px;
@@ -515,7 +515,7 @@
   display: none;
 }
 
-.rp-row:is(:hover, :focus-within, [aria-selected="true"]) .rp-row-actions {
+.rp-row:is(:hover, :focus-within, [data-selected="true"]) .rp-row-actions {
   display: flex;
   justify-content: flex-end;
   gap: 3px;
@@ -528,7 +528,7 @@
   font-size: var(--text-xs);
 }
 
-.rp-row[data-source="agent"][aria-selected="true"][data-hue="pending"]::before {
+.rp-row[data-source="agent"][data-selected="true"][data-hue="pending"]::before {
   background: var(--review-accent);
 }
 
@@ -675,7 +675,8 @@
 }
 
 .rp-sheet:focus-visible {
-  outline: none;
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: -2px;
 }
 
 .rp-sheet-untied {

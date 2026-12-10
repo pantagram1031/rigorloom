@@ -365,7 +365,7 @@ export function ChangesPane({
         {visible.length === 0 ? (
           <p className="rp-empty">{tp("wp4_changes_filter_empty", lang)}</p>
         ) : (
-          <ul className="rp-list" data-testid="change-list" tabIndex={0}>
+          <ul className="rp-list" data-testid="change-list">
             {visible.map((item) => (
               <ChangeItemRow key={item.id} item={item} selected={item.id === selectedChangeId} lang={lang} locked={locked} />
             ))}

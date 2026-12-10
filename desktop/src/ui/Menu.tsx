@@ -14,6 +14,8 @@ export type MenuEntry =
       label: ReactNode;
       shortcut?: string | readonly string[];
       disabled?: boolean;
+      selected?: boolean;
+      testId?: string;
       onSelect?: () => void;
     }
   | {
@@ -35,6 +37,7 @@ export interface MenuProps {
   align?: "start" | "end";
   /** Render the menu list inline without absolute positioning (useful for static layout/tests). */
   inline?: boolean;
+  testId?: string;
   className?: string;
 }
 
@@ -52,21 +55,48 @@ export function Menu({
   trigger,
   align = "start",
   inline = false,
+  testId,
   className = "",
 }: MenuProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const skipRestoreRef = useRef(false);
 
   const actionableIndices = items
     .map((entry, idx) =>
       (entry.kind === undefined || entry.kind === "item") && !entry.disabled ? idx : -1,
     )
     .filter((idx) => idx >= 0);
+  const actionableIndicesRef = useRef(actionableIndices);
+  actionableIndicesRef.current = actionableIndices;
+
+  useEffect(() => {
+    if (!open || inline) return;
+    skipRestoreRef.current = false;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const firstIdx = actionableIndicesRef.current[0];
+    if (firstIdx !== undefined) {
+      itemRefs.current[firstIdx]?.focus();
+    }
+    return () => {
+      if (skipRestoreRef.current) {
+        skipRestoreRef.current = false;
+        return;
+      }
+      if (opener && opener.isConnected) {
+        opener.focus();
+      }
+    };
+  }, [open, inline]);
 
   useEffect(() => {
     if (!open || inline) return;
     const onPointerDown = (event: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest("button, a, input, select, textarea, [tabindex]")) {
+          skipRestoreRef.current = true;
+        }
         onOpenChange(false);
       }
     };
@@ -93,6 +123,7 @@ export function Menu({
     if (isImeComposing(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       onOpenChange(false);
       return;
     }
@@ -128,6 +159,7 @@ export function Menu({
         <div
           role="menu"
           aria-label={ariaLabel}
+          data-testid={testId}
           className={`rl-menu rl-menu--${align}${inline ? " rl-menu--inline" : ""}`}
           {...principleAttributes({ floating: true })}
           onKeyDown={handleMenuKeyDown}
@@ -153,6 +185,9 @@ export function Menu({
                 type="button"
                 role="menuitem"
                 disabled={entry.disabled}
+                data-selected={entry.selected ? "true" : undefined}
+                aria-current={entry.selected ? "true" : undefined}
+                data-testid={entry.testId}
                 className="rl-menu-item"
                 onClick={() => {
                   if (entry.disabled) return;

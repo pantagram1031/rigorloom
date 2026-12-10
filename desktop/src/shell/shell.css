@@ -1238,7 +1238,8 @@
     --row-h: var(--ctl-touch);
     --ctl-h: var(--ctl-touch);
   }
-  .sh-seg-item {
+  .sh-seg-item,
+  .sh-dialog .rl-segmented-btn {
     height: var(--ctl-touch);
   }
   /* The agent section's fields (styles.css .field) are sized by padding,

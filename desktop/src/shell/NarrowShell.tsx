@@ -7,6 +7,7 @@ import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { Mark } from "../brand";
 import { S } from "../i18n/v2/shell";
 import { useWorkspace } from "../store";
+import { useDialogFocus } from "../ui/useDialogFocus";
 import { openSettings, toggleRight } from "./bindings";
 import { docTitle, pendingCount } from "./docInfo";
 import { Icon } from "./parts";
@@ -168,9 +169,23 @@ function Drawer({ sessionId }: { sessionId: string | null }) {
   const active = useShell((s) => s.activeTab);
   const pane = docLayout.use(sessionId, (l) => l.leftPane);
   const workspace = useWorkspace((s) => s);
+  const drawerRef = useRef<HTMLElement>(null);
+  useDialogFocus(drawerRef, {
+    open: true,
+    trapFocus: true,
+    returnFocusTo: () => document.querySelector<HTMLElement>(`[data-testid="${TID.appMenu}"]`),
+  });
   return (
     <div className="sh-scrim" onMouseDown={(e) => e.target === e.currentTarget && setShell({ narrowDrawerOpen: false })}>
-      <aside className="sh-drawer" data-testid="narrow-drawer">
+      <aside
+        ref={drawerRef}
+        className="sh-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={S.t("shell_app_menu", lang)}
+        tabIndex={-1}
+        data-testid="narrow-drawer"
+      >
         <div className="sh-drawer-head">
           <button type="button" className="sh-iconbtn sh-iconbtn--touch" aria-label={S.t("shell_win_close", lang)} onClick={() => setShell({ narrowDrawerOpen: false })}>
             <Icon name="close" />

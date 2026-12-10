@@ -13,6 +13,7 @@ export interface SegmentedProps<T extends string = string> {
   value: T;
   onChange: (next: T) => void;
   ariaLabel: string;
+  testId?: string;
   className?: string;
 }
 
@@ -26,6 +27,7 @@ export function Segmented<T extends string = string>({
   value,
   onChange,
   ariaLabel,
+  testId,
   className = "",
 }: SegmentedProps<T>) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -64,6 +66,7 @@ export function Segmented<T extends string = string>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
+      data-testid={testId}
       className={`rl-segmented ${className}`.trim()}
       {...principleAttributes({ docked: true })}
     >
@@ -80,6 +83,7 @@ export function Segmented<T extends string = string>({
             aria-checked={checked}
             disabled={opt.disabled}
             tabIndex={checked ? 0 : -1}
+            data-testid={testId ? `${testId}-${opt.value}` : undefined}
             className={`rl-segmented-btn${checked ? " rl-segmented-btn--active" : ""}`}
             onClick={() => {
               if (!opt.disabled) onChange(opt.value);
