@@ -37,7 +37,10 @@ export const WP4_STRINGS = {
   wp4_changes_empty: { ko: "검토할 변경이 없습니다.", en: "No changes to review." },
   wp4_changes_filter_empty: { ko: "해당하는 변경이 없습니다.", en: "No changes match." },
   wp4_thread_row: { ko: "변경 {0}건 제안", en: "Proposed {0} changes" },
-  wp4_box_untied: { ko: "변경 항목과 연결되지 않은 사실 {0}건", en: "Facts without a matching change: {0}" },
+  wp4_box_untied: {
+    ko: "변경 항목과 연결되지 않은 사실 {0}건",
+    en: "Facts without a matching change: {0}",
+  },
   wp4_row_before: { ko: "변경 전", en: "Before" },
   wp4_row_after: { ko: "변경 후", en: "After" },
   wp4_row_empty_value: { ko: "빈칸", en: "Empty" },
@@ -53,7 +56,10 @@ export const WP4_STRINGS = {
   wp4_tag_new_values: { ko: "새 숫자·날짜", en: "New numbers or dates" },
   wp4_tag_not_checked: { ko: "점검하지 않음", en: "Not checked" },
   wp4_tag_hard: { ko: "고쳐야 함", en: "Needs a fix" },
-  wp4_restored_drafts: { ko: "입력해 둔 값 {0}개를 불러왔습니다", en: "Restored {0} saved entries" },
+  wp4_restored_drafts: {
+    ko: "입력해 둔 값 {0}개를 불러왔습니다",
+    en: "Restored {0} saved entries",
+  },
 
   // --- 결재란 ---------------------------------------------------------------------
   wp4_box_propose: { ko: "제안", en: "Proposed" },
@@ -75,7 +81,10 @@ export const WP4_STRINGS = {
   wp4_gate_none_accepted: { ko: "받아들인 변경이 없습니다", en: "No accepted changes" },
   wp4_gate_stale: { ko: "지난 제안", en: "Out-of-date proposal" },
   wp4_gate_busy: { ko: "처리 중", en: "Working" },
-  wp4_gate_diff_mismatch: { ko: "점검한 문서가 기준 문서와 다릅니다", en: "The checked document differs from the base" },
+  wp4_gate_diff_mismatch: {
+    ko: "점검한 문서가 기준 문서와 다릅니다",
+    en: "The checked document differs from the base",
+  },
   wp4_gate_checking: { ko: "사실 점검 중", en: "Checking facts" },
   wp4_act_return: { ko: "돌려보내기", en: "Return" },
   wp4_act_approve: { ko: "승인", en: "Approve" },
@@ -88,10 +97,16 @@ export const WP4_STRINGS = {
   wp4_sheet_aria: { ko: "승인", en: "Approval" },
   wp4_sheet_tally_item: { ko: "{0} {1}", en: "{0} {1}" },
   wp4_sheet_fact_row: { ko: "{0} · {1} → {2}", en: "{0} · {1} → {2}" },
-  wp4_sheet_untied_row: { ko: "변경과 연결되지 않은 차이 · 문단 {0} · {1}", en: "Unlinked difference · Paragraph {0} · {1}" },
+  wp4_sheet_untied_row: {
+    ko: "변경과 연결되지 않은 차이 · 문단 {0} · {1}",
+    en: "Unlinked difference · Paragraph {0} · {1}",
+  },
   wp4_sheet_fact_value_none: { ko: "없음", en: "none" },
   wp4_sheet_tick_facts: { ko: "바뀐 사실을 확인했습니다", en: "I reviewed the changed facts" },
-  wp4_sheet_tick_test: { ko: "시험용 값임을 확인했습니다", en: "I understand these are test values" },
+  wp4_sheet_tick_test: {
+    ko: "시험용 값임을 확인했습니다",
+    en: "I understand these are test values",
+  },
   wp4_sheet_expected_row: { ko: "{0} · {1}", en: "{0} · {1}" },
   wp4_sheet_expected_view: { ko: "보기", en: "View" },
   wp4_sheet_expected_hide: { ko: "접기", en: "Hide" },
@@ -108,8 +123,14 @@ export const WP4_STRINGS = {
     ko: "수정한 문단의 숫자·날짜·인용문·부정 표현·증감 및 방향 표현만 점검하며, 내용이 맞는지는 판단하지 않습니다.",
     en: "This check compares only numbers, dates, quotations, negation, and expressions of increase, decrease or direction in edited paragraphs. It does not determine whether the content is correct.",
   },
-  wp4_sheet_diff_mismatch: { ko: "다른 문서에서 점검한 차이입니다. 승인할 수 없습니다.", en: "The check used another document. Approval is unavailable." },
-  wp4_sheet_guard_skipped: { ko: "사실 점검을 실행할 수 없었습니다.", en: "The fact check could not run." },
+  wp4_sheet_diff_mismatch: {
+    ko: "다른 문서에서 점검한 차이입니다. 승인할 수 없습니다.",
+    en: "The check used another document. Approval is unavailable.",
+  },
+  wp4_sheet_guard_skipped: {
+    ko: "사실 점검을 실행할 수 없었습니다.",
+    en: "The fact check could not run.",
+  },
   wp4_sheet_effect: {
     ko: "승인하면 이 컴퓨터에 새 수정본을 만듭니다. 원본은 바뀌지 않습니다. 파일은 따로 내보내며, 승인할 때는 어디에도 전송하지 않습니다.",
     en: "Approval creates a new revision on this computer. The original does not change. You export the file separately, and nothing is sent when you approve.",
@@ -120,7 +141,10 @@ export const WP4_STRINGS = {
   wp4_step_applying: { ko: "수정본을 만드는 중", en: "Creating revision" },
   wp4_step_checking: { ko: "점검하는 중", en: "Checking" },
   wp4_step_requesting: { ko: "승인 요청 중", en: "Requesting approval" },
-  wp4_apply_failed: { ko: "수정본을 만들지 못했습니다. 문서는 그대로입니다.", en: "Could not create the revision. The document is unchanged." },
+  wp4_apply_failed: {
+    ko: "수정본을 만들지 못했습니다. 문서는 그대로입니다.",
+    en: "Could not create the revision. The document is unchanged.",
+  },
 
   // --- return popover ------------------------------------------------------------------
   wp4_return_title: { ko: "제안 돌려보내기", en: "Return proposal" },
@@ -129,11 +153,17 @@ export const WP4_STRINGS = {
   wp4_return_confirm: { ko: "돌려보내기", en: "Return" },
   wp4_return_rerequest: { ko: "이유와 함께 다시 요청", en: "Request again with reason" },
   wp4_return_done: { ko: "제안을 돌려보냈습니다.", en: "Proposal returned." },
-  wp4_return_done_no_request: { ko: "돌려보냈습니다. 다시 요청하지는 않았습니다.", en: "Returned. No new request was sent." },
+  wp4_return_done_no_request: {
+    ko: "돌려보냈습니다. 다시 요청하지는 않았습니다.",
+    en: "Returned. No new request was sent.",
+  },
   wp4_returned_row: { ko: "돌려보낸 제안 · {0}건", en: "Returned proposal · {0}" },
 
   // --- stale banner --------------------------------------------------------------------
-  wp4_stale_banner: { ko: "이 제안은 {0} 기준입니다. 현재 문서는 {1}입니다.", en: "This proposal is based on {0}. The current document is {1}." },
+  wp4_stale_banner: {
+    ko: "이 제안은 {0} 기준입니다. 현재 문서는 {1}입니다.",
+    en: "This proposal is based on {0}. The current document is {1}.",
+  },
   wp4_stale_repropose: { ko: "{0} 기준으로 다시 제안", en: "Propose again on {0}" },
   wp4_stale_return: { ko: "돌려보내기", en: "Return" },
   wp4_stale_thread: { ko: "지난 제안 · 닫힘", en: "Earlier proposal · closed" },
@@ -141,7 +171,10 @@ export const WP4_STRINGS = {
   // --- thread ------------------------------------------------------------------------------
   wp4_thread_me: { ko: "내 요청", en: "My request" },
   wp4_thread_agent: { ko: "에이전트", en: "Agent" },
-  wp4_thread_proposal: { ko: "변경 {0}건 제안 · {1} 기준", en: "Proposed {0} changes · based on {1}" },
+  wp4_thread_proposal: {
+    ko: "변경 {0}건 제안 · {1} 기준",
+    en: "Proposed {0} changes · based on {1}",
+  },
   wp4_thread_connected: { ko: "{0} 연결됨", en: "Connected to {0}" },
   wp4_thread_empty: { ko: "아직 요청한 작업이 없습니다.", en: "No requests yet." },
   wp4_thread_step_fallback: { ko: "제안 작성 중", en: "Preparing proposal" },
@@ -158,7 +191,10 @@ export const WP4_STRINGS = {
   wp4_composer_cancel: { ko: "요청 취소", en: "Cancel request" },
   wp4_composer_disconnected: { ko: "에이전트 연결 안 됨", en: "Agent not connected" },
   wp4_composer_connect: { ko: "연결 설정", en: "Set up connection" },
-  wp4_composer_key_needed: { ko: "{0} 연결에 인증 키가 필요합니다.", en: "An API key is required to connect to {0}." },
+  wp4_composer_key_needed: {
+    ko: "{0} 연결에 인증 키가 필요합니다.",
+    en: "An API key is required to connect to {0}.",
+  },
   wp4_composer_aria: { ko: "에이전트 요청", en: "Agent request" },
   wp4_composer_context_remove: { ko: "빼기", en: "Remove" },
 
@@ -174,7 +210,10 @@ export const WP4_STRINGS = {
   wp4_checks_style_running: { ko: "문체 점검 중", en: "Checking style" },
   wp4_checks_style_result: { ko: "검토할 표현 {0}곳", en: "Expressions to review · {0}" },
   wp4_checks_style_none: { ko: "검토할 표현이 없습니다.", en: "No expressions to review." },
-  wp4_checks_style_failed: { ko: "문체 점검을 실행할 수 없었습니다.", en: "The style check could not run." },
+  wp4_checks_style_failed: {
+    ko: "문체 점검을 실행할 수 없었습니다.",
+    en: "The style check could not run.",
+  },
   wp4_checks_not_run: { ko: "점검하지 않음", en: "Not checked" },
   wp4_checks_guard_running: { ko: "사실 점검 중", en: "Checking facts" },
   wp4_checks_font_sub: { ko: "글꼴 대체 · {0} → {1}", en: "Font substitution · {0} → {1}" },

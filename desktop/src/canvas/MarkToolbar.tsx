@@ -44,6 +44,7 @@ export function MarkToolbar({
       role="toolbar"
       aria-label={item.label}
       onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
     >
       {isRejected ? (
         <button

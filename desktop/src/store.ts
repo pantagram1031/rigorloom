@@ -190,11 +190,7 @@ export interface QueuedDeleteGuidesOp extends QueuedOpBase {
   charPrIds?: string[];
 }
 
-export type QueuedOp =
-  | QueuedFillOp
-  | QueuedReplaceAtCellOp
-  | QueuedRunOp
-  | QueuedDeleteGuidesOp;
+export type QueuedOp = QueuedFillOp | QueuedReplaceAtCellOp | QueuedRunOp | QueuedDeleteGuidesOp;
 
 /** Where a queued op points, as one string. */
 export function opTargetId(op: QueuedOp): string {
@@ -548,11 +544,14 @@ export interface WorkspaceState {
   applied: AppliedCandidate | null;
   recovery: Recovery | null;
   /** Terminal apply facts remain attached to their initiating document. */
-  applyOutcomes: Record<string, {
-    applied: AppliedCandidate | null;
-    error: RuntimeError | null;
-    recovery: Recovery | null;
-  }>;
+  applyOutcomes: Record<
+    string,
+    {
+      applied: AppliedCandidate | null;
+      error: RuntimeError | null;
+      recovery: Recovery | null;
+    }
+  >;
   /** Receipts read back, keyed on runId. */
   receipts: Record<string, Receipt>;
   receiptOpen: string | null;
@@ -800,9 +799,7 @@ export function activeStoreKey(settings: ProviderSettings): string | null {
 }
 
 /** The config members the active provider contributes. Nothing secret-shaped. */
-export function providerConfigFields(
-  settings: ProviderSettings,
-): Record<string, unknown> {
+export function providerConfigFields(settings: ProviderSettings): Record<string, unknown> {
   if (settings.provider === "router") {
     return {
       providerId: "router",
@@ -1065,8 +1062,7 @@ export const setView = (view: View) =>
 
 export const setCenterMode = (centerMode: CenterMode) => setState({ centerMode });
 
-export const setDocumentTab = (documentTab: "editor" | "guard_diff") =>
-  setState({ documentTab });
+export const setDocumentTab = (documentTab: "editor" | "guard_diff") => setState({ documentTab });
 
 export const setMobilePane = (mobilePane: "sessions" | "document" | "plan" | "guard_diff") =>
   setState({ mobilePane });
@@ -1100,9 +1096,7 @@ export function showToast(text: string, ms = 1100) {
 export function toggleExpanded(id: string) {
   const open = state.expanded.includes(id);
   setState({
-    expanded: open
-      ? state.expanded.filter((x) => x !== id)
-      : [...state.expanded, id],
+    expanded: open ? state.expanded.filter((x) => x !== id) : [...state.expanded, id],
   });
 }
 
@@ -1129,8 +1123,7 @@ export const setPageFit = (pageFit: PageFit) =>
  * things: a person moving the zoom control has left the fit, and a window
  * resize has not.
  */
-export const setFittedZoom = (zoom: number) =>
-  setState({ zoom: Math.min(4, Math.max(0.5, zoom)) });
+export const setFittedZoom = (zoom: number) => setState({ zoom: Math.min(4, Math.max(0.5, zoom)) });
 
 /**
  * The scale a fit mode wants, from the box it has to fit into.
@@ -1180,10 +1173,7 @@ export function pushEvents(batch: EventDelivery[]) {
   for (const event of state.events) bySeq.set(event.seq, event);
   let changed = false;
   for (const delivery of batch) {
-    if (
-      delivery.subscriptionId !== subscriptionId ||
-      delivery.sessionId !== sessionId
-    ) {
+    if (delivery.subscriptionId !== subscriptionId || delivery.sessionId !== sessionId) {
       continue;
     }
     const event = delivery.event;
@@ -1272,7 +1262,8 @@ export function composerBlocker(s: WorkspaceState): string | null {
  * per-document slices below). Shared across view mounts, never persisted to
  * prefs, and never carried to another document.
  */
-export const setComposerDraft = (text: string, doc?: string | null) => composerDraftSlice.set(doc, { draft: { text } });
+export const setComposerDraft = (text: string, doc?: string | null) =>
+  composerDraftSlice.set(doc, { draft: { text } });
 
 /**
  * Reconcile a send completion with whatever is in the composer now.
@@ -1605,15 +1596,10 @@ export function queuedCellOpAt(
 }
 
 /** The queued op sitting on a given paragraph run, if any. */
-export function queuedRunOpAt(
-  s: WorkspaceState,
-  atPara: number,
-  run: number,
-): QueuedRunOp | null {
+export function queuedRunOpAt(s: WorkspaceState, atPara: number, run: number): QueuedRunOp | null {
   return (
     s.draft.ops.find(
-      (op): op is QueuedRunOp =>
-        op.kind === "set_run" && op.atPara === atPara && op.run === run,
+      (op): op is QueuedRunOp => op.kind === "set_run" && op.atPara === atPara && op.run === run,
     ) ?? null
   );
 }
@@ -1660,8 +1646,10 @@ export function sharedStateSignature(s: WorkspaceState = state): string {
       : null,
     approval: s.approval ? `${s.approval.approvalId}:${s.approval.state}` : null,
     applied: s.applied?.candidate.sha256 ?? null,
-    applyOutcomes: Object.entries(s.applyOutcomes).map(([sessionId, outcome]) =>
-      `${sessionId}:${outcome.applied?.runId ?? outcome.error?.code ?? "none"}:${outcome.recovery?.outcome ?? "none"}`),
+    applyOutcomes: Object.entries(s.applyOutcomes).map(
+      ([sessionId, outcome]) =>
+        `${sessionId}:${outcome.applied?.runId ?? outcome.error?.code ?? "none"}:${outcome.recovery?.outcome ?? "none"}`,
+    ),
     // E1.4. Undo is Workspace state like every other kind: a 되돌리기 제안
     // half-reviewed in Document view must be the same proposal in Agent view,
     // and a redo stack that emptied on Ctrl+2 would be a second history.
@@ -1722,7 +1710,9 @@ export interface DocState {
 }
 
 type DocArg = string | null | undefined;
-type Updater<T> = T extends object ? Partial<T> | ((prev: T) => Partial<T> | T) : T | ((prev: T) => T);
+type Updater<T> = T extends object
+  ? Partial<T> | ((prev: T) => Partial<T> | T)
+  : T | ((prev: T) => T);
 
 export interface DocSlice<T> {
   readonly key: string;
@@ -1786,7 +1776,10 @@ export function activeDocId(): string | null {
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
+  typeof v === "object" &&
+  v !== null &&
+  !Array.isArray(v) &&
+  Object.getPrototypeOf(v) === Object.prototype;
 
 function writeSlice(key: string, sliceKey: string, value: unknown) {
   const prev = docSlices[key] ?? {};
@@ -1866,6 +1859,7 @@ export function defineDocSlice<T>(key: string, initial: T | (() => T)): DocSlice
     },
     use<R>(doc?: DocArg, select?: (value: T) => R): R {
       const sel = (select ?? ((v: T) => v as unknown as R)) as (value: T) => R;
+      // biome-ignore lint/correctness/useHookAtTopLevel: DocSlice.use is a custom React hook method
       return useSyncExternalStore(
         subscribeDocs,
         () => sel(get(doc)),
@@ -1886,7 +1880,11 @@ export function defineDocSlice<T>(key: string, initial: T | (() => T)): DocSlice
 }
 
 /** Patch a document slice by key (merging through its registered definition when present). */
-export function patchDocSlice(sliceKey: string, patch: Record<string, unknown>, doc?: DocArg): void {
+export function patchDocSlice(
+  sliceKey: string,
+  patch: Record<string, unknown>,
+  doc?: DocArg,
+): void {
   const slice = definedSlices.get(sliceKey);
   if (slice) {
     slice.patch(doc, patch);
@@ -1904,6 +1902,7 @@ export function patchDocSlice(sliceKey: string, patch: Record<string, unknown>, 
  * kept by identity inside the slice so `submitComposerDraft` can tell its own
  * cleared value from newer typing.
  */
+// biome-ignore format: tests/test_desktop_view_state.py checks this declaration verbatim
 export const composerDraftSlice = defineDocSlice<{ draft: ComposerDraft }>("workspace.composer", () => ({ draft: { text: "" } }));
 
 /** The unsent instruction for a document (the active one when omitted). */
@@ -1946,7 +1945,9 @@ export function getDoc(sessionId: DocArg): DocState | null {
   ) {
     return cached;
   }
-  const source = session?.source as { name?: string; sha256?: string; documentKind?: string } | undefined;
+  const source = session?.source as
+    | { name?: string; sha256?: string; documentKind?: string }
+    | undefined;
   const doc: DocState = {
     sessionId: k,
     name: source?.name ?? "",
@@ -2005,7 +2006,12 @@ export function endDraftSave(): void {
 }
 
 function sameSavedOp(a: QueuedOp, b: QueuedOp): boolean {
-  return a.opId === b.opId && a.kind === b.kind && a.before === b.before && opSignature(a) === opSignature(b);
+  return (
+    a.opId === b.opId &&
+    a.kind === b.kind &&
+    a.before === b.before &&
+    opSignature(a) === opSignature(b)
+  );
 }
 
 function draftHasUnsavedWork(

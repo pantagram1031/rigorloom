@@ -1,16 +1,6 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import {
-  declareSuggestedCharPr,
-  editOpValue,
-  readdReturnedOp,
-  undoQueuedOp,
-} from "../actions";
+import { declareSuggestedCharPr, editOpValue, readdReturnedOp, undoQueuedOp } from "../actions";
 import {
   checkStateLabel,
   errorCodeMessage,
@@ -33,14 +23,9 @@ function collapseOneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function findSuggestedCharPr(
-  findings: readonly PlanFinding[],
-): string | number | null {
+function findSuggestedCharPr(findings: readonly PlanFinding[]): string | number | null {
   for (const f of findings) {
-    if (
-      typeof f.charPrSuggested === "string" ||
-      typeof f.charPrSuggested === "number"
-    ) {
+    if (typeof f.charPrSuggested === "string" || typeof f.charPrSuggested === "number") {
       return f.charPrSuggested;
     }
   }
@@ -138,9 +123,7 @@ export function ChangeRow({
           : afterSingle;
 
   const showAddedNumbers = change.isAuditable && audit.addedNumbers.length > 0;
-  const visibleAddedNumbers = showAddedNumbers
-    ? audit.addedNumbers.slice(0, 3)
-    : [];
+  const visibleAddedNumbers = showAddedNumbers ? audit.addedNumbers.slice(0, 3) : [];
   const extraAddedNumbers = showAddedNumbers
     ? Math.max(0, audit.addedNumbers.length - visibleAddedNumbers.length)
     : 0;
@@ -206,6 +189,7 @@ export function ChangeRow({
     .join(" ");
 
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: change list rows expose aria-selected for CSS and test selectors
     <li
       className={rowClasses}
       data-testid={`change-row-${change.ordinal}`}
@@ -223,10 +207,7 @@ export function ChangeRow({
         }}
       >
         <div className="change-row-line1">
-          <span
-            className="change-row-ordinal"
-            data-testid={`change-ordinal-${change.ordinal}`}
-          >
+          <span className="change-row-ordinal" data-testid={`change-ordinal-${change.ordinal}`}>
             [{change.ordinal}]
           </span>
           <span className="change-row-field">{change.fieldLabel}</span>
@@ -257,10 +238,7 @@ export function ChangeRow({
             </span>
           ) : null}
           {pill ? (
-            <span
-              className={pill.cls}
-              data-testid={`change-pill-${change.ordinal}`}
-            >
+            <span className={pill.cls} data-testid={`change-pill-${change.ordinal}`}>
               {pill.text}
             </span>
           ) : null}
@@ -315,10 +293,7 @@ export function ChangeRow({
       </button>
 
       {isExpanded ? (
-        <div
-          className="change-row-detail"
-          data-testid={`change-detail-${change.ordinal}`}
-        >
+        <div className="change-row-detail" data-testid={`change-detail-${change.ordinal}`}>
           <div className="change-expanded-diff">
             {change.beforeText.trim().length > 0 ? (
               <p className="change-expanded-before">
@@ -343,7 +318,7 @@ export function ChangeRow({
             <ul className="change-findings-list">
               {allFindings.map((finding, idx) => (
                 <li
-                  key={`${finding.code}-${idx}`}
+                  key={`${finding.code}-${finding.at}-${allFindings.slice(0, idx).filter((x) => x.code === finding.code && x.at === finding.at).length}`}
                   className="change-finding-item"
                 >
                   {errorCodeMessage(finding.code, language)}
@@ -368,9 +343,7 @@ export function ChangeRow({
 
           {audit.paragraph && audit.paragraph.kinds.length > 0 ? (
             <p className="change-guard-categories">
-              {audit.paragraph.kinds
-                .map((k) => guardCategoryLabel(k, language))
-                .join(", ")}
+              {audit.paragraph.kinds.map((k) => guardCategoryLabel(k, language)).join(", ")}
             </p>
           ) : null}
 
@@ -476,22 +449,20 @@ export function ChangeRow({
               {op.kind === "fill_cell" || op.kind === "replace_at_cell" ? (
                 <div>
                   {`table=${op.table}, row=${op.row}, col=${op.col}${
-                    op.kind === "replace_at_cell" && op.run !== undefined
-                      ? `, run=${op.run}`
-                      : ""
+                    op.kind === "replace_at_cell" && op.run !== undefined ? `, run=${op.run}` : ""
                   }${op.charPr !== undefined ? `, charPr=${op.charPr}` : ""}`}
                 </div>
               ) : op.kind === "set_run" ? (
                 <div>{`atPara=${op.atPara}, run=${op.run}`}</div>
               ) : (
                 <div>
-                  {`color=${op.color ?? "none"}, charPrIds=${
-                    op.charPrIds?.join(",") ?? "none"
-                  }`}
+                  {`color=${op.color ?? "none"}, charPrIds=${op.charPrIds?.join(",") ?? "none"}`}
                 </div>
               )}
               {allFindings.map((f, idx) => (
-                <div key={`raw-${idx}`}>
+                <div
+                  key={`raw-${f.code}-${f.at}-${allFindings.slice(0, idx).filter((x) => x.code === f.code && x.at === f.at).length}`}
+                >
                   {`${errorCodeMessage(f.code, language)} (${f.code} @ ${f.at})`}
                 </div>
               ))}

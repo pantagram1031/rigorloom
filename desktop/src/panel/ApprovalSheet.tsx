@@ -52,10 +52,17 @@ function ExpectedRow({ item, lang }: { item: ChangeItem; lang: UiLanguage }) {
     <li className="rp-sheet-expected" data-testid={`sheet-expected-${item.n}`}>
       <div className="rp-sheet-expected-head">
         <button type="button" className="rp-link rp-link--plain" onClick={() => select(item.id)}>
-          <span className="rp-num">{item.n}</span> {tp("wp4_sheet_expected_row", lang, [item.label, item.opName])}
+          <span className="rp-num">{item.n}</span>{" "}
+          {tp("wp4_sheet_expected_row", lang, [item.label, item.opName])}
         </button>
         {fact ? (
-          <button type="button" className="rp-link" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="expected-toggle">
+          <button
+            type="button"
+            className="rp-link"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            data-testid="expected-toggle"
+          >
             {open ? tp("wp4_sheet_expected_hide", lang) : tp("wp4_sheet_expected_view", lang)}
           </button>
         ) : null}
@@ -76,7 +83,9 @@ export const INLINE_AFTER_MAX = 5;
 /** What one change leaves on the page, for the row: the text, or what it removes. */
 function afterInline(item: ChangeItem, lang: UiLanguage): { text: string; empty: boolean } {
   const flat = item.after.replace(/\s+/g, " ").trim();
-  return flat ? { text: flat, empty: false } : { text: item.opName || tp("wp4_row_empty_value", lang), empty: true };
+  return flat
+    ? { text: flat, empty: false }
+    : { text: item.opName || tp("wp4_row_empty_value", lang), empty: true };
 }
 
 function ItemRows({ items, lang }: { items: readonly ChangeItem[]; lang: UiLanguage }) {
@@ -86,7 +95,11 @@ function ItemRows({ items, lang }: { items: readonly ChangeItem[]; lang: UiLangu
         const after = afterInline(it, lang);
         return (
           <li key={it.id} data-testid={`sheet-row-${it.n}`}>
-            <button type="button" className="rp-digest-row rp-digest-row--item" onClick={() => select(it.id)}>
+            <button
+              type="button"
+              className="rp-digest-row rp-digest-row--item"
+              onClick={() => select(it.id)}
+            >
               <span className="rp-num">{it.n}</span>
               <span className="rp-digest-label rp-digest-label--item">{it.label}</span>
               <span
@@ -109,7 +122,11 @@ function ItemRows({ items, lang }: { items: readonly ChangeItem[]; lang: UiLangu
 function FullList({ items, lang }: { items: readonly ChangeItem[]; lang: UiLanguage }) {
   const value = (v: string) => (v.trim() ? v : tp("wp4_row_empty_value", lang));
   return (
-    <ol className="rp-sheet-all" aria-label={tp("wp4_sheet_all_aria", lang)} data-testid="sheet-all">
+    <ol
+      className="rp-sheet-all"
+      aria-label={tp("wp4_sheet_all_aria", lang)}
+      data-testid="sheet-all"
+    >
       {items.map((it) => (
         <li key={it.id} data-testid={`sheet-all-${it.n}`}>
           <div className="rp-sheet-all-head">
@@ -120,7 +137,10 @@ function FullList({ items, lang }: { items: readonly ChangeItem[]; lang: UiLangu
             <dt>{tp("wp4_row_before", lang)}</dt>
             <dd data-empty={it.before.trim() ? undefined : ""}>{value(it.before)}</dd>
             <dt>{tp("wp4_row_after", lang)}</dt>
-            <dd data-empty={it.after.trim() ? undefined : ""} data-testid={`sheet-all-after-${it.n}`}>
+            <dd
+              data-empty={it.after.trim() ? undefined : ""}
+              data-testid={`sheet-all-after-${it.n}`}
+            >
               {value(it.after)}
             </dd>
           </dl>
@@ -130,7 +150,17 @@ function FullList({ items, lang }: { items: readonly ChangeItem[]; lang: UiLangu
   );
 }
 
-function CopyHash({ label, value, lang, testId }: { label: string; value: string; lang: UiLanguage; testId: string }) {
+function CopyHash({
+  label,
+  value,
+  lang,
+  testId,
+}: {
+  label: string;
+  value: string;
+  lang: UiLanguage;
+  testId: string;
+}) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="rp-kv">
@@ -155,9 +185,19 @@ function CopyHash({ label, value, lang, testId }: { label: string; value: string
   );
 }
 
-export function ApprovalSheet({ view, lang, guardState }: { view: ChangeSetView; lang: UiLanguage; guardState: string }) {
+export function ApprovalSheet({
+  view,
+  lang,
+  guardState,
+}: {
+  view: ChangeSetView;
+  lang: UiLanguage;
+  guardState: string;
+}) {
   const doc = useWorkspace((s) => s.activeSessionId);
-  const sessionSha = useWorkspace((s) => s.sessions.find((x) => x.sessionId === s.activeSessionId)?.source.sha256 ?? "");
+  const sessionSha = useWorkspace(
+    (s) => s.sessions.find((x) => x.sessionId === s.activeSessionId)?.source.sha256 ?? "",
+  );
   const st = panelSlice.use(doc, (s) => s);
   const accepted = view.items.filter((it) => it.decision === "accepted");
   const inline = accepted.length <= INLINE_AFTER_MAX;
@@ -165,7 +205,10 @@ export function ApprovalSheet({ view, lang, guardState }: { view: ChangeSetView;
   const untied = view.untied ?? [];
   const expected = accepted.filter((it) => it.guard.status === "expected" && needsLook(it));
   const ticks = requiredTicks(view);
-  const busy = st.confirmPhase === "pruning" || st.confirmPhase === "requesting" || st.confirmPhase === "applying";
+  const busy =
+    st.confirmPhase === "pruning" ||
+    st.confirmPhase === "requesting" ||
+    st.confirmPhase === "applying";
   const gate = gateState(view);
   const [shown, setShown] = useState(false);
   const ready = shown && canConfirm(view, st.ticks, gate) && !busy;
@@ -192,6 +235,7 @@ export function ApprovalSheet({ view, lang, guardState }: { view: ChangeSetView;
 
   // The sheet as rendered asks the bridge for its single-use confirmation
   // token, bound to this document, plan and base.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-request confirmation token when document, plan, or base changes
   useEffect(() => {
     prepareConfirmation();
   }, [doc, view.id, view.planHash, view.base.sha256]);
@@ -276,17 +320,31 @@ export function ApprovalSheet({ view, lang, guardState }: { view: ChangeSetView;
               {facts.map((it) =>
                 it.guard.facts
                   .filter((f) => !f.expected)
-                  .map((f, i) => (
-                    <li key={`${it.id}-${i}`}>
-                      <button type="button" className="rp-link rp-link--plain" onClick={() => select(it.id)}>
+                  .map((f, i, arr) => (
+                    <li
+                      key={`${it.id}-${f.before}-${f.after}-${arr.slice(0, i).filter((x) => x.before === f.before && x.after === f.after).length}`}
+                    >
+                      <button
+                        type="button"
+                        className="rp-link rp-link--plain"
+                        onClick={() => select(it.id)}
+                      >
                         <span className="rp-num">{it.n}</span>{" "}
-                        {tp("wp4_sheet_fact_row", lang, [it.label, factValue(f.before, lang), factValue(f.after, lang)])}
+                        {tp("wp4_sheet_fact_row", lang, [
+                          it.label,
+                          factValue(f.before, lang),
+                          factValue(f.after, lang),
+                        ])}
                       </button>
                     </li>
                   )),
               )}
               {untied.map(({ paragraph, before, after }) => (
-                <li key={paragraph} className="rp-sheet-untied" data-testid={`sheet-untied-${paragraph}`}>
+                <li
+                  key={paragraph}
+                  className="rp-sheet-untied"
+                  data-testid={`sheet-untied-${paragraph}`}
+                >
                   {tp("wp4_sheet_untied_row", lang, [paragraph, after || before])}
                 </li>
               ))}
@@ -341,32 +399,55 @@ export function ApprovalSheet({ view, lang, guardState }: { view: ChangeSetView;
           </div>
         </div>
 
-        <ol className="rp-digest" aria-label={tp("wp4_sheet_digest_aria", lang)} data-testid="sheet-digest" data-inline={inline ? "" : undefined}>
-          {inline ? <ItemRows items={accepted} lang={lang} /> : rangeDigest(accepted).map((row) => (
-            <li key={row.firstId}>
-              <button type="button" className="rp-digest-row" onClick={() => select(row.firstId)}>
-                <span className="rp-num">{rangeText(row.from, row.to)}</span>
-                <span className="rp-digest-label">{row.labels.slice(0, 3).join(" · ")}</span>
-                <span className="rp-digest-ops">{row.opNames.join(" · ")}</span>
-              </button>
-            </li>
-          ))}
+        <ol
+          className="rp-digest"
+          aria-label={tp("wp4_sheet_digest_aria", lang)}
+          data-testid="sheet-digest"
+          data-inline={inline ? "" : undefined}
+        >
+          {inline ? (
+            <ItemRows items={accepted} lang={lang} />
+          ) : (
+            rangeDigest(accepted).map((row) => (
+              <li key={row.firstId}>
+                <button type="button" className="rp-digest-row" onClick={() => select(row.firstId)}>
+                  <span className="rp-num">{rangeText(row.from, row.to)}</span>
+                  <span className="rp-digest-label">{row.labels.slice(0, 3).join(" · ")}</span>
+                  <span className="rp-digest-ops">{row.opNames.join(" · ")}</span>
+                </button>
+              </li>
+            ))
+          )}
         </ol>
 
         <details className="rp-details" data-testid="sheet-details">
           <summary>{tp("wp4_sheet_details", lang)}</summary>
           <FullList items={accepted} lang={lang} />
-          <CopyHash label={tp("wp4_sheet_doc_hash", lang)} value={view.base.sha256 || sessionSha} lang={lang} testId="hash-doc" />
-          <CopyHash label={tp("wp4_sheet_plan_hash", lang)} value={view.planHash} lang={lang} testId="hash-plan" />
+          <CopyHash
+            label={tp("wp4_sheet_doc_hash", lang)}
+            value={view.base.sha256 || sessionSha}
+            lang={lang}
+            testId="hash-doc"
+          />
+          <CopyHash
+            label={tp("wp4_sheet_plan_hash", lang)}
+            value={view.planHash}
+            lang={lang}
+            testId="hash-plan"
+          />
         </details>
       </div>
 
       <footer className="rp-sheet-foot">
         {gate.block?.kind === "diff_mismatch" ? (
-          <p className="rp-sheet-error" role="alert">{tp("wp4_sheet_diff_mismatch", lang)}</p>
+          <p className="rp-sheet-error" role="alert">
+            {tp("wp4_sheet_diff_mismatch", lang)}
+          </p>
         ) : null}
         <p className="rp-sheet-note" data-testid="guard-scope">
-          {guardState === "unavailable" ? tp("wp4_sheet_guard_skipped", lang) : tp("wp4_sheet_guard_scope", lang)}
+          {guardState === "unavailable"
+            ? tp("wp4_sheet_guard_skipped", lang)
+            : tp("wp4_sheet_guard_scope", lang)}
         </p>
         <p className="rp-sheet-note" data-testid="sheet-effect">
           {tp("wp4_sheet_effect", lang)}

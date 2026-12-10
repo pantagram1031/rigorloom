@@ -125,7 +125,12 @@ export interface ChangeSetBase {
 
 export interface ChangeSetStale {
   /** Shared naming with PLATFORM: `superseded_by_newer_candidate`. */
-  reason: "superseded_by_newer_candidate" | "plan_behind_head" | "source_changed" | "target_changed" | "declined_by_person";
+  reason:
+    | "superseded_by_newer_candidate"
+    | "plan_behind_head"
+    | "source_changed"
+    | "target_changed"
+    | "declined_by_person";
   /** The revision the document is at now. */
   current: number;
 }
@@ -211,7 +216,10 @@ export function effectiveDecision(
   return item.decision ?? defaultDecision(item.source);
 }
 
-export function withDecisions<T extends ChangeItem>(items: readonly T[], records: DecisionMap): T[] {
+export function withDecisions<T extends ChangeItem>(
+  items: readonly T[],
+  records: DecisionMap,
+): T[] {
   return items.map((item) => {
     const decision = effectiveDecision(item, records[item.id]);
     return decision === item.decision ? item : { ...item, decision };
@@ -270,7 +278,11 @@ export function needsLook(item: ChangeItem): boolean {
 
 /** Expected new numbers or dates, shown as a neutral tag only. */
 export function hasNewValues(item: ChangeItem): boolean {
-  return item.guard.status === "expected" && !needsLook(item) && item.guard.facts.some((f) => f.after !== null);
+  return (
+    item.guard.status === "expected" &&
+    !needsLook(item) &&
+    item.guard.facts.some((f) => f.after !== null)
+  );
 }
 
 export function isChangedFact(item: ChangeItem): boolean {
@@ -278,7 +290,15 @@ export function isChangedFact(item: ChangeItem): boolean {
 }
 
 export function countChanges(items: readonly ChangeItem[]): ChangeCounts {
-  const c: ChangeCounts = { total: items.length, pending: 0, accepted: 0, rejected: 0, attn: 0, facts: 0, hard: 0 };
+  const c: ChangeCounts = {
+    total: items.length,
+    pending: 0,
+    accepted: 0,
+    rejected: 0,
+    attn: 0,
+    facts: 0,
+    hard: 0,
+  };
   for (const item of items) {
     if (item.decision === "pending") c.pending += 1;
     else if (item.decision === "accepted") c.accepted += 1;
@@ -304,7 +324,10 @@ export function filterChanges(items: readonly ChangeItem[], filter: ChangeFilter
 }
 
 /** Next 대기 item after `fromId`, wrapping; null when nothing is 남음. */
-export function nextPending(items: readonly ChangeItem[], fromId: string | null): ChangeItem | null {
+export function nextPending(
+  items: readonly ChangeItem[],
+  fromId: string | null,
+): ChangeItem | null {
   if (items.length === 0) return null;
   const start = fromId ? items.findIndex((item) => item.id === fromId) : -1;
   for (let step = 1; step <= items.length; step += 1) {
@@ -358,7 +381,8 @@ export function gateState(view: ChangeSetView | null, opts: { busy?: boolean } =
   if (!view || items.length === 0 || view.closed) block = { kind: "empty" };
   else if (view.stale) block = { kind: "stale" };
   else if (view.failureCode) block = { kind: "failed", code: view.failureCode };
-  else if (view.diffDigest && view.diffDigest !== view.base.sha256) block = { kind: "diff_mismatch" };
+  else if (view.diffDigest && view.diffDigest !== view.base.sha256)
+    block = { kind: "diff_mismatch" };
   else if (opts.busy) block = { kind: "busy" };
   else if (counts.hard > 0) block = { kind: "hard", count: counts.hard };
   else if (counts.pending > 0) block = { kind: "remaining", count: counts.pending };
@@ -397,7 +421,8 @@ export function requiredTicks(view: ChangeSetView | null): TickId[] {
   if (!view) return [];
   const accepted = view.items.filter((item) => item.decision === "accepted");
   const ticks: TickId[] = [];
-  if (accepted.some(isChangedFact) || (accepted.length > 0 && view.untied?.length)) ticks.push("facts");
+  if (accepted.some(isChangedFact) || (accepted.length > 0 && view.untied?.length))
+    ticks.push("facts");
   if (accepted.some((item) => item.source === "test")) ticks.push("test");
   return ticks;
 }
@@ -416,9 +441,13 @@ export function canConfirm(
 /** The exact plan and review decisions displayed when the sheet opened. */
 export function approvalSheetKey(view: ChangeSetView): string {
   return JSON.stringify([
-    view.id, view.planHash, view.base.sha256, view.baseRunId,
+    view.id,
+    view.planHash,
+    view.base.sha256,
+    view.baseRunId,
     view.items.map((item) => [item.id, item.contentHash, item.decision, item.guard]),
-    requiredTicks(view), view.untied ?? [],
+    requiredTicks(view),
+    view.untied ?? [],
   ]);
 }
 
@@ -477,7 +506,8 @@ export function rangeDigest(items: readonly ChangeItem[], max = 7): DigestRow[] 
   for (const item of sorted) {
     const key = item.group ?? item.label;
     const last = runs[runs.length - 1];
-    if (last && (last[last.length - 1].group ?? last[last.length - 1].label) === key) last.push(item);
+    if (last && (last[last.length - 1].group ?? last[last.length - 1].label) === key)
+      last.push(item);
     else runs.push([item]);
   }
   while (runs.length > max) {

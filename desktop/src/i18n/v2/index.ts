@@ -36,7 +36,10 @@ export interface StringTable<K extends string> {
 const tables = new Map<string, Readonly<Record<string, V2Entry>>>();
 const owner = new Map<string, string>();
 
-export function defineStrings<K extends string>(wp: string, table: Record<K, V2Entry>): StringTable<K> {
+export function defineStrings<K extends string>(
+  wp: string,
+  table: Record<K, V2Entry>,
+): StringTable<K> {
   for (const key of Object.keys(table)) {
     const prev = owner.get(key);
     if (prev && prev !== wp) {

@@ -287,9 +287,7 @@ export function pxToPt(px: number, zoom = 1): number {
 
 // --- Font category & substitution -------------------------------------------
 
-export function resolvePageFontCategory(
-  faceName: string | null | undefined,
-): "serif" | "sans" {
+export function resolvePageFontCategory(faceName: string | null | undefined): "serif" | "sans" {
   if (!faceName) return "serif";
   const norm = faceName.trim();
   if (SANS_FONT_TOKENS.some((tok) => norm.includes(tok))) return "sans";
@@ -307,9 +305,7 @@ export function resolveFontSubstitution(
     return { resolved: trimmed, substituted: false, category };
   }
   const resolved =
-    category === "sans"
-      ? wp3t("font_nanum_gothic", lang)
-      : wp3t("font_nanum_myeongjo", lang);
+    category === "sans" ? wp3t("font_nanum_gothic", lang) : wp3t("font_nanum_myeongjo", lang);
   return {
     resolved,
     substituted: trimmed.length > 0 && trimmed !== resolved,
@@ -350,9 +346,7 @@ export function collectPageFonts(
         slots: s.slot ? [s.slot] : [],
       };
     });
-    const subCount =
-      render.fonts.facesSubstituted ??
-      entries.filter((e) => e.substituted).length;
+    const subCount = render.fonts.facesSubstituted ?? entries.filter((e) => e.substituted).length;
     return {
       state: "read",
       total: render.fonts.facesTotal ?? entries.length,
@@ -382,7 +376,11 @@ export function collectPageFonts(
   }
 
   const tfState = inspect.summary?.typefaces as
-    | { state?: string; reason?: string | null; faces?: Array<{ name?: string; role?: string; slot?: string }> }
+    | {
+        state?: string;
+        reason?: string | null;
+        faces?: Array<{ name?: string; role?: string; slot?: string }>;
+      }
     | undefined;
   if (Array.isArray(tfState?.faces)) {
     for (const faceEntry of tfState.faces) {
@@ -430,20 +428,14 @@ export function collectPageFonts(
 
 export function isAgencyUseLabelOrText(label: string, rawText: string): boolean {
   const combined = `${label} ${rawText}`.replace(/\s+/g, "");
-  return AGENCY_USE_TOKENS.some((tok) =>
-    combined.includes(tok.replace(/\s+/g, "")),
-  );
+  return AGENCY_USE_TOKENS.some((tok) => combined.includes(tok.replace(/\s+/g, "")));
 }
 
 function isKnownPage(page: number | null | undefined): page is number {
   return typeof page === "number" && Number.isFinite(page) && page >= 1;
 }
 
-export function formatSeatCellLocation(
-  row: number,
-  col: number,
-  lang: UiLanguage = "ko",
-): string {
+export function formatSeatCellLocation(row: number, col: number, lang: UiLanguage = "ko"): string {
   return wp3t("seat_location_cell", lang, [row + 1, col + 1]);
 }
 
@@ -473,9 +465,10 @@ export function cellCharShape(
   col?: number,
 ): CharShape {
   const baseline = inspect?.summary?.baselineCharPr;
-  const region = table === null || !inspect
-    ? undefined
-    : inspect.regions?.regions?.find((r) => r.table === table && r.row === row && r.col === col);
+  const region =
+    table === null || !inspect
+      ? undefined
+      : inspect.regions?.regions?.find((r) => r.table === table && r.row === row && r.col === col);
   const graphCell = table === null ? undefined : graphCellAt(inspect, table, row, col);
   const face =
     region?.charPrFace?.hangul ??
@@ -483,10 +476,7 @@ export function cellCharShape(
     baseline?.face?.hangul ??
     null;
   const size =
-    region?.charPrHeightPt ??
-    graphCell?.textCharPrHeightPt ??
-    baseline?.height_pt ??
-    null;
+    region?.charPrHeightPt ?? graphCell?.textCharPrHeightPt ?? baseline?.height_pt ?? null;
   return {
     face: face && face.trim() ? face.trim() : null,
     sizePt: typeof size === "number" && Number.isFinite(size) && size > 0 ? size : null,
@@ -514,9 +504,7 @@ export function formatSeatLocation(
   return wp3t("seat_location_no_page", lang, [table + 1, row + 1, col + 1]);
 }
 
-export interface SeatLocationGroup<
-  S extends Pick<PageSeat, "page" | "table"> = PageSeat,
-> {
+export interface SeatLocationGroup<S extends Pick<PageSeat, "page" | "table"> = PageSeat> {
   key: string;
   page: number | null;
   table: number;
@@ -524,9 +512,7 @@ export interface SeatLocationGroup<
   seats: S[];
 }
 
-export function groupSeatsByLocation<
-  S extends Pick<PageSeat, "page" | "table">,
->(
+export function groupSeatsByLocation<S extends Pick<PageSeat, "page" | "table">>(
   seats: readonly S[],
   lang: UiLanguage = "ko",
 ): SeatLocationGroup<S>[] {
@@ -581,18 +567,8 @@ export function resolveSeatPages(
       byAddress.get(seat.address) ??
       (isKnownPage(seat.page) ? seat.page : null);
     const page = isKnownPage(rawPage) ? rawPage : null;
-    const locationLabel = formatSeatLocation(
-      page,
-      seat.table,
-      seat.row,
-      seat.col,
-      lang,
-    );
-    const cellLocationLabel = formatSeatCellLocation(
-      seat.row,
-      seat.col,
-      lang,
-    );
+    const locationLabel = formatSeatLocation(page, seat.table, seat.row, seat.col, lang);
+    const cellLocationLabel = formatSeatCellLocation(seat.row, seat.col, lang);
     if (
       seat.page === page &&
       seat.locationLabel === locationLabel &&
@@ -642,16 +618,9 @@ export function detectDocumentSeats(
   const size = sizePt ?? sizeFromInspect(inspect);
   const formCtx = extractFormInstructionContext(inspect, textMap);
 
-  const regionByKey = new Map<
-    string,
-    (typeof inspect.regions.regions)[number]
-  >();
+  const regionByKey = new Map<string, (typeof inspect.regions.regions)[number]>();
   for (const reg of inspect.regions.regions) {
-    if (
-      reg.kind === "cell" &&
-      typeof reg.row === "number" &&
-      typeof reg.col === "number"
-    ) {
+    if (reg.kind === "cell" && typeof reg.row === "number" && typeof reg.col === "number") {
       regionByKey.set(legacyCellKey(reg.table ?? 0, reg.row, reg.col), reg);
     }
   }
@@ -707,8 +676,7 @@ export function detectDocumentSeats(
         tbl.cells.some((c) => c.addr.row === 0 && c.classification === "guide");
       const regionText = textMap[key]?.text ?? cell.textPreview ?? "";
       const isFillTarget = cell.classification === "fill_target" && !isRow0CornerSpacer;
-      const placeholderSlot =
-        !isFillTarget && isPlaceholderSlot(cell, key, regionText, formCtx);
+      const placeholderSlot = !isFillTarget && isPlaceholderSlot(cell, key, regionText, formCtx);
       // A printed label at the top of the cell with room for the value under
       // it (T273): the blank is under the label, and the label names it.
       const underLabel =
@@ -753,20 +721,11 @@ export function detectDocumentSeats(
           : isFillTarget && beforeText.trim().length > 0;
 
       const faceName =
-        reg?.charPrFace?.hangul ??
-        inspect.summary?.baselineCharPr?.face?.hangul ??
-        null;
+        reg?.charPrFace?.hangul ?? inspect.summary?.baselineCharPr?.face?.hangul ?? null;
 
       const rect =
         measuredRects?.get(key) ??
-        estimateCellRectPt(
-          size,
-          tbl.index,
-          cell.addr.row,
-          cell.addr.col,
-          maxRow,
-          maxCol,
-        );
+        estimateCellRectPt(size, tbl.index, cell.addr.row, cell.addr.col, maxRow, maxCol);
 
       rawSeats.push({
         key,
@@ -851,11 +810,7 @@ function summarizeOutlineChanges(items: readonly CanvasChangeRef[]): {
     markRange: formatMarkRange(items),
     hasFact: items.some((c) => c.isFactChanged),
     hasWarning: items.some(
-      (c) =>
-        c.hard ||
-        c.guard === "needs_fixes" ||
-        c.source === "test" ||
-        c.isStale,
+      (c) => c.hard || c.guard === "needs_fixes" || c.source === "test" || c.isStale,
     ),
     allDecided: items.length > 0 && items.every((c) => c.decision !== "pending"),
   };
@@ -891,10 +846,7 @@ function matchFormSectionKey(
     return "signers";
   }
   if (collapsed === FORM_OUTLINE_TOKENS.coop) return "coop";
-  if (
-    collapsed === FORM_OUTLINE_TOKENS.dispatch ||
-    collapsed === FORM_OUTLINE_TOKENS.receipt
-  ) {
+  if (collapsed === FORM_OUTLINE_TOKENS.dispatch || collapsed === FORM_OUTLINE_TOKENS.receipt) {
     return "dispatch";
   }
   if (
@@ -984,7 +936,10 @@ export function extractDocumentOutline(
           { title: FORM_OUTLINE_TOKENS.subject, runIdx: 3 },
         ];
         for (const sub of subItems) {
-          if (runs.some((rn) => rn.index === sub.runIdx) || openingChanges.some((c) => c.run === sub.runIdx)) {
+          if (
+            runs.some((rn) => rn.index === sub.runIdx) ||
+            openingChanges.some((c) => c.run === sub.runIdx)
+          ) {
             const subChanges = openingChanges.filter((c) => c.run === sub.runIdx);
             nodes.push({
               id: `outline-opening-${sub.runIdx}`,
@@ -1015,9 +970,7 @@ export function extractDocumentOutline(
           ...summarizeOutlineChanges(bodyChanges),
         });
         const bodyText =
-          bodyChanges.find((c) => c.decision !== "rejected")?.after ??
-          textMap[bodyKey]?.text ??
-          "";
+          bodyChanges.find((c) => c.decision !== "rejected")?.after ?? textMap[bodyKey]?.text ?? "";
         for (const [lineIdx, rawLine] of bodyText.split(/\r?\n/).entries()) {
           const line = rawLine.trim();
           if (!line) continue;
@@ -1206,7 +1159,10 @@ export function createProjectionPageSource({
       const idx = Math.max(0, parsed.atPara);
       return {
         x: pageSize.marginPt.left,
-        y: Math.min(pageSize.heightPt - pageSize.marginPt.bottom - 20, pageSize.marginPt.top + idx * 18),
+        y: Math.min(
+          pageSize.heightPt - pageSize.marginPt.bottom - 20,
+          pageSize.marginPt.top + idx * 18,
+        ),
         w: pageSize.widthPt - pageSize.marginPt.left - pageSize.marginPt.right,
         h: 18,
       };

@@ -2,7 +2,13 @@ import { useEffect, useRef } from "react";
 
 import { useWorkspace } from "../store";
 import { S } from "../i18n/v2/shell";
-import { type Command, commandTitle, runCommand, useCommandsVersion, visibleCommands } from "./commands";
+import {
+  type Command,
+  commandTitle,
+  runCommand,
+  useCommandsVersion,
+  visibleCommands,
+} from "./commands";
 import { keyHintText } from "./keys";
 import { setShell } from "./shellState";
 
@@ -20,7 +26,11 @@ export function AppMenu() {
   useEffect(() => {
     ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as HTMLElement).closest("[data-testid='app-menu']")) {
+      if (
+        ref.current &&
+        !ref.current.contains(e.target as Node) &&
+        !(e.target as HTMLElement).closest("[data-testid='app-menu']")
+      ) {
         setShell({ appMenuOpen: false });
       }
     };
@@ -30,7 +40,13 @@ export function AppMenu() {
 
   let lastGroup: string | undefined;
   return (
-    <div className="sh-menu" role="menu" ref={ref} data-testid="app-menu-list" aria-label={S.t("shell_app_menu", lang)}>
+    <div
+      className="sh-menu"
+      role="menu"
+      ref={ref}
+      data-testid="app-menu-list"
+      aria-label={S.t("shell_app_menu", lang)}
+    >
       {rows.map((c) => {
         const sep = lastGroup !== undefined && c.group !== lastGroup;
         lastGroup = c.group;
@@ -48,7 +64,9 @@ export function AppMenu() {
                 runCommand(c.id);
               }}
               onKeyDown={(e) => {
-                const items = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+                const items = Array.from(
+                  ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [],
+                );
                 const at = items.indexOf(e.currentTarget);
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
@@ -60,7 +78,9 @@ export function AppMenu() {
               }}
             >
               <span className="sh-menu-label">{commandTitle(c, lang)}</span>
-              {c.keyId === "" ? null : <span className="sh-mono">{keyHintText(c.keyId ?? c.id)}</span>}
+              {c.keyId === "" ? null : (
+                <span className="sh-mono">{keyHintText(c.keyId ?? c.id)}</span>
+              )}
             </button>
           </div>
         );

@@ -117,6 +117,7 @@ const KNOWN_CORPUS_CATALOG: Readonly<Record<string, CatalogMeta>> = {
 
 const HIDDEN_FIXTURE_NAME_RE = /^(?:render-check|table-break-probe|test-fixture)/i;
 const CORPUS_PATH_MARKER_RE = /(?:^|\/)(?:tests\/)?corpus\//i;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally strips ASCII control characters from filenames
 const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]+/g;
 
 function normalizeSlashes(raw: string): string {
@@ -190,12 +191,7 @@ function catalogEntryForFilename(filename: string): CatalogMeta | null {
 
 function humanizeSampleFilename(filename: string): string {
   const { stem } = splitFilename(filename);
-  return (
-    stem
-      .replace(/[-_]+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim() || filename
-  );
+  return stem.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim() || filename;
 }
 
 /**
@@ -456,11 +452,7 @@ export function formatWindowTitle(
   language: UiLanguage = "ko",
 ): string {
   const raw =
-    typeof docTitle === "string"
-      ? docTitle.trim()
-      : docTitle
-        ? docTitle.displayName.trim()
-        : "";
+    typeof docTitle === "string" ? docTitle.trim() : docTitle ? docTitle.displayName.trim() : "";
   if (!raw) {
     return tWps("wps_window_title_app", language);
   }
@@ -481,10 +473,7 @@ export function formatFolderBreadcrumb(
   if (rootPath) {
     const rootNorm = normalizeSlashes(rootPath);
     const fullNorm = normalizeSlashes(fullPath ?? "");
-    if (
-      rootNorm &&
-      fullNorm.toLowerCase().startsWith(`${rootNorm.toLowerCase()}/`)
-    ) {
+    if (rootNorm && fullNorm.toLowerCase().startsWith(`${rootNorm.toLowerCase()}/`)) {
       const rel = fullNorm.slice(rootNorm.length + 1);
       const relParts = rel.split("/").filter(Boolean).slice(0, -1);
       const rootLabel = splitFilename(rootNorm).basename;

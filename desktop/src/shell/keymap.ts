@@ -117,7 +117,11 @@ export function keymapChord(id: string): string[] | undefined {
  * Attach behaviour to a keymap id. Throws for an id not in the keymap, so a
  * typo cannot silently register nothing. Returns the unregister function.
  */
-export function bindKey(id: string, run: KeyBinding["run"], overrides: Partial<KeymapEntry> = {}): () => void {
+export function bindKey(
+  id: string,
+  run: KeyBinding["run"],
+  overrides: Partial<KeymapEntry> = {},
+): () => void {
   const entry = byId.get(id);
   if (!entry) throw new Error(`keymap: unknown id "${id}"`);
   return register({ ...entry, ...overrides, id, run });

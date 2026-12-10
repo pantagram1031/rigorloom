@@ -39,8 +39,11 @@ function SettingsBody() {
   const ref = useRef<HTMLDivElement>(null);
   const extra = slotNames("settings:");
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: move focus to newly selected tab button when section changes
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[data-settings-nav] button[aria-selected="true"]')?.focus();
+    ref.current
+      ?.querySelector<HTMLElement>('[data-settings-nav] button[aria-selected="true"]')
+      ?.focus();
   }, [section]);
 
   const sections: Array<{ id: SettingsSection; label: string }> = [
@@ -50,7 +53,11 @@ function SettingsBody() {
   ];
 
   return (
-    <div className="sh-scrim" onMouseDown={(e) => e.target === e.currentTarget && setShell({ settingsOpen: false })}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: backdrop scrim closes settings dialog on outside click; Escape closes via keyboard
+    <div
+      className="sh-scrim"
+      onMouseDown={(e) => e.target === e.currentTarget && setShell({ settingsOpen: false })}
+    >
       <div
         className="sh-dialog"
         role="dialog"
@@ -61,9 +68,10 @@ function SettingsBody() {
         onKeyDown={(e) => {
           if (e.key !== "Tab") return;
           // Keep focus inside the dialog.
-          const items = Array.from(ref.current?.querySelectorAll<HTMLElement>("button, input, select, [tabindex='0']") ?? []).filter(
-            (el) => !el.hasAttribute("disabled"),
-          );
+          const items = Array.from(
+            ref.current?.querySelectorAll<HTMLElement>("button, input, select, [tabindex='0']") ??
+              [],
+          ).filter((el) => !el.hasAttribute("disabled"));
           if (items.length === 0) return;
           const first = items[0];
           const last = items[items.length - 1];
@@ -77,13 +85,24 @@ function SettingsBody() {
         }}
       >
         <header className="sh-dialog-head">
-          <h2 id="sh-settings-title" className="sh-dialog-title">{S.t("shell_settings_title", lang)}</h2>
-          <Btn variant="quiet" onClick={() => setShell({ settingsOpen: false })} testId="settings-close">
+          <h2 id="sh-settings-title" className="sh-dialog-title">
+            {S.t("shell_settings_title", lang)}
+          </h2>
+          <Btn
+            variant="quiet"
+            onClick={() => setShell({ settingsOpen: false })}
+            testId="settings-close"
+          >
             {S.t("shell_settings_close", lang)} <kbd className="sh-key">Esc</kbd>
           </Btn>
         </header>
         <div className="sh-dialog-body">
-          <nav className="sh-settings-nav" data-settings-nav role="tablist" aria-orientation="vertical">
+          <div
+            className="sh-settings-nav"
+            data-settings-nav
+            role="tablist"
+            aria-orientation="vertical"
+          >
             {sections.map((s) => (
               <button
                 type="button"
@@ -97,11 +116,13 @@ function SettingsBody() {
                 {s.label}
               </button>
             ))}
-          </nav>
+          </div>
           <div className="sh-settings-content" role="tabpanel">
             {section === "general" ? <GeneralSection /> : null}
             {section === "folders" ? <FolderSection /> : null}
-            {section !== "general" && section !== "folders" ? <Slot name={section as SlotName} sessionId={null} /> : null}
+            {section !== "general" && section !== "folders" ? (
+              <Slot name={section as SlotName} sessionId={null} />
+            ) : null}
           </div>
         </div>
       </div>
@@ -125,6 +146,7 @@ function Segmented<T extends string>({
   return (
     <div className="sh-seg" role="radiogroup" aria-label={label} data-testid={testId}>
       {options.map((o) => (
+        // biome-ignore lint/a11y/useSemanticElements: segmented control uses ARIA button[role=radio] pattern
         <button
           type="button"
           key={o.value}
@@ -251,11 +273,15 @@ function FolderSection() {
               aria-label={S.t("shell_settings_work_folder", lang)}
               data-testid="settings-folder-input"
             />
-            <Btn onClick={() => void change(value)} testId="settings-folder-apply">{vt("settings_folder_apply", lang)}</Btn>
+            <Btn onClick={() => void change(value)} testId="settings-folder-apply">
+              {vt("settings_folder_apply", lang)}
+            </Btn>
           </div>
         ) : (
           <div className="sh-settings-inline">
-            <span className="sh-mono sh-path" data-testid="settings-folder-path">{root}</span>
+            <span className="sh-mono sh-path" data-testid="settings-folder-path">
+              {root}
+            </span>
             <Btn
               testId="settings-folder-change"
               onClick={async () => {
@@ -272,7 +298,11 @@ function FolderSection() {
             </Btn>
           </div>
         )}
-        {error ? <span className="sh-settings-error" role="alert">{error}</span> : null}
+        {error ? (
+          <span className="sh-settings-error" role="alert">
+            {error}
+          </span>
+        ) : null}
       </div>
       {tauri ? (
         <div className="sh-settings-row sh-settings-row--stack">

@@ -19,26 +19,44 @@ import {
   undoCanvasDecision,
 } from "./actions";
 import { CanvasPane, CanvasStatusLeft, CanvasStatusRight } from "./CanvasPane";
-import { getCanvasSlice, getPublishedChanges, setCanvasSlice, type CanvasDocSlice } from "./controller";
+import {
+  getCanvasSlice,
+  getPublishedChanges,
+  setCanvasSlice,
+  type CanvasDocSlice,
+} from "./controller";
 import { DocumentStrip, DocumentStripStart } from "./DocumentStrip";
 
 let cleanup: (() => void) | null = null;
 
 function documentReady(): boolean {
   const shell = getShell();
-  return Boolean(activeTabSessionId()) &&
-    !shell.paletteOpen && !shell.settingsOpen && !shell.appMenuOpen &&
-    !shell.tabListOpen && !shell.narrowDrawerOpen;
+  return (
+    Boolean(activeTabSessionId()) &&
+    !shell.paletteOpen &&
+    !shell.settingsOpen &&
+    !shell.appMenuOpen &&
+    !shell.tabListOpen &&
+    !shell.narrowDrawerOpen
+  );
 }
 
 function canFind(): boolean {
   const { paletteOpen, settingsOpen } = getShell();
-  return activeTabSessionId() !== null && !paletteOpen && !settingsOpen && !isContextActive("sheet");
+  return (
+    activeTabSessionId() !== null && !paletteOpen && !settingsOpen && !isContextActive("sheet")
+  );
 }
 
 function reviewCanvas(): boolean {
-  return documentReady() && !overlayOpen() && getCanvasSlice().view === "marks" &&
-    getPublishedChanges().length > 0 && !isContextActive("review") && !isContextActive("sheet");
+  return (
+    documentReady() &&
+    !overlayOpen() &&
+    getCanvasSlice().view === "marks" &&
+    getPublishedChanges().length > 0 &&
+    !isContextActive("review") &&
+    !isContextActive("sheet")
+  );
 }
 
 function focusFind(request: NonNullable<CanvasDocSlice["findRequest"]>): void {
@@ -76,7 +94,9 @@ export function registerCanvasModule(): () => void {
 
   const bind = (id: string, run: KeyBinding["run"], when = documentReady) =>
     bindings.push(bindKey(id, run, { when }));
-  bind("canvas.cycleView", () => { cycleCanvasView(); });
+  bind("canvas.cycleView", () => {
+    cycleCanvasView();
+  });
   bind("canvas.zoomIn", () => stepCanvasZoom(0.1));
   bind("canvas.zoomOut", () => stepCanvasZoom(-0.1));
   bind("canvas.fitWidth", fitCanvasWidth);
@@ -90,8 +110,12 @@ export function registerCanvasModule(): () => void {
 
   const reviewKey = (id: string, chords: string[], run: KeyBinding["run"]) =>
     bindings.push(keys.register({ id, chords, run, when: reviewCanvas }));
-  reviewKey("canvas.nextChange", ["J", "ArrowDown", "Alt+ArrowDown"], () => { stepCanvasChange(1); });
-  reviewKey("canvas.prevChange", ["K", "ArrowUp", "Alt+ArrowUp"], () => { stepCanvasChange(-1); });
+  reviewKey("canvas.nextChange", ["J", "ArrowDown", "Alt+ArrowDown"], () => {
+    stepCanvasChange(1);
+  });
+  reviewKey("canvas.prevChange", ["K", "ArrowUp", "Alt+ArrowUp"], () => {
+    stepCanvasChange(-1);
+  });
   reviewKey("canvas.acceptSelected", ["Y"], () => decideSelection("accepted"));
   reviewKey("canvas.rejectSelected", ["N"], () => decideSelection("rejected"));
   reviewKey("canvas.restoreSelected", ["U"], () => decideSelection("pending"));
@@ -102,10 +126,16 @@ export function registerCanvasModule(): () => void {
     key: Parameters<typeof wp3t>[0],
     group: CommandGroup,
     run: () => void,
-  ) => bindings.push(registerCommand({
-    id, title: (lang) => wp3t(key, lang), group, run,
-    when: () => activeTabSessionId() !== null,
-  }));
+  ) =>
+    bindings.push(
+      registerCommand({
+        id,
+        title: (lang) => wp3t(key, lang),
+        group,
+        run,
+        when: () => activeTabSessionId() !== null,
+      }),
+    );
 
   command("canvas.cycleView", "cmd_cycle_view", "view", cycleCanvasView);
   command("canvas.zoomIn", "cmd_zoom_in", "view", () => stepCanvasZoom(0.1));

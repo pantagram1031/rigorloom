@@ -35,10 +35,9 @@ function loadModules() {
       if (id in extraRequires) return extraRequires[id];
       throw new Error(`Unexpected require(${id}) from ${relUrl}`);
     };
-    const fn = vm.runInThisContext(
-      `(function(exports, require, module) {\n${code}\n})`,
-      { filename: relUrl },
-    );
+    const fn = vm.runInThisContext(`(function(exports, require, module) {\n${code}\n})`, {
+      filename: relUrl,
+    });
     fn(module.exports, req, module);
     cache.set(relUrl, module.exports);
     return module.exports;
@@ -362,7 +361,7 @@ test("all 24 Review labels on examples/gongmun/expected/plan.json remain unchang
     ["op-20", "공개 구분"],
     ["op-21", "비고(이 난은 서식에 포함하지 아니한…"],
     ["op-22", "비고(이 난은 서식에 포함하지 아니한…"],
-    ["op-23", "문서를 작성할 때 \"행정기관명\", \"…"],
+    ["op-23", '문서를 작성할 때 "행정기관명", "…'],
     ["op-8", "발신명의"],
   ];
   assert.deepEqual(
@@ -389,16 +388,10 @@ test("computeEffectiveSheetZoom fits Fill on 390px, zooms to 100% on focus when 
   assert.equal(resting, 0.471);
 
   // Focusing a blank whose fitted height < 32px auto-zooms to 100%.
-  assert.equal(
-    pageSheet.computeEffectiveSheetZoom({ ...baseInput, isBlankFocused: true }),
-    1,
-  );
+  assert.equal(pageSheet.computeEffectiveSheetZoom({ ...baseInput, isBlankFocused: true }), 1);
 
   // Leaving focus / Esc cancels editing returns to width-fit.
-  assert.equal(
-    pageSheet.computeEffectiveSheetZoom({ ...baseInput, isBlankFocused: false }),
-    0.471,
-  );
+  assert.equal(pageSheet.computeEffectiveSheetZoom({ ...baseInput, isBlankFocused: false }), 0.471);
 
   // If fitted blank is already >= 32px tall, focus stays at width-fit.
   assert.equal(
@@ -544,13 +537,24 @@ test("genuine content edits remain auditable with diff previews", () => {
     graph: {
       documentHash: "h1",
       sessionId: "s1",
-      paragraphs: [{ at_para: 3, para_idx: 3, section: "Contents/section0.xml", text: "기존 본문 문단입니다." }],
+      paragraphs: [
+        {
+          at_para: 3,
+          para_idx: 3,
+          section: "Contents/section0.xml",
+          text: "기존 본문 문단입니다.",
+        },
+      ],
       tables: [
         {
           index: 0,
           cells: [
             { addr: { row: 0, col: 0 }, classification: "static", textPreview: "예산" },
-            { addr: { row: 0, col: 1 }, classification: "static", textPreview: "100만원을 집행한다" },
+            {
+              addr: { row: 0, col: 1 },
+              classification: "static",
+              textPreview: "100만원을 집행한다",
+            },
             { addr: { row: 1, col: 0 }, classification: "static", textPreview: "■ 항목" },
           ],
         },
@@ -690,7 +694,8 @@ test("runAuthoritativeGuardDiff attaches raw paragraphs to non-auditable rows, s
         pass: false,
         kinds: ["dates"],
         changes: ["dates"],
-        before: "■ 행정업무의 운영 및 혁신에 관한 규정 시행규칙 [별지 제1호서식] <개정 2016. 7. 11.>",
+        before:
+          "■ 행정업무의 운영 및 혁신에 관한 규정 시행규칙 [별지 제1호서식] <개정 2016. 7. 11.>",
         after: "",
         beforeProtected: [
           { start: 41, end: 53, kind: "dates", text: "2016. 7. 11.", status: "removed" },
@@ -703,11 +708,10 @@ test("runAuthoritativeGuardDiff attaches raw paragraphs to non-auditable rows, s
         kinds: ["numbers"],
         changes: ["numbers"],
         before: "행 정 기 관 명수신(경유)제목 ",
-        after: "가온공공기록원수신 협조기관장(기록관리과장)(경유)제목 2026년 전자기록물 장기보존 체계 공동 점검 협조 요청",
+        after:
+          "가온공공기록원수신 협조기관장(기록관리과장)(경유)제목 2026년 전자기록물 장기보존 체계 공동 점검 협조 요청",
         beforeProtected: [],
-        afterProtected: [
-          { start: 30, end: 34, kind: "numbers", text: "2026", status: "added" },
-        ],
+        afterProtected: [{ start: 30, end: 34, kind: "numbers", text: "2026", status: "added" }],
       },
       {
         paragraph: 2,
@@ -717,9 +721,7 @@ test("runAuthoritativeGuardDiff attaches raw paragraphs to non-auditable rows, s
         before: " ",
         after: "1. 관련: 기록정책과-88(2026. 10. 30.)",
         beforeProtected: [],
-        afterProtected: [
-          { start: 13, end: 15, kind: "numbers", text: "88", status: "added" },
-        ],
+        afterProtected: [{ start: 13, end: 15, kind: "numbers", text: "88", status: "added" }],
       },
     ],
     allParagraphs: [],
@@ -794,9 +796,7 @@ test("unclaimed failing paragraphs never blindly attach onto unrelated auditable
         before: " ",
         after: "예산 500만원 집행",
         beforeProtected: [],
-        afterProtected: [
-          { start: 3, end: 6, kind: "numbers", text: "500", status: "added" },
-        ],
+        afterProtected: [{ start: 3, end: 6, kind: "numbers", text: "500", status: "added" }],
       },
       {
         paragraph: 99,
@@ -877,9 +877,7 @@ test("auditable changed paragraph populates changedFactOpIds identically to rowA
         before: "기존 안내 문구",
         after: "예산 999원을 신규 편성한다.",
         beforeProtected: [],
-        afterProtected: [
-          { start: 3, end: 6, kind: "numbers", text: "999", status: "added" },
-        ],
+        afterProtected: [{ start: 3, end: 6, kind: "numbers", text: "999", status: "added" }],
       },
     ],
     allParagraphs: [],

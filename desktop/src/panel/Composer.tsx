@@ -4,7 +4,14 @@ import { openSettings } from "../shell/bindings";
 import { keymapChord } from "../shell/keymap";
 import { isComposingEvent } from "../shell/keys";
 import type { UiLanguage } from "../i18n/vocabulary";
-import { composerBlocker, composerDraftAfterSend, composerDraftOf, setComposerDraft, useComposerDraftText, useWorkspace } from "../store";
+import {
+  composerBlocker,
+  composerDraftAfterSend,
+  composerDraftOf,
+  setComposerDraft,
+  useComposerDraftText,
+  useWorkspace,
+} from "../store";
 import { buttonTitle } from "../ui/Button";
 import { cancelRequest, clearContext, sendRequest } from "./actions";
 import { tp } from "./i18n";
@@ -13,7 +20,11 @@ import { panelSlice } from "./state";
 export type ComposerMode = "ready" | "test" | "disconnected" | "working" | "no_document";
 
 /** The composer's state from the store's blocker and provider. */
-export function composerMode(blocker: string | null, provider: string, hasDocument: boolean): ComposerMode {
+export function composerMode(
+  blocker: string | null,
+  provider: string,
+  hasDocument: boolean,
+): ComposerMode {
   if (!hasDocument || blocker === "no_document") return "no_document";
   if (blocker === "busy") return "working";
   if (blocker !== null) return "disconnected";
@@ -31,9 +42,18 @@ export function Composer({ lang }: { lang: UiLanguage }) {
 
   if (mode === "disconnected" || mode === "no_document") {
     return (
-      <div className="rp-composer rp-composer--off" data-testid="composer" data-state="disconnected">
+      <div
+        className="rp-composer rp-composer--off"
+        data-testid="composer"
+        data-state="disconnected"
+      >
         <span className="rp-composer-off">{tp("wp4_composer_disconnected", lang)}</span>
-        <button type="button" className="rp-link" onClick={() => openSettings("settings:agent")} data-testid="composer-connect">
+        <button
+          type="button"
+          className="rp-link"
+          onClick={() => openSettings("settings:agent")}
+          data-testid="composer-connect"
+        >
           {tp("wp4_composer_connect", lang)}
         </button>
       </div>
@@ -69,11 +89,20 @@ export function Composer({ lang }: { lang: UiLanguage }) {
     <div className="rp-composer" data-testid="composer" data-state={mode}>
       {mode === "working" ? <div className="rp-composer-line" aria-hidden="true" /> : null}
       <div className="rp-composer-top">
-        {mode === "test" ? <span className="rp-tag rp-tag--test" data-source="test">{tp("wp4_source_test", lang)}</span> : null}
+        {mode === "test" ? (
+          <span className="rp-tag rp-tag--test" data-source="test">
+            {tp("wp4_source_test", lang)}
+          </span>
+        ) : null}
         {context ? (
           <span className="rp-chip" data-testid="composer-context">
             {context}
-            <button type="button" className="rp-chip-x" aria-label={tp("wp4_composer_context_remove", lang)} onClick={() => clearContext()}>
+            <button
+              type="button"
+              className="rp-chip-x"
+              aria-label={tp("wp4_composer_context_remove", lang)}
+              onClick={() => clearContext()}
+            >
               ×
             </button>
           </span>
@@ -84,7 +113,11 @@ export function Composer({ lang }: { lang: UiLanguage }) {
         className="rp-composer-input"
         rows={2}
         value={text}
-        placeholder={mode === "test" ? tp("wp4_composer_placeholder_test", lang) : tp("wp4_composer_placeholder", lang)}
+        placeholder={
+          mode === "test"
+            ? tp("wp4_composer_placeholder_test", lang)
+            : tp("wp4_composer_placeholder", lang)
+        }
         aria-label={tp("wp4_composer_aria", lang)}
         onChange={(e) => setComposerDraft(e.target.value)}
         onKeyDown={onKey}

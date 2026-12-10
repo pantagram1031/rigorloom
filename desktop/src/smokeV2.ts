@@ -38,8 +38,16 @@ function runtimeChecks(k: SmokeKit) {
   const status = getState().status;
   k.check("runtime running", !!status?.running, `pid ${status?.pid}`);
   k.check("protocol initialized", !!status?.initialized);
-  k.check("sidecar confined to a job object", status?.jobConfined === true, status?.jobError ?? "ok");
-  k.check("the packaged sidecar is the one running", status?.mode === "packaged", status?.mode ?? "none");
+  k.check(
+    "sidecar confined to a job object",
+    status?.jobConfined === true,
+    status?.jobError ?? "ok",
+  );
+  k.check(
+    "the packaged sidecar is the one running",
+    status?.mode === "packaged",
+    status?.mode ?? "none",
+  );
 }
 
 async function openCorpus(k: SmokeKit, config: SmokeV2Config): Promise<string | null> {
@@ -50,7 +58,10 @@ async function openCorpus(k: SmokeKit, config: SmokeV2Config): Promise<string | 
   const sessionId = await openPath(config.corpus);
   k.check("document opened", !!sessionId, sessionId ?? getState().inspectError?.message ?? "");
   if (!sessionId) return null;
-  const painted = await k.waitFor(() => !!$('[data-testid="paper"]') && count("[data-cell-key]") > 0, 20000);
+  const painted = await k.waitFor(
+    () => !!$('[data-testid="paper"]') && count("[data-cell-key]") > 0,
+    20000,
+  );
   k.check("the page is drawn on the canvas", painted, `${count("[data-cell-key]")} cells`);
   return sessionId;
 }
@@ -74,7 +85,11 @@ export async function phaseOpenV2(config: SmokeV2Config, k: SmokeKit) {
   k.check("inspect returned", !!inspect);
   if (!inspect) return;
   k.check("document hash present", inspect.documentHash.length === 64, inspect.documentHash);
-  k.check("paragraphs parsed", inspect.graph.paragraphs.length > 0, inspect.graph.paragraphs.length);
+  k.check(
+    "paragraphs parsed",
+    inspect.graph.paragraphs.length > 0,
+    inspect.graph.paragraphs.length,
+  );
   k.check("tables parsed", inspect.graph.tables.length > 0, inspect.graph.tables.length);
   k.check("fill seats found", inspect.regions.regions.length > 0, inspect.regions.regions.length);
 
@@ -87,35 +102,64 @@ export async function phaseOpenV2(config: SmokeV2Config, k: SmokeKit) {
   const squash = (s: string) => s.replace(/\s+/g, "");
   const flat = squash(paperText);
   const missing = runTexts.filter((t) => !flat.includes(squash(t)));
-  k.check("every text run the runtime reported is rendered in the centre", missing.length === 0,
-    missing.length ? `missing ${missing.length}: ${missing.slice(0, 3).join(" | ")}` : `${runTexts.length} runs`);
+  k.check(
+    "every text run the runtime reported is rendered in the centre",
+    missing.length === 0,
+    missing.length
+      ? `missing ${missing.length}: ${missing.slice(0, 3).join(" | ")}`
+      : `${runTexts.length} runs`,
+  );
   const cells = inspect.graph.tables.reduce((n, t) => n + t.cells.length, 0);
-  k.check("cells are rendered as real table cells", count("[data-cell-key]") >= cells, `${count("[data-cell-key]")} of ${cells}`);
-  k.check("empty blanks carry the seat fill", count(".rl-cell--blank") > 0, `${count(".rl-cell--blank")} blanks`);
+  k.check(
+    "cells are rendered as real table cells",
+    count("[data-cell-key]") >= cells,
+    `${count("[data-cell-key]")} of ${cells}`,
+  );
+  k.check(
+    "empty blanks carry the seat fill",
+    count(".rl-cell--blank") > 0,
+    `${count(".rl-cell--blank")} blanks`,
+  );
 
   // --- the workspace around it ----------------------------------------------
   k.check("the tab names the document", !!$(`[data-testid="tab-${sessionId}"]`), sessionId);
-  k.check("the window title names the document", document.title.endsWith("— Rigorloom"), document.title);
+  k.check(
+    "the window title names the document",
+    document.title.endsWith("— Rigorloom"),
+    document.title,
+  );
   k.check("the 변경 panel is mounted", !!$('[data-testid="right-panel"]'));
   k.check("the status bar is mounted", !!$('[data-testid="statusbar"]'));
   const blanksTab = $('[data-testid="pane-tab-blanks"]');
   blanksTab?.click();
   await k.settled(160);
-  k.check("the 빈칸 pane lists the document's blanks", count('[data-testid^="blank-seat-"]') > 0,
-    `${count('[data-testid^="blank-seat-"]')} rows`);
-  k.check("no failed slot", count("[data-slot-failed]") === 0, `${count("[data-slot-failed]")} failed`);
+  k.check(
+    "the 빈칸 pane lists the document's blanks",
+    count('[data-testid^="blank-seat-"]') > 0,
+    `${count('[data-testid^="blank-seat-"]')} rows`,
+  );
+  k.check(
+    "no failed slot",
+    count("[data-slot-failed]") === 0,
+    `${count("[data-slot-failed]")} failed`,
+  );
 
   // The next smoke launch reads the remembered document and app zoom.
   await applyUiZoom(1.2, false);
   const prefs = await rt.loadPrefs();
-  k.check("app zoom persisted to prefs", Math.abs(Number(prefs.uiZoom) - 1.2) < 0.001, prefs.uiZoom);
+  k.check(
+    "app zoom persisted to prefs",
+    Math.abs(Number(prefs.uiZoom) - 1.2) < 0.001,
+    prefs.uiZoom,
+  );
   await rt.savePrefs({ lastSessionId: sessionId, lastView: "document" });
   await k.ready("document");
 }
 
 /** Type into a React-controlled field the way a person's keystrokes would land. */
 function typeInto(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const proto =
+    el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
@@ -141,56 +185,102 @@ export async function phaseEditV2(config: SmokeV2Config, k: SmokeKit) {
   k.check("a click on a blank opens the in-place editor", opened, key);
   const field = $('[data-testid="seat-input"]') as HTMLInputElement | HTMLTextAreaElement | null;
   if (!field) return;
-  k.check("the editor sits inside the blank it edits", !!field.closest(`[data-cell-key="${key}"]`), key);
+  k.check(
+    "the editor sits inside the blank it edits",
+    !!field.closest(`[data-cell-key="${key}"]`),
+    key,
+  );
   typeInto(field, VALUE);
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
   const queued = await k.waitFor(() => !!$('[data-testid="change-row-1"]'), 10000);
-  k.check("the value lands in the 변경 pane", queued && k.domText('[data-testid="change-row-1"]').includes(VALUE),
-    k.domText('[data-testid="change-row-1"]').slice(0, 120));
-  k.check("the page shows the value with its margin number",
-    k.domText(`[data-cell-key="${key}"]`).includes(VALUE) && !!$('[data-testid="mark-1"]'), key);
+  k.check(
+    "the value lands in the 변경 pane",
+    queued && k.domText('[data-testid="change-row-1"]').includes(VALUE),
+    k.domText('[data-testid="change-row-1"]').slice(0, 120),
+  );
+  k.check(
+    "the page shows the value with its margin number",
+    k.domText(`[data-cell-key="${key}"]`).includes(VALUE) && !!$('[data-testid="mark-1"]'),
+    key,
+  );
 
   // --- 2. the gate: 결재란, sheet, 승인 --------------------------------------
-  const gateOpen = await k.waitFor(() => Boolean($('[data-testid="approve"]:enabled')), 120000, 500);
-  k.check("승인 opens once the plan is checked", gateOpen, k.domText('[data-testid="gate-footer"]').slice(0, 120));
+  const gateOpen = await k.waitFor(
+    () => Boolean($('[data-testid="approve"]:enabled')),
+    120000,
+    500,
+  );
+  k.check(
+    "승인 opens once the plan is checked",
+    gateOpen,
+    k.domText('[data-testid="gate-footer"]').slice(0, 120),
+  );
   if (!gateOpen) return;
   $('[data-testid="approve"]')?.click();
   const sheet = await k.waitFor(() => !!$('[data-testid="approve-sheet"]'), 5000);
   k.check("the approval sheet opens", sheet);
   k.check("the sheet states the guard's scope", !!$('[data-testid="guard-scope"]'));
-  k.check("the sheet shows no full hash", !/[0-9a-f]{13,}/.test(k.domText('[data-testid="approve-sheet"]')));
+  k.check(
+    "the sheet shows no full hash",
+    !/[0-9a-f]{13,}/.test(k.domText('[data-testid="approve-sheet"]')),
+  );
   await k.waitFor(() => Boolean($('[data-testid="approve-sheet"][data-ready]')), 5000);
-  for (const tick of document.querySelectorAll<HTMLInputElement>('[data-testid="approve-sheet"] input[data-tick]')) {
+  for (const tick of document.querySelectorAll<HTMLInputElement>(
+    '[data-testid="approve-sheet"] input[data-tick]',
+  )) {
     if (!tick.checked) tick.click();
   }
-  const confirmable = await k.waitFor(() => Boolean($('[data-testid="approve-confirm"]:enabled')), 60000, 500);
+  const confirmable = await k.waitFor(
+    () => Boolean($('[data-testid="approve-confirm"]:enabled')),
+    60000,
+    500,
+  );
   k.check("승인 in the sheet is enabled", confirmable);
   $('[data-testid="approve-confirm"]')?.click();
   const applied = await k.waitFor(() => !!$('[data-testid="applied-footer"]'), 120000, 500);
-  k.check("the 결재란 fills in after 승인", applied && k.domText('[data-testid="gate-approved"]').includes("직접 승인"),
-    k.domText('[data-testid="applied-footer"]').slice(0, 160));
+  k.check(
+    "the 결재란 fills in after 승인",
+    applied && k.domText('[data-testid="gate-approved"]').includes("직접 승인"),
+    k.domText('[data-testid="applied-footer"]').slice(0, 160),
+  );
   const outcome = getState().applyOutcomes?.[sessionId];
   const candidate = outcome?.applied ?? null;
   k.check("a new 수정본 exists", !!candidate?.runId, JSON.stringify(outcome?.error ?? null));
   const shown = await k.waitFor(() => k.domText(`[data-cell-key="${key}"]`).includes(VALUE), 15000);
-  k.check("the page shows 수정본 1 with the value", shown && k.domText('[data-testid="strip-version"]').includes("1"),
-    k.domText('[data-testid="strip-version"]'));
+  k.check(
+    "the page shows 수정본 1 with the value",
+    shown && k.domText('[data-testid="strip-version"]').includes("1"),
+    k.domText('[data-testid="strip-version"]'),
+  );
 
   // --- 3. export, and a reopen that proves the file loads -------------------
   if (config.exportPath && candidate) {
     const exported = await exportApplied(config.exportPath);
     k.check("the candidate exported", exported, JSON.stringify(getState().exportError));
     const result = getState().exportResult;
-    k.check("the exported bytes hash to the candidate's digest", result?.sha256 === candidate.candidate.sha256,
-      `${result?.sha256} vs ${candidate.candidate.sha256}`);
-    k.check("the receipt travelled with it",
-      typeof result?.receiptPath === "string" && result.receiptPath.endsWith(".receipt.json"), result?.receiptPath ?? "");
+    k.check(
+      "the exported bytes hash to the candidate's digest",
+      result?.sha256 === candidate.candidate.sha256,
+      `${result?.sha256} vs ${candidate.candidate.sha256}`,
+    );
+    k.check(
+      "the receipt travelled with it",
+      typeof result?.receiptPath === "string" && result.receiptPath.endsWith(".receipt.json"),
+      result?.receiptPath ?? "",
+    );
     if (exported) {
       const reopenedOk = await reopenExported();
       await k.settled(200);
-      k.check("the exported file opens again as a document", reopenedOk, JSON.stringify(getState().inspectError));
-      k.check("the reopened file is byte-identical to the candidate", getState().reopened?.sha256 === candidate.candidate.sha256,
-        `${getState().reopened?.sha256} vs ${candidate.candidate.sha256}`);
+      k.check(
+        "the exported file opens again as a document",
+        reopenedOk,
+        JSON.stringify(getState().inspectError),
+      );
+      k.check(
+        "the reopened file is byte-identical to the candidate",
+        getState().reopened?.sha256 === candidate.candidate.sha256,
+        `${getState().reopened?.sha256} vs ${candidate.candidate.sha256}`,
+      );
       await selectSession(sessionId);
       await k.settled(200);
     }
@@ -199,10 +289,22 @@ export async function phaseEditV2(config: SmokeV2Config, k: SmokeKit) {
   // --- 4. the events recorded the whole thing -------------------------------
   await k.waitFor(() => getState().events.some((e) => e.kind === "candidate.published"), 12000);
   const kinds = getState().events.map((e) => e.kind);
-  for (const wanted of ["session.opened", "plan.proposed", "plan.validated", "approval.requested", "approval.resolved", "plan.applied", "candidate.published"]) {
+  for (const wanted of [
+    "session.opened",
+    "plan.proposed",
+    "plan.validated",
+    "approval.requested",
+    "approval.resolved",
+    "plan.applied",
+    "candidate.published",
+  ]) {
     k.check(`the event log recorded ${wanted}`, kinds.includes(wanted), kinds.join(", "));
   }
-  k.check("no failed slot", count("[data-slot-failed]") === 0, `${count("[data-slot-failed]")} failed`);
+  k.check(
+    "no failed slot",
+    count("[data-slot-failed]") === 0,
+    `${count("[data-slot-failed]")} failed`,
+  );
   await k.ready("document");
 }
 

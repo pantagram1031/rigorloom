@@ -3,12 +3,7 @@
  *
  * Change decisions live in the canvas document slice.
  */
-import type {
-  ChangeFilter,
-  ChangeSetView,
-  TickId,
-  SourceTally,
-} from "../model/changes";
+import type { ChangeFilter, ChangeSetView, TickId, SourceTally } from "../model/changes";
 import { defineDocSlice } from "../store";
 
 export type { RightTabId as PanelTab } from "../shell/shellState";
@@ -56,7 +51,11 @@ export interface PanelDocState {
   returned: ReturnedRecord | null;
   /** Bumped when a blocked 승인 is pressed, so the footer reason pulses. */
   pulse: number;
-  style: { phase: "idle" | "running" | "ready" | "failed"; findings: StyleFinding[]; error: string | null };
+  style: {
+    phase: "idle" | "running" | "ready" | "failed";
+    findings: StyleFinding[];
+    error: string | null;
+  };
   /** Composer context chip, e.g. the selected seat's name. */
   context: string | null;
 }
@@ -85,7 +84,9 @@ const viewListeners = new Set<() => void>();
 
 export function subscribeLatestView(listener: () => void): () => void {
   viewListeners.add(listener);
-  return () => { viewListeners.delete(listener); };
+  return () => {
+    viewListeners.delete(listener);
+  };
 }
 
 export function setLatestView(doc: string | null, view: ChangeSetView | null): void {
@@ -96,5 +97,5 @@ export function setLatestView(doc: string | null, view: ChangeSetView | null): v
 }
 
 export function latestView(doc: string | null): ChangeSetView | null {
-  return doc ? latest.get(doc) ?? null : null;
+  return doc ? (latest.get(doc) ?? null) : null;
 }

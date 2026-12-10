@@ -2,7 +2,13 @@
  * Tab side effects: what activating, opening and closing a tab does to the
  * workspace store and the runtime. Pure tab arithmetic is in `shellState.ts`.
  */
-import { loadCorpusFiles, openPath, openUploadedFile, rememberRecent, selectSession } from "../actions";
+import {
+  loadCorpusFiles,
+  openPath,
+  openUploadedFile,
+  rememberRecent,
+  selectSession,
+} from "../actions";
 import * as rt from "../runtime";
 import { ensureDoc, getState, setState, subscribeWorkspace } from "../store";
 import type { RuntimeError } from "../types";
@@ -31,7 +37,10 @@ function persistTabs() {
   const sessions = s.tabs.flatMap((t) => (t.kind === "doc" ? [t.sessionId] : []));
   const active = activeTab(s);
   void rt
-    .savePrefs({ shellTabs: sessions, shellActive: active?.kind === "doc" ? active.sessionId : null })
+    .savePrefs({
+      shellTabs: sessions,
+      shellActive: active?.kind === "doc" ? active.sessionId : null,
+    })
     .catch(() => {});
 }
 
@@ -53,7 +62,8 @@ export function activateTab(id: string): void {
   setShell({ activeTab: id, tabListOpen: false, narrowSheetExpanded: false });
   if (tab.kind === "doc") {
     ensureDoc(tab.sessionId);
-    if (getState().activeSessionId !== tab.sessionId) void selectSession(tab.sessionId).then(() => land(tab.sessionId));
+    if (getState().activeSessionId !== tab.sessionId)
+      void selectSession(tab.sessionId).then(() => land(tab.sessionId));
     else land(tab.sessionId);
   } else if (getState().activeSessionId !== null) {
     // Start, opening and failed tabs show no document. Nothing about the
@@ -133,7 +143,8 @@ export function land(sessionId: string): void {
 // Opening, with a tab that appears at once and keeps the file name on failure.
 
 function beginOpening(name: string, path?: string): string {
-  const id = `opening:${(openingSeq += 1)}`;
+  openingSeq += 1;
+  const id = `opening:${openingSeq}`;
   const s = getShell();
   const tab: Tab = { kind: "opening", id, name: plainName(name), path };
   const startAt = s.tabs.findIndex((t) => t.kind === "start");
@@ -160,7 +171,10 @@ function failOpening(id: string, error: RuntimeError | null) {
 }
 
 /** Open a file by path (Tauri, recents, samples, the 파일 pane). */
-export async function openDocumentPath(path: string, opts: { name?: string; preview?: boolean } = {}): Promise<string | null> {
+export async function openDocumentPath(
+  path: string,
+  opts: { name?: string; preview?: boolean } = {},
+): Promise<string | null> {
   const current = getState();
   const existing = findSessionByPath(current.sessions, current.openedPaths, path);
   if (existing) {
@@ -260,7 +274,10 @@ export async function restoreTabs(): Promise<void> {
   if (ids.length > 0) {
     const current = getState().activeSessionId;
     const activeId = current && ids.includes(current) ? current : ids[ids.length - 1];
-    setShell({ tabs: s.tabs.filter((t) => t.kind !== "start" || ids.length === 0), activeTab: docTabId(activeId) });
+    setShell({
+      tabs: s.tabs.filter((t) => t.kind !== "start" || ids.length === 0),
+      activeTab: docTabId(activeId),
+    });
     for (const id of ids) ensureDoc(id);
     if (getState().activeSessionId !== activeId) await selectSession(activeId);
     land(activeId);

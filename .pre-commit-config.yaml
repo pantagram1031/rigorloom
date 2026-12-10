@@ -1,0 +1,37 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff check
+        entry: ruff check
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format --check
+        entry: ruff format --check
+        language: system
+        types: [python]
+      - id: rustfmt
+        name: cargo fmt --check (desktop/src-tauri)
+        entry: cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --check
+        language: system
+        files: ^desktop/src-tauri/.*\.rs$
+        pass_filenames: false
+      - id: biome-lint
+        name: biome lint (desktop/src)
+        entry: npm --prefix desktop run lint
+        language: system
+        files: ^desktop/src/
+        pass_filenames: false
+      - id: biome-format
+        name: biome format --check (desktop/src)
+        entry: npm --prefix desktop run format:check
+        language: system
+        files: ^desktop/src/
+        pass_filenames: false
+      - id: privacy-scan
+        name: privacy_scan.py
+        entry: python pipeline/scripts/privacy_scan.py .
+        language: system
+        pass_filenames: false
+        always_run: true

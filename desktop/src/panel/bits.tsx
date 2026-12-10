@@ -26,14 +26,26 @@ export function proposerLine(tally: SourceTally, lang: UiLanguage): string {
   const present = SOURCE_ORDER.filter((source) => tally[source]);
   const key = present.length > 1 ? "wp4_box_propose_part" : "wp4_box_propose_body";
   const sources = present.length ? present : ["agent" as const];
-  return sources.map((source) => tp(key, lang, [sourceLabel(source, lang), tally[source] ?? 0])).join(" · ");
+  return sources
+    .map((source) => tp(key, lang, [sourceLabel(source, lang), tally[source] ?? 0]))
+    .join(" · ");
 }
 
-export function PlanHash({ value, lang, testId }: { value: string; lang: UiLanguage; testId: string }) {
+export function PlanHash({
+  value,
+  lang,
+  testId,
+}: {
+  value: string;
+  lang: UiLanguage;
+  testId: string;
+}) {
   return (
     <div className="rp-kv">
       <span className="rp-kv-k">{tp("wp4_sheet_plan_hash", lang)}</span>
-      <code className="rp-mono" title={value} data-testid={testId}>{shortHash(value)}</code>
+      <code className="rp-mono" title={value} data-testid={testId}>
+        {shortHash(value)}
+      </code>
     </div>
   );
 }
@@ -64,13 +76,17 @@ export function SourceText({ source, lang }: { source: ChangeSource; lang: UiLan
 export function Parts({ text }: { text: string }) {
   const parts = text.split(" \u00b7 ");
   const ref = useRef<HTMLSpanElement | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure wrapping whenever text content changes
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || parts.length < 2) return;
     const measure = () => {
       const items = el.querySelectorAll<HTMLElement>(".rp-part");
       items.forEach((item, index) => {
-        item.toggleAttribute("data-line-end", index + 1 < items.length && items[index + 1].offsetTop > item.offsetTop);
+        item.toggleAttribute(
+          "data-line-end",
+          index + 1 < items.length && items[index + 1].offsetTop > item.offsetTop,
+        );
       });
     };
     measure();
@@ -82,7 +98,7 @@ export function Parts({ text }: { text: string }) {
   return (
     <span className="rp-parts" ref={ref}>
       {parts.map((part, i) => (
-        <Fragment key={i}>
+        <Fragment key={`${part}-${parts.slice(0, i).filter((p) => p === part).length}`}>
           <span className="rp-part">
             {part}
             {i < parts.length - 1 ? <span className="rp-part-sep">{" \u00b7"}</span> : null}

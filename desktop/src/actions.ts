@@ -10,15 +10,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 import * as rt from "./runtime";
 import { belowLabelEditAt, belowLabelLines, belowLabelValue } from "./model/belowLabel.ts";
-import {
-  forgetDocumentEvents,
-  startDocumentEvents,
-  stopDocumentEvents,
-} from "./documentEvents";
-import {
-  agentPlanCellAddresses,
-  projectAgentPlan,
-} from "./agent/planProjection";
+import { forgetDocumentEvents, startDocumentEvents, stopDocumentEvents } from "./documentEvents";
+import { agentPlanCellAddresses, projectAgentPlan } from "./agent/planProjection";
 import {
   DEFAULT_PROVIDER,
   EMPTY_DRAFT,
@@ -52,10 +45,7 @@ import {
   type QueuedOp,
   type WorkspaceState,
 } from "./store";
-import {
-  hasLiveUnappliedPlanInEvents,
-  markExternalPlanDismissed,
-} from "./workspace/externalPlan";
+import { hasLiveUnappliedPlanInEvents, markExternalPlanDismissed } from "./workspace/externalPlan";
 import {
   activeApprovalBinding,
   approvalBindingIsCurrent,
@@ -367,10 +357,7 @@ export async function selectSession(sessionId: string) {
   await loadInspect(sessionId);
   await loadText(sessionId);
   await loadCandidates(sessionId);
-  if (
-    eventSelection !== eventSelectionGeneration ||
-    getState().activeSessionId !== sessionId
-  ) {
+  if (eventSelection !== eventSelectionGeneration || getState().activeSessionId !== sessionId) {
     return;
   }
   rememberRecent(sessionId);
@@ -384,8 +371,11 @@ export async function selectSession(sessionId: string) {
   // The canvas can receive edits while the document's open-time reads finish.
   // Restore only the draft that was selected, so a live edit's in-flight plan
   // never gets submitted again by the restore path.
-  if (typeof restoreSavedDraft === "function" && getState().activeSessionId === sessionId &&
-      (uiVariant() !== "v2" || getState().draft === selectedDraft)) {
+  if (
+    typeof restoreSavedDraft === "function" &&
+    getState().activeSessionId === sessionId &&
+    (uiVariant() !== "v2" || getState().draft === selectedDraft)
+  ) {
     await restoreSavedDraft(sessionId);
   }
 }
@@ -453,9 +443,10 @@ export function toggleShowOriginal(explicit?: boolean): void {
  */
 function persistDraft(sessionId: string, draft: Draft | null): void {
   // Only a queue this session owns is saved under it.
-  const ops = draft && !draft.reverses && (draft.sessionId ?? sessionId) === sessionId
-    ? savableOps(draft).filter((op) => (op.sessionId ?? sessionId) === sessionId)
-    : [];
+  const ops =
+    draft && !draft.reverses && (draft.sessionId ?? sessionId) === sessionId
+      ? savableOps(draft).filter((op) => (op.sessionId ?? sessionId) === sessionId)
+      : [];
   const current = getState().savedDrafts ?? {};
   if (ops.length === 0 && !current[sessionId]) return;
   const next = { ...current };
@@ -493,7 +484,8 @@ async function restoreSavedDraft(sessionId: string): Promise<void> {
   if (state.draft.ops.length > 0) {
     if (
       state.draft.sessionId === sessionId &&
-      ((!state.draft.plan && state.draft.phase === "starting") || draftValidationPending(state.draft))
+      ((!state.draft.plan && state.draft.phase === "starting") ||
+        draftValidationPending(state.draft))
     ) {
       await setQueue(state.draft.ops);
     }
@@ -578,7 +570,10 @@ export async function returnDraft(reason: string): Promise<void> {
     showToast(t("toast_proposal_returned", getState().language), 2000);
   }
   const after = getState();
-  if (after.activeSessionId === sessionId && (after.draft === draft || after.draft.plan?.planId === draft.plan?.planId)) {
+  if (
+    after.activeSessionId === sessionId &&
+    (after.draft === draft || after.draft.plan?.planId === draft.plan?.planId)
+  ) {
     await clearQueue();
   }
 }
@@ -604,10 +599,7 @@ export function rememberRecent(sessionId: string) {
     bytes: session.source.bytes,
     openedUtc: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
   };
-  const next = [entry, ...getState().recents.filter((r) => r.path !== path)].slice(
-    0,
-    MAX_RECENTS,
-  );
+  const next = [entry, ...getState().recents.filter((r) => r.path !== path)].slice(0, MAX_RECENTS);
   setState({ recents: next });
   void rt.savePrefs({ recents: next });
 }
@@ -823,7 +815,9 @@ export function beginEdit(
       table,
       row,
       col,
-      before: queued?.before ?? seatText(inspect, activeHeadTexts(state) ?? state.texts[sessionId] ?? [], table, row, col),
+      before:
+        queued?.before ??
+        seatText(inspect, activeHeadTexts(state) ?? state.texts[sessionId] ?? [], table, row, col),
       charPr: queued?.charPr,
       opId: queued?.opId ?? null,
       multiline,
@@ -851,7 +845,9 @@ export function beginStaticCellEdit(
     return beginEdit(table, row, col, options);
   }
   const queued = queuedCellOpAt(state, table, row, col);
-  const before = queued?.before ?? seatText(inspect, activeHeadTexts(state) ?? state.texts[sessionId] ?? [], table, row, col);
+  const before =
+    queued?.before ??
+    seatText(inspect, activeHeadTexts(state) ?? state.texts[sessionId] ?? [], table, row, col);
   setState({
     selection: { kind: "cell", table, row, col },
     inlineEdit: {
@@ -863,7 +859,10 @@ export function beginStaticCellEdit(
       charPr: queued?.charPr,
       opId: queued?.opId ?? null,
       replaceExisting: true,
-      multiline: Boolean(options?.multiline) || Boolean(queued?.text.includes("\n")) || before.includes("\n"),
+      multiline:
+        Boolean(options?.multiline) ||
+        Boolean(queued?.text.includes("\n")) ||
+        before.includes("\n"),
     },
   });
   return true;
@@ -896,10 +895,7 @@ const CARET_REFUSAL_KEYS: Record<CaretRefusal, VocabularyKey> = {
   utf16_split: "caret_refusal_utf16_split",
 };
 
-export function caretRefusalText(
-  reason: CaretRefusal,
-  lang = getState().language,
-): string {
+export function caretRefusalText(reason: CaretRefusal, lang = getState().language): string {
   return t(CARET_REFUSAL_KEYS[reason], lang);
 }
 
@@ -1007,9 +1003,7 @@ function applyOverlayParagraphCommit(effect: ParagraphEditEffect): boolean {
         `${addressLabel(commit.overlayPick.address)} · ` +
         (commit.overlayPick.snapped
           ? t("overlay_caret_snapped", getState().language)
-          : t("overlay_caret_offset", getState().language, [
-              commit.overlayPick.caret ?? 0,
-            ])),
+          : t("overlay_caret_offset", getState().language, [commit.overlayPick.caret ?? 0])),
     },
   });
   return true;
@@ -1060,9 +1054,8 @@ export async function commitEdit(value: string): Promise<void> {
   // op per run; a second edit replaces the first relative to what the page
   // shows.
   const runText = edit.kind === "run" ? runTextAfterEdit(edit, trimmed) : trimmed;
-  const unchanged = edit.kind === "run"
-    ? runText === (queuedRun?.before ?? edit.before)
-    : trimmed === edit.before;
+  const unchanged =
+    edit.kind === "run" ? runText === (queuedRun?.before ?? edit.before) : trimmed === edit.before;
   if (unchanged || (edit.kind === "cell" && trimmed === "")) {
     // Nothing changed, or Ruling J cleared an already-filled blank: remove with undo
     // rather than leaving a no-op or empty `""` entry in the queue.
@@ -1087,7 +1080,14 @@ export async function commitEdit(value: string): Promise<void> {
     !edit.replaceExisting &&
     edit.before.trim().length > 0 &&
     activeHeadTexts(commitState) !== null &&
-    edit.before !== seatText(commitInspect, commitSession ? (commitState.texts[commitSession] ?? []) : [], edit.table, edit.row, edit.col);
+    edit.before !==
+      seatText(
+        commitInspect,
+        commitSession ? (commitState.texts[commitSession] ?? []) : [],
+        edit.table,
+        edit.row,
+        edit.col,
+      );
   // A cell with its label printed at the top takes a value under the label,
   // whichever pane the edit came from (T274); a plain fill or replace would
   // write over the label.
@@ -1116,44 +1116,44 @@ export async function commitEdit(value: string): Promise<void> {
           ...(commitSession ? { sessionId: commitSession } : {}),
         }
       : edit.kind === "cell"
-      ? edit.replaceExisting
-        ? {
-            opId: edit.opId ?? `op-${cellSlug(edit.table, edit.row, edit.col)}`,
-            kind: "replace_at_cell",
-            table: edit.table,
-            row: edit.row,
-            col: edit.col,
-            text: trimmed,
-            mode: "replace",
-            ...(edit.before ? { expect: edit.before } : {}),
-            charPr: edit.charPr,
-            before: edit.before,
-            origin: "user",
-          }
+        ? edit.replaceExisting
+          ? {
+              opId: edit.opId ?? `op-${cellSlug(edit.table, edit.row, edit.col)}`,
+              kind: "replace_at_cell",
+              table: edit.table,
+              row: edit.row,
+              col: edit.col,
+              text: trimmed,
+              mode: "replace",
+              ...(edit.before ? { expect: edit.before } : {}),
+              charPr: edit.charPr,
+              before: edit.before,
+              origin: "user",
+            }
+          : {
+              opId: edit.opId ?? `op-${cellSlug(edit.table, edit.row, edit.col)}`,
+              kind: "fill_cell",
+              table: edit.table,
+              row: edit.row,
+              col: edit.col,
+              text: trimmed,
+              ...(trimmed.includes("\n") ? { lines: trimmed.split(/\r?\n/) } : {}),
+              charPr: autoCharPr ?? edit.charPr,
+              ...(autoCharPr ? { autoCharPr: true } : {}),
+              ...(headFilled ? { overwrite: true } : {}),
+              before: edit.before,
+              origin: "user",
+              ...(commitSession ? { sessionId: commitSession } : {}),
+            }
         : {
-            opId: edit.opId ?? `op-${cellSlug(edit.table, edit.row, edit.col)}`,
-            kind: "fill_cell",
-            table: edit.table,
-            row: edit.row,
-            col: edit.col,
-            text: trimmed,
-            ...(trimmed.includes("\n") ? { lines: trimmed.split(/\r?\n/) } : {}),
-            charPr: autoCharPr ?? edit.charPr,
-            ...(autoCharPr ? { autoCharPr: true } : {}),
-            ...(headFilled ? { overwrite: true } : {}),
-            before: edit.before,
+            opId: edit.opId ?? `op-p${edit.atPara}r${edit.run}`,
+            kind: "set_run",
+            atPara: edit.atPara,
+            run: edit.run,
+            text: runText,
+            before: queuedRun?.before ?? edit.before,
             origin: "user",
-            ...(commitSession ? { sessionId: commitSession } : {}),
-          }
-      : {
-          opId: edit.opId ?? `op-p${edit.atPara}r${edit.run}`,
-          kind: "set_run",
-          atPara: edit.atPara,
-          run: edit.run,
-          text: runText,
-          before: queuedRun?.before ?? edit.before,
-          origin: "user",
-        };
+          };
   clearReturned([next]);
   await setQueue(
     [...ops, next],
@@ -1261,7 +1261,7 @@ export async function removeReviewOps(source: Draft, ids: ReadonlySet<string>): 
   if (!sessionId) return false;
   const kept = source.ops
     .filter((op) => !ids.has(op.opId))
-    .map((op) => op.sessionId === undefined ? { ...op, sessionId } : op);
+    .map((op) => (op.sessionId === undefined ? { ...op, sessionId } : op));
   if (kept.length === source.ops.length) return true;
   await setQueue(kept, {
     rewritten: source.ops.some((op) => ids.has(op.opId) && op.origin === "agent"),
@@ -1269,8 +1269,12 @@ export async function removeReviewOps(source: Draft, ids: ReadonlySet<string>): 
   });
   await flushDraftValidation();
   const current = getState();
-  return current.activeSessionId === source.sessionId &&
-    (kept.length > 0 ? current.draft.ops === kept && current.draft.plan !== null : current.draft.ops.length === 0);
+  return (
+    current.activeSessionId === source.sessionId &&
+    (kept.length > 0
+      ? current.draft.ops === kept && current.draft.plan !== null
+      : current.draft.ops.length === 0)
+  );
 }
 
 // --- undo, tier one: the queue (E1.4) ----------------------------------------
@@ -1395,7 +1399,9 @@ async function setQueue(
   // The plan this queue replaces, when it is this document's: the runtime
   // revokes its open approval in the same step as the new proposal.
   const replaces =
-    state.draft.sessionId === sessionId && state.draft.plan?.planId && state.draft.plan.sessionId === sessionId
+    state.draft.sessionId === sessionId &&
+    state.draft.plan?.planId &&
+    state.draft.plan.sessionId === sessionId
       ? state.draft.plan.planId
       : null;
   if (
@@ -1482,7 +1488,9 @@ async function setQueue(
               col: op.col,
               ...(op.belowLabel
                 ? { lines: belowLabelLines(op) ?? [], belowLabel: op.belowLabel }
-                : op.lines !== undefined ? { lines: op.lines } : { text: op.text }),
+                : op.lines !== undefined
+                  ? { lines: op.lines }
+                  : { text: op.text }),
               ...(op.charPr ? { charPr: op.charPr } : {}),
               ...(op.paraPr ? { paraPr: op.paraPr } : {}),
               ...(op.overwrite ? { overwrite: true } : {}),
@@ -1756,8 +1764,8 @@ export async function proposeUndoOf(runId: string): Promise<number> {
     const parentRunId = receipt.base?.runId ?? null;
     const addresses = plan.ops
       .map((op) => ({ op, address: opAddress(op) }))
-      .filter((row): row is { op: PlanOp; address: Record<string, number> } =>
-        row.address !== null,
+      .filter(
+        (row): row is { op: PlanOp; address: Record<string, number> } => row.address !== null,
       );
     if (addresses.length === 0) {
       setState({
@@ -1792,7 +1800,11 @@ export async function proposeUndoOf(runId: string): Promise<number> {
     const headAnswer =
       undoBase === runId
         ? reversedAnswer
-        : await rt.readRegion(sessionId, addresses.map((row) => row.address), undoBase);
+        : await rt.readRegion(
+            sessionId,
+            addresses.map((row) => row.address),
+            undoBase,
+          );
     if (!ownsDraftFence(fence)) return 0;
 
     const lang0 = getState().language;
@@ -1807,13 +1819,22 @@ export async function proposeUndoOf(runId: string): Promise<number> {
           undoError: {
             code: "previous_value_unreadable",
             message: t("err_undo_previous_unreadable", lang0),
-            data: { address, subject: headValue === null ? headAnswer.subject : reversedAnswer.subject },
+            data: {
+              address,
+              subject: headValue === null ? headAnswer.subject : reversedAnswer.subject,
+            },
           },
         });
         return 0;
       }
       if (headValue !== reversedValue) {
-        conflicts.push(t("undo_conflict_item", lang0, [undoAddressLabel(address, lang0), headValue, reversedValue]));
+        conflicts.push(
+          t("undo_conflict_item", lang0, [
+            undoAddressLabel(address, lang0),
+            headValue,
+            reversedValue,
+          ]),
+        );
       }
       nowAt.set(op.opId, headValue);
     }
@@ -1851,7 +1872,11 @@ export async function proposeUndoOf(runId: string): Promise<number> {
         return 0;
       }
       const below = op.kind === "fill_cell" ? op.params.belowLabel : undefined;
-      if (below && typeof below === "object" && typeof (below as { label?: unknown }).label === "string") {
+      if (
+        below &&
+        typeof below === "object" &&
+        typeof (below as { label?: unknown }).label === "string"
+      ) {
         // A fill under a printed label is undone as one too (T272): the label
         // stays as it is and only the value under it goes back. A whole-cell
         // overwrite would write the label and the old value into one run.
@@ -2011,10 +2036,7 @@ function regionMatchAt(
 }
 
 /** The text the runtime returned for one address, or null if it returned none. */
-function regionTextAt(
-  regions: RegionText[],
-  address: Record<string, number>,
-): string | null {
+function regionTextAt(regions: RegionText[], address: Record<string, number>): string | null {
   return regionMatchAt(regions, address)?.text ?? null;
 }
 
@@ -2026,17 +2048,13 @@ function regionTextAt(
  * touched, and reports equality; a shell comparing two strings it had already
  * fetched would be comparing its own memory and calling it proof.
  */
-export async function verifyReversal(
-  runId: string,
-  reversedRunId: string,
-): Promise<boolean> {
+export async function verifyReversal(runId: string, reversedRunId: string): Promise<boolean> {
   const sessionId = getState().activeSessionId;
   if (!sessionId) return false;
   const expectedHead = getState().head;
   try {
     const receipt =
-      getState().receipts[reversedRunId] ??
-      (await rt.readReceipt(sessionId, reversedRunId));
+      getState().receipts[reversedRunId] ?? (await rt.readReceipt(sessionId, reversedRunId));
     const reversedPlan = await rt.getPlan(receipt.planId);
     const regions = reversedPlan.ops
       .map(opAddress)
@@ -2139,8 +2157,9 @@ export async function requestApprovalForDraft(): Promise<void> {
     !state.activeSessionId ||
     state.draft.sessionId !== state.activeSessionId ||
     plan.sessionId !== state.activeSessionId ||
-    (!!state.head && (state.candidates?.[state.activeSessionId] ?? []).some((row) => row.runId === state.head)
-      && (plan.base?.runId ?? null) !== state.head) ||
+    (!!state.head &&
+      (state.candidates?.[state.activeSessionId] ?? []).some((row) => row.runId === state.head) &&
+      (plan.base?.runId ?? null) !== state.head) ||
     state.approval !== null ||
     !canRequestApproval(state)
   ) {
@@ -2198,7 +2217,11 @@ export async function resolveApprovalDecision(
   decision: "approved" | "rejected",
   approver = "host-operator",
   reason: string | null = null,
-  options: { confirmed?: ConfirmationBinding; autoApply?: boolean; confirmationToken?: string | null } = {},
+  options: {
+    confirmed?: ConfirmationBinding;
+    autoApply?: boolean;
+    confirmationToken?: string | null;
+  } = {},
 ): Promise<void> {
   const state = getState();
   const approval = state.approval;
@@ -2257,7 +2280,11 @@ function applyPresentation(sessionId: string | null) {
     applied: outcome?.applied ?? null,
     applyError: outcome?.error ?? null,
     recovery: outcome?.recovery ?? null,
-    applyPhase: outcome?.applied ? "ready" as const : outcome?.error ? "failed" as const : "idle" as const,
+    applyPhase: outcome?.applied
+      ? ("ready" as const)
+      : outcome?.error
+        ? ("failed" as const)
+        : ("idle" as const),
   };
 }
 
@@ -2266,12 +2293,21 @@ export async function applyApproved(confirmed?: ConfirmationBinding): Promise<vo
   const plan = state.draft.plan;
   const approval = state.approval;
   const sessionId = state.activeSessionId;
-  if (!plan || !approval || approval.state !== "approved" || !sessionId || state.applyPhase === "starting" || applyInFlight) return;
+  if (
+    !plan ||
+    !approval ||
+    approval.state !== "approved" ||
+    !sessionId ||
+    state.applyPhase === "starting" ||
+    applyInFlight
+  )
+    return;
   // The last gate before bytes move: the plan and approval about to be sent
   // are the ones the person confirmed, on the document they confirmed them on.
   if (
     confirmed &&
-    (confirmationBreak(confirmed, state) !== null || !approvalBindsConfirmation(approval, confirmed))
+    (confirmationBreak(confirmed, state) !== null ||
+      !approvalBindsConfirmation(approval, confirmed))
   ) {
     return;
   }
@@ -2306,7 +2342,13 @@ export async function applyApproved(confirmed?: ConfirmationBinding): Promise<vo
   const binding = activeApprovalBinding(state);
   if (!binding) return;
   const priorRecovery = state.applyOutcomes?.[sessionId]?.recovery ?? state.recovery;
-  if (priorRecovery && priorRecovery.outcome !== "not_applied" && priorRecovery.planId === plan.planId && priorRecovery.approvalId === approval.approvalId) return;
+  if (
+    priorRecovery &&
+    priorRecovery.outcome !== "not_applied" &&
+    priorRecovery.planId === plan.planId &&
+    priorRecovery.approvalId === approval.approvalId
+  )
+    return;
   const reversed = state.draft.reverses;
   setState({ applyPhase: "starting", applyError: null, recovery: null });
   let applied: AppliedCandidate;
@@ -2320,23 +2362,28 @@ export async function applyApproved(confirmed?: ConfirmationBinding): Promise<vo
     // removed on any failure inside `apply_plan`, but a process that died
     // between the artifact move and the receipt write leaves neither a
     // candidate nor a signal. Record what was in flight and offer to look.
-    const recovery = error.code === "sidecar_down" || error.code === "timeout" || error.code === "apply_outcome_unknown" || error.code === "apply_in_progress"
-      ? {
-          planId: plan.planId,
-          approvalId: approval.approvalId,
-          atUtc: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
-          reason: error.message,
-          outcome: "unknown" as const,
-          runId: null,
-        }
-      : null;
-    setState({ applyOutcomes: {
-      ...getState().applyOutcomes,
-      [sessionId]: { applied: null, error, recovery },
-    } });
+    const recovery =
+      error.code === "sidecar_down" ||
+      error.code === "timeout" ||
+      error.code === "apply_outcome_unknown" ||
+      error.code === "apply_in_progress"
+        ? {
+            planId: plan.planId,
+            approvalId: approval.approvalId,
+            atUtc: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+            reason: error.message,
+            outcome: "unknown" as const,
+            runId: null,
+          }
+        : null;
+    setState({
+      applyOutcomes: {
+        ...getState().applyOutcomes,
+        [sessionId]: { applied: null, error, recovery },
+      },
+    });
     const current = getState();
-    const staleReject =
-      error.code === "plan_stale" || error.code === "approval_binding_mismatch";
+    const staleReject = error.code === "plan_stale" || error.code === "approval_binding_mismatch";
     if (staleReject && current.draft === draft && approvalBindingStillExists(current, binding)) {
       setState({
         approval: null,
@@ -2346,12 +2393,18 @@ export async function applyApproved(confirmed?: ConfirmationBinding): Promise<vo
       });
       showToast(driftMsg, 3200);
     }
-    if (current.activeSessionId === sessionId && current.draft === draft && current.head === state.head) {
+    if (
+      current.activeSessionId === sessionId &&
+      current.draft === draft &&
+      current.head === state.head
+    ) {
       setState(applyPresentation(sessionId));
     } else if (current.applyPhase === "starting") {
-      setState(current.activeSessionId !== sessionId
-        ? applyPresentation(current.activeSessionId)
-        : { applyPhase: "idle" });
+      setState(
+        current.activeSessionId !== sessionId
+          ? applyPresentation(current.activeSessionId)
+          : { applyPhase: "idle" },
+      );
     }
     return;
   }
@@ -2360,15 +2413,21 @@ export async function applyApproved(confirmed?: ConfirmationBinding): Promise<vo
   // Publication is separate from Runtime apply: a later refresh failure must
   // never relabel a successfully receipted operation as a failed apply.
   const current = getState();
-  const ownsQueue = current.draft === draft && approvalBindingStillExists(current, binding)
-    && (current.activeSessionId !== sessionId || current.head === state.head);
-  const ownsPresentation = ownsQueue && current.activeSessionId === sessionId && current.head === state.head;
-  setState({ applyOutcomes: {
-    ...current.applyOutcomes,
-    [sessionId]: { applied, error: null, recovery: null },
-  } });
+  const ownsQueue =
+    current.draft === draft &&
+    approvalBindingStillExists(current, binding) &&
+    (current.activeSessionId !== sessionId || current.head === state.head);
+  const ownsPresentation =
+    ownsQueue && current.activeSessionId === sessionId && current.head === state.head;
   setState({
-    ...(ownsPresentation ? applyPresentation(sessionId)
+    applyOutcomes: {
+      ...current.applyOutcomes,
+      [sessionId]: { applied, error: null, recovery: null },
+    },
+  });
+  setState({
+    ...(ownsPresentation
+      ? applyPresentation(sessionId)
       : current.applyPhase === "starting"
         ? current.activeSessionId !== sessionId
           ? applyPresentation(current.activeSessionId)
@@ -2384,13 +2443,15 @@ export async function applyApproved(confirmed?: ConfirmationBinding): Promise<vo
           reapprovalPrompt: null,
         }
       : {}),
-    ...(ownsPresentation ? {
-      candidateVerdict: { runId: applied.runId, report: applied.checks },
-      head: applied.runId,
-      historySelected: applied.runId,
-      inverseProof: null,
-      showOriginal: false,
-    } : {}),
+    ...(ownsPresentation
+      ? {
+          candidateVerdict: { runId: applied.runId, report: applied.checks },
+          head: applied.runId,
+          historySelected: applied.runId,
+          inverseProof: null,
+          showOriginal: false,
+        }
+      : {}),
   });
   if (ownsQueue && typeof markExternalPlanDismissed === "function") {
     markExternalPlanDismissed(sessionId, plan.planId);
@@ -2407,7 +2468,12 @@ export async function applyApproved(confirmed?: ConfirmationBinding): Promise<vo
   if (ownsPresentation && typeof loadHeadTexts === "function") {
     await loadHeadTexts(sessionId, applied.runId);
   }
-  if (!ownsPresentation || getState().activeSessionId !== sessionId || getState().head !== applied.runId) return;
+  if (
+    !ownsPresentation ||
+    getState().activeSessionId !== sessionId ||
+    getState().head !== applied.runId
+  )
+    return;
   if (reversed) await verifyReversal(applied.runId, reversed);
   if (getState().activeSessionId === sessionId && getState().head === applied.runId) {
     const revNum =
@@ -2418,9 +2484,9 @@ export async function applyApproved(confirmed?: ConfirmationBinding): Promise<vo
         .findIndex((c) => c.runId === applied.runId) + 1;
     showToast(
       revNum > 0
-        ? (uiVariant() === "v2"
+        ? uiVariant() === "v2"
           ? WP4.t("wp4_applied_status", getState().language, [revNum])
-          : t("apply_done_toast", getState().language, [revNum]))
+          : t("apply_done_toast", getState().language, [revNum])
         : t("review_applied_ok", getState().language),
       2200,
     );
@@ -2567,7 +2633,8 @@ export async function approveAndApplyFromDialog(
   const broken = (): ConfirmationBreak | null => {
     const state = getState();
     const guard = typeof getReviewGuardSummary === "function" ? getReviewGuardSummary() : null;
-    const guardAcks = guard && guard.planId === confirmed.planId ? requiredGuardAcks(guard).total : 0;
+    const guardAcks =
+      guard && guard.planId === confirmed.planId ? requiredGuardAcks(guard).total : 0;
     if (guard && diffDigestBreaks(guard, confirmed)) return "diff_mismatch";
     return confirmationBreak(confirmed, state, requiredAcknowledgements(state.draft, guardAcks));
   };
@@ -2614,7 +2681,11 @@ export async function approveAndApplyFromDialog(
     const confirmationToken = await takeSheetConfirmation(confirmed);
     why = broken();
     if (why) return stop(why);
-    await resolveApprovalDecision("approved", approver, null, { confirmed, autoApply: false, confirmationToken });
+    await resolveApprovalDecision("approved", approver, null, {
+      confirmed,
+      autoApply: false,
+      confirmationToken,
+    });
     why = broken();
     if (why) return stop(why);
   }
@@ -2639,7 +2710,10 @@ const THEME_STORAGE_KEY = "rigorloom.theme";
 
 export function effectiveTheme(theme = getState().theme): "light" | "dark" {
   if (theme === "light" || theme === "dark") return theme;
-  if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches
+  ) {
     return "dark";
   }
   return "light";
@@ -2691,13 +2765,15 @@ export async function refreshGuardDiff(overrides?: {
   afterText?: string | null;
 }): Promise<GuardDiffResult | null> {
   const state = getState();
-  const useDirect =
-    overrides?.beforeText !== undefined && overrides?.afterText !== undefined;
-  const sessionId = overrides?.sessionId !== undefined ? overrides.sessionId : state.activeSessionId;
+  const useDirect = overrides?.beforeText !== undefined && overrides?.afterText !== undefined;
+  const sessionId =
+    overrides?.sessionId !== undefined ? overrides.sessionId : state.activeSessionId;
   const planId =
     overrides?.planId !== undefined
       ? overrides.planId
-      : (state.draft.sessionId === sessionId ? state.draft.plan?.planId ?? null : null);
+      : state.draft.sessionId === sessionId
+        ? (state.draft.plan?.planId ?? null)
+        : null;
   const runId =
     overrides?.runId !== undefined
       ? overrides.runId
@@ -2780,10 +2856,7 @@ export async function resolvePipelineGateAction(
     showToast(
       t("toast_gate_resolved", lang, [
         res.gate,
-        t(
-          decision === "approved" ? "gate_decision_approved" : "gate_decision_rejected",
-          lang,
-        ),
+        t(decision === "approved" ? "gate_decision_approved" : "gate_decision_rejected", lang),
       ]),
       2400,
     );
@@ -2818,7 +2891,10 @@ export async function resolveRecovery(): Promise<void> {
     const current = getState();
     const outcome = current.applyOutcomes[sessionId];
     if (outcome?.recovery !== recovery) return;
-    const visible = current.activeSessionId === sessionId && current.recovery === recovery && current.applyPhase !== "starting";
+    const visible =
+      current.activeSessionId === sessionId &&
+      current.recovery === recovery &&
+      current.applyPhase !== "starting";
     setState({
       applyOutcomes: {
         ...current.applyOutcomes,
@@ -2830,7 +2906,7 @@ export async function resolveRecovery(): Promise<void> {
 
   if (!stillOwned()) return;
 
-  let candidates;
+  let candidates: Awaited<ReturnType<typeof rt.candidates>>;
   try {
     candidates = await rt.candidates(sessionId);
   } catch (error) {
@@ -2845,7 +2921,7 @@ export async function resolveRecovery(): Promise<void> {
   if (matches.length !== 1 || !matches[0].runId) return;
   const runId = matches[0].runId;
 
-  let receipt;
+  let receipt: Awaited<ReturnType<typeof rt.readReceipt>>;
   try {
     receipt = await rt.readReceipt(sessionId, runId);
   } catch (error) {
@@ -2883,7 +2959,10 @@ export async function resolveRecovery(): Promise<void> {
   const current = getState();
   const outcome = current.applyOutcomes[sessionId];
   if (outcome?.recovery !== recovery) return;
-  const visible = current.activeSessionId === sessionId && current.recovery === recovery && current.applyPhase !== "starting";
+  const visible =
+    current.activeSessionId === sessionId &&
+    current.recovery === recovery &&
+    current.applyPhase !== "starting";
   const ownsQueue =
     current.draft === draft &&
     draft.sessionId === sessionId &&
@@ -3004,21 +3083,14 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string | null> {
     .join("");
 }
 
-export async function exportApplied(
-  destination?: string,
-  runId?: string,
-): Promise<boolean> {
+export async function exportApplied(destination?: string, runId?: string): Promise<boolean> {
   const state = getState();
   const sessionId = state.activeSessionId;
   // WHICH CANDIDATE LEAVES IS ALWAYS NAMED. `runId` is the 기록 panel's
   // explicit choice; otherwise it is the one this session just applied, and
   // otherwise the head. History does not silently decide what gets written to
   // the operator's disk — the receipt that travels says which run it is.
-  const chosen =
-    runId ??
-    state.applied?.runId ??
-    headCandidate(state)?.runId ??
-    null;
+  const chosen = runId ?? state.applied?.runId ?? headCandidate(state)?.runId ?? null;
   if (!sessionId || !chosen) return false;
   const applied =
     state.applied && state.applied.runId === chosen
@@ -3143,22 +3215,14 @@ const RENDER_DPI = 110;
  * image for this document" is an answer the UI has to draw, and the reason
  * comes from a closed set. So the unavailable state is stored, not thrown.
  */
-export async function renderCurrentPage(
-  page?: number,
-  runId?: string | null,
-): Promise<void> {
+export async function renderCurrentPage(page?: number, runId?: string | null): Promise<void> {
   const state = getState();
   const sessionId = state.activeSessionId;
   if (!sessionId) return;
   const wanted = (page ?? state.page) - 1;
   setState({ renderPhase: "starting", renderError: null });
   try {
-    const render = await rt.renderPage(
-      sessionId,
-      Math.max(0, wanted),
-      RENDER_DPI,
-      runId ?? null,
-    );
+    const render = await rt.renderPage(sessionId, Math.max(0, wanted), RENDER_DPI, runId ?? null);
     setState({ render, renderPhase: "ready", page: Math.max(0, wanted) + 1 });
   } catch (e) {
     setState({ renderPhase: "failed", renderError: rt.asRuntimeError(e) });
@@ -3263,30 +3327,19 @@ export function addressIsEditable(address: GeometryAddress | null | undefined): 
   if (!address || address.kind !== "cell") return false;
   if (address.table == null || address.row == null || address.col == null) return false;
   const state = getState();
-  const inspect = state.activeSessionId
-    ? (state.inspects[state.activeSessionId] ?? null)
-    : null;
+  const inspect = state.activeSessionId ? (state.inspects[state.activeSessionId] ?? null) : null;
   return seatAt(inspect, address.table, address.row, address.col) !== null;
 }
 
 /** How the status bar spells an address. Same vocabulary as 위치. */
-export function addressLabel(
-  address: GeometryAddress,
-  lang = getState().language,
-): string {
+export function addressLabel(address: GeometryAddress, lang = getState().language): string {
   if (address.kind === "cell") {
-    return t("addr_table_cell", lang, [
-      address.table ?? 0,
-      address.row ?? 0,
-      address.col ?? 0,
-    ]);
+    return t("addr_table_cell", lang, [address.table ?? 0, address.row ?? 0, address.col ?? 0]);
   }
   if (address.atPara !== undefined && address.atPara !== null) {
     return t("addr_paragraph", lang, [address.atPara]);
   }
-  return address.text
-    ? t("addr_anchor", lang, [trimRun(address.text, 12)])
-    : t("addr_none", lang);
+  return address.text ? t("addr_anchor", lang, [trimRun(address.text, 12)]) : t("addr_none", lang);
 }
 
 /** Open the seat at an address in the SAME editor a tree click opens. */
@@ -3321,9 +3374,7 @@ export function clickOverlaySeat(seat: GeometrySeat): void {
         targetId: id,
         address,
         derivation: seat.derivation,
-        label: t("overlay_not_editable_cell", getState().language, [
-          addressLabel(address),
-        ]),
+        label: t("overlay_not_editable_cell", getState().language, [addressLabel(address)]),
       },
     });
     return;
@@ -3344,10 +3395,7 @@ export function clickOverlaySeat(seat: GeometrySeat): void {
 }
 
 /** How the runtime found this rectangle, in four words. Status-bar length. */
-export function derivationLabel(
-  derivation: string,
-  lang = getState().language,
-): string {
+export function derivationLabel(derivation: string, lang = getState().language): string {
   switch (derivation) {
     case "cell_borders":
       return t("deriv_cell_borders", lang);
@@ -3373,10 +3421,7 @@ export function derivationLabel(
  * line carries no character boxes, `caret` comes back null and the status bar
  * says the click snapped to the front of the line.
  */
-export async function clickOverlaySpan(
-  span: GeometrySpan,
-  fraction?: number,
-): Promise<void> {
+export async function clickOverlaySpan(span: GeometrySpan, fraction?: number): Promise<void> {
   const id = `span-${span.index}`;
   if (span.confidence === "ambiguous") {
     // T41, surfaced. `engine/scripts/preedit.py:221`: one unscoped key
@@ -3457,13 +3502,15 @@ export async function clickOverlaySpan(
         kind: "not_editable",
         targetId: id,
         address,
-        label: t("overlay_not_editable_cell", getState().language, [
-          addressLabel(address),
-        ]),
+        label: t("overlay_not_editable_cell", getState().language, [addressLabel(address)]),
       },
     });
-    if (address.kind === "cell" && address.table != null && address.row != null &&
-        address.col != null) {
+    if (
+      address.kind === "cell" &&
+      address.table != null &&
+      address.row != null &&
+      address.col != null
+    ) {
       setSelection({ kind: "cell", table: address.table, row: address.row, col: address.col });
     }
     return;
@@ -3529,9 +3576,7 @@ export async function chooseCandidate(address: GeometryAddress): Promise<void> {
         kind: "not_editable",
         targetId: pick?.targetId ?? "candidate",
         address,
-        label: t("overlay_not_editable_cell", getState().language, [
-          addressLabel(address),
-        ]),
+        label: t("overlay_not_editable_cell", getState().language, [addressLabel(address)]),
       },
     });
     return;
@@ -3541,9 +3586,7 @@ export async function chooseCandidate(address: GeometryAddress): Promise<void> {
       kind: "unique",
       targetId: pick?.targetId ?? "candidate",
       address,
-      label: t("overlay_user_selected", getState().language, [
-        addressLabel(address),
-      ]),
+      label: t("overlay_user_selected", getState().language, [addressLabel(address)]),
     },
   });
   openAddress(address);
@@ -3573,10 +3616,7 @@ export async function preparePages(runId?: string | null): Promise<void> {
     setState({
       preparePhase: "ready",
       prepareNote: result.prepared
-        ? t(
-            runId ? "prepare_note_revision_ready" : "prepare_note_original_ready",
-            lang,
-          )
+        ? t(runId ? "prepare_note_revision_ready" : "prepare_note_original_ready", lang)
         : (result.reason ?? t("prepare_note_already_ready", lang)),
     });
     await renderCurrentPage(1, runId ?? null);
@@ -3634,10 +3674,16 @@ const NO_CHANGES: string[] = [];
  */
 export function layoutEcho(s: ReturnType<typeof getState>): LayoutEcho | null {
   const head = headCandidate(s);
-  if (!head?.runId || !s.render?.available) return (echoCache = null);
+  if (!head?.runId || !s.render?.available) {
+    echoCache = null;
+    return null;
+  }
   const rendered = s.render.source ?? { kind: "unknown" };
   // The raster already IS this candidate's. Nothing to say.
-  if (rendered.runId === head.runId) return (echoCache = null);
+  if (rendered.runId === head.runId) {
+    echoCache = null;
+    return null;
+  }
   const changed = s.changedByRun[head.runId] ?? NO_CHANGES;
   const cached = echoCache;
   if (
@@ -3881,10 +3927,7 @@ export async function runCheck(): Promise<void> {
 }
 
 /** Every finding the candidate's own verification report carries. */
-export function verdictFindings(
-  report: VerificationReport,
-  lang = getState().language,
-): Finding[] {
+export function verdictFindings(report: VerificationReport, lang = getState().language): Finding[] {
   const out: Finding[] = [];
   for (const row of report.checks) {
     const state = String(row.state ?? "unknown");
@@ -3933,11 +3976,7 @@ export function collectFindings(
 
   for (const region of inspect.regions.regions) {
     if (region.kind !== "cell" || region.table === undefined) continue;
-    const where = t("finding_where_cell", lang, [
-      region.table,
-      region.row ?? 0,
-      region.col ?? 0,
-    ]);
+    const where = t("finding_where_cell", lang, [region.table, region.row ?? 0, region.col ?? 0]);
     const selection = {
       kind: "cell" as const,
       table: region.table,
@@ -4003,11 +4042,7 @@ export function collectFindings(
   }
 
   for (const target of inspect.summary.scriptAnomalyTargets) {
-    const where = t("finding_where_cell", lang, [
-      target.table,
-      target.addr.row,
-      target.addr.col,
-    ]);
+    const where = t("finding_where_cell", lang, [target.table, target.addr.row, target.addr.col]);
     if (out.some((f) => f.where === where && f.code.includes("script"))) continue;
     out.push({
       code: "script_anomaly_target",
@@ -4083,14 +4118,9 @@ export async function copySelection(): Promise<boolean> {
         ?.cells.find((c) => c.addr.row === selection.row && c.addr.col === selection.col)
         ?.textPreview ??
       null;
-    label = t("finding_where_cell", lang, [
-      selection.table,
-      selection.row,
-      selection.col,
-    ]);
+    label = t("finding_where_cell", lang, [selection.table, selection.row, selection.col]);
   } else if (selection.kind === "paragraph") {
-    text =
-      inspect?.graph.paragraphs.find((p) => p.at_para === selection.atPara)?.text ?? null;
+    text = inspect?.graph.paragraphs.find((p) => p.at_para === selection.atPara)?.text ?? null;
     label = t("addr_paragraph", lang, [selection.atPara]);
   }
 
@@ -4429,12 +4459,11 @@ export async function probeProvider(): Promise<boolean> {
       setState({
         probePhase: "failed",
         providerProfile: null,
-        probeError:
-          (outcome.payload.error as RuntimeError | undefined) ?? {
-            code: "capabilities_failed",
-            message: t("err_agent_host_exit", state.language, [outcome.exitCode]),
-            detail: outcome.stderr,
-          },
+        probeError: (outcome.payload.error as RuntimeError | undefined) ?? {
+          code: "capabilities_failed",
+          message: t("err_agent_host_exit", state.language, [outcome.exitCode]),
+          detail: outcome.stderr,
+        },
       });
       return false;
     }
@@ -4494,10 +4523,7 @@ async function adoptAgentPlan(
     };
   }
   const hasMultiOpContext = authoritative.ops.some(
-    (op) =>
-      op.kind === "set_run" ||
-      op.kind === "replace_at_cell" ||
-      op.kind === "delete_guides",
+    (op) => op.kind === "set_run" || op.kind === "replace_at_cell" || op.kind === "delete_guides",
   );
   let ops: QueuedOp[];
   if (hasMultiOpContext) {
@@ -4519,10 +4545,7 @@ async function adoptAgentPlan(
     };
     const beforeCellRun = (table: number, row: number, col: number, run?: number): string => {
       const match = baseCellRegions.find(
-        (r) =>
-          (r.table ?? 0) === table &&
-          r.addr?.row === row &&
-          r.addr?.col === col,
+        (r) => (r.table ?? 0) === table && r.addr?.row === row && r.addr?.col === col,
       );
       if (run !== undefined && match?.runs) {
         const hit = match.runs.find((r) => r.index === run);
@@ -4533,9 +4556,8 @@ async function adoptAgentPlan(
     const guideSummary = (): string => {
       const lang = getState().language ?? "ko";
       const guideCells =
-        inspect?.graph.tables.flatMap((t) =>
-          t.cells.filter((c) => c.classification === "guide"),
-        ) ?? [];
+        inspect?.graph.tables.flatMap((t) => t.cells.filter((c) => c.classification === "guide")) ??
+        [];
       if (guideCells.length === 0) return t("agent_guide_summary_empty", lang);
       const preview = guideCells
         .map((c) => c.textPreview?.trim())
@@ -4906,7 +4928,10 @@ export async function toggleLanguage(): Promise<void> {
 
 export function navigateScreen(screen: ScreenId): void {
   const state = getState();
-  if ((screen === "review" || screen === "fill" || screen === "history") && !state.activeSessionId) {
+  if (
+    (screen === "review" || screen === "fill" || screen === "history") &&
+    !state.activeSessionId
+  ) {
     setState({ screen: "open" });
     return;
   }
@@ -4999,9 +5024,7 @@ export async function switchWorkspaceRoot(
         ok: false,
         error: {
           code: "runtime_start_failed",
-          message:
-            status?.failure ??
-            t("err_workspace_start_failed", getState().language),
+          message: status?.failure ?? t("err_workspace_start_failed", getState().language),
         },
       };
     }
@@ -5047,10 +5070,7 @@ export async function switchWorkspaceRoot(
       renderError: null,
       geometry: null,
     });
-    const [caps] = await Promise.all([
-      rt.capabilities().catch(() => null),
-      refreshSessions(),
-    ]);
+    const [caps] = await Promise.all([rt.capabilities().catch(() => null), refreshSessions()]);
     if (caps) setState({ capabilities: caps });
     showToast(t("settings_folder_changed", getState().language), 2200);
     return { ok: true, error: null };
@@ -5216,4 +5236,3 @@ export async function adoptExternalPlan(
   inFlightExternalAdopt = entry;
   return run;
 }
-

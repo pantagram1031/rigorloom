@@ -291,10 +291,7 @@ function OperatorAgentTab({ language }: { language: UiLanguage }) {
         <p className="tiny">{t("operator_host_boundary_note", language)}</p>
         <p className="tiny" data-testid="operator-session-summary">
           {session
-            ? t("operator_session_summary", language, [
-                session.source.name,
-                candidates.length,
-              ])
+            ? t("operator_session_summary", language, [session.source.name, candidates.length])
             : t("operator_no_open_doc", language)}
           {inspect ? ` (${inspect.summary.fillTargetCount})` : ""}
         </p>
@@ -436,13 +433,7 @@ function OperatorEventsTab({ language }: { language: UiLanguage }) {
   );
 }
 
-function OperatorCredentialsTab({
-  open,
-  language,
-}: {
-  open: boolean;
-  language: UiLanguage;
-}) {
+function OperatorCredentialsTab({ open, language }: { open: boolean; language: UiLanguage }) {
   const saved = useWorkspace((s) => s.provider);
   const profile = useWorkspace((s) => s.providerProfile);
   const probePhase = useWorkspace((s) => s.probePhase);
@@ -463,6 +454,7 @@ function OperatorCredentialsTab({
     setDraft(saved);
   }, [saved]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-read agent host config when credential state or saved settings change
   useEffect(() => {
     if (!open || draft.provider === "mock") {
       setConfig(null);
@@ -492,9 +484,7 @@ function OperatorCredentialsTab({
 
   const verdictKey = profile ? credentialVerdict(profile) : "missing";
   const verdictVocab = CRED_VERDICT_KEYS[verdictKey] ?? "operator_cred_missing";
-  const ownershipVocab = profile
-    ? OWNERSHIP_KEYS[profile.authOwnership]
-    : undefined;
+  const ownershipVocab = profile ? OWNERSHIP_KEYS[profile.authOwnership] : undefined;
 
   return (
     <div className="settings settings-embedded" data-testid="settings">
@@ -506,6 +496,7 @@ function OperatorCredentialsTab({
           aria-label={t("operator_provider_heading", language)}
         >
           {PROVIDERS.map((row) => (
+            // biome-ignore lint/a11y/useSemanticElements: provider selector uses ARIA button[role=radio] pattern
             <button
               key={row.id}
               type="button"
@@ -530,9 +521,7 @@ function OperatorCredentialsTab({
             <select
               data-testid="mock-scenario"
               value={draft.scenario}
-              onChange={(e) =>
-                void applySettings({ ...draft, scenario: e.target.value })
-              }
+              onChange={(e) => void applySettings({ ...draft, scenario: e.target.value })}
             >
               {MOCK_SCENARIOS.map((row) => (
                 <option key={row.id} value={row.id}>
@@ -641,9 +630,7 @@ function OperatorCredentialsTab({
         >
           {t("operator_save_settings", language)}
         </button>
-        {dirty ? (
-          <span className="tiny">{t("operator_settings_dirty", language)}</span>
-        ) : null}
+        {dirty ? <span className="tiny">{t("operator_settings_dirty", language)}</span> : null}
       </div>
 
       <section className="section" data-testid="settings-credential">
@@ -652,10 +639,7 @@ function OperatorCredentialsTab({
         <p className="tiny" data-testid="credential-status">
           {`${t("operator_credential_status_label", language)}: `}
           {credential?.state === "present"
-            ? t("operator_credential_stored", language, [
-                credential.key,
-                credential.bytes ?? 0,
-              ])
+            ? t("operator_credential_stored", language, [credential.key, credential.bytes ?? 0])
             : t("operator_credential_absent", language, [
                 key ?? t("operator_credential_unnamed", language),
               ])}

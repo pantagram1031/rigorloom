@@ -34,7 +34,13 @@ import {
   type Decision,
   type TickId,
 } from "../model/changes";
-import { canvas, getCanvasSlice, recordCanvasDecisions, restoreCanvasDecision, setCanvasSlice } from "../canvas/controller";
+import {
+  canvas,
+  getCanvasSlice,
+  recordCanvasDecisions,
+  restoreCanvasDecision,
+  setCanvasSlice,
+} from "../canvas/controller";
 import { showRightTab } from "../shell/bindings";
 import { docLayout } from "../shell/shellState";
 import { getState, headCandidate, showToast, subscribeWorkspace } from "../store";
@@ -72,7 +78,9 @@ function focusSelectedRow(itemId: string): void {
   requestAnimationFrame(() => {
     const list = document.querySelector('[data-testid="change-list"]');
     if (!list?.contains(document.activeElement) && document.activeElement !== document.body) return;
-    list?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(itemId)}"] .rp-row-head`)?.focus({ preventScroll: true });
+    list
+      ?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(itemId)}"] .rp-row-head`)
+      ?.focus({ preventScroll: true });
   });
 }
 
@@ -124,7 +132,10 @@ export function undoDecision(): boolean {
 export function acceptAll(): boolean {
   const v = view();
   if (!canDecide(v)) return false;
-  recordCanvasDecisions(v!.items.filter((item) => item.decision === "pending"), "accepted");
+  recordCanvasDecisions(
+    v!.items.filter((item) => item.decision === "pending"),
+    "accepted",
+  );
   return true;
 }
 
@@ -166,7 +177,13 @@ export function closeApproval(): void {
   const phase = panelSlice.get(d).confirmPhase;
   if (phase !== "idle" && phase !== "failed") return;
   clearSheetConfirmation();
-  panelSlice.set(d, { sheetOpen: false, sheetFor: null, ticks: [], confirmPhase: "idle", confirmError: null });
+  panelSlice.set(d, {
+    sheetOpen: false,
+    sheetFor: null,
+    ticks: [],
+    confirmPhase: "idle",
+    confirmError: null,
+  });
 }
 
 /**
@@ -190,11 +207,13 @@ export function toggleTick(tick: TickId): void {
 }
 
 /** Wait for the pruned plan's own guard and require the same reviewed changes. */
-async function prunedReviewMatches(confirmed: ConfirmationBinding, reviewed: ChangeSetView): Promise<boolean> {
+async function prunedReviewMatches(
+  confirmed: ConfirmationBinding,
+  reviewed: ChangeSetView,
+): Promise<boolean> {
   const accepted = reviewed.items.filter((item) => item.decision === "accepted");
-  const contents = (items: ChangeSetView["items"]) => JSON.stringify(
-    items.map(({ id, contentHash, guard }) => [id, contentHash, guard]),
-  );
+  const contents = (items: ChangeSetView["items"]) =>
+    JSON.stringify(items.map(({ id, contentHash, guard }) => [id, contentHash, guard]));
   return new Promise((resolve) => {
     const finish = (matches: boolean) => {
       clearTimeout(timeout);
@@ -204,20 +223,35 @@ async function prunedReviewMatches(confirmed: ConfirmationBinding, reviewed: Cha
     };
     const check = () => {
       const live = captureConfirmation(getState(), []);
-      if (!live || live.sessionId !== confirmed.sessionId || live.planId !== confirmed.planId ||
-        live.planHash !== confirmed.planHash || live.baseDigest !== confirmed.baseDigest ||
-        live.baseRunId !== confirmed.baseRunId) {
+      if (
+        !live ||
+        live.sessionId !== confirmed.sessionId ||
+        live.planId !== confirmed.planId ||
+        live.planHash !== confirmed.planHash ||
+        live.baseDigest !== confirmed.baseDigest ||
+        live.baseRunId !== confirmed.baseRunId
+      ) {
         finish(false);
         return;
       }
 
       const current = latestView(confirmed.sessionId);
       if (!current || !matchesRenderedPlan(confirmed, current) || current.checking) return;
-      finish(!current.stale && !current.failureCode && gateState(current).block?.kind !== "diff_mismatch" &&
-        contents(current.items) === contents(accepted) &&
-        (current.untied ?? []).every((row) => reviewed.untied?.some((old) =>
-          old.paragraph === row.paragraph && old.before === row.before && old.after === row.after)) &&
-        requiredTicks(current).every((tick) => requiredTicks(reviewed).includes(tick)));
+      finish(
+        !current.stale &&
+          !current.failureCode &&
+          gateState(current).block?.kind !== "diff_mismatch" &&
+          contents(current.items) === contents(accepted) &&
+          (current.untied ?? []).every((row) =>
+            reviewed.untied?.some(
+              (old) =>
+                old.paragraph === row.paragraph &&
+                old.before === row.before &&
+                old.after === row.after,
+            ),
+          ) &&
+          requiredTicks(current).every((tick) => requiredTicks(reviewed).includes(tick)),
+      );
     };
     // The store invalidates the binding immediately. The panel publishes its
     // projection after rendering the guard summary for the replacement plan.
@@ -232,13 +266,20 @@ function matchesRenderedPlan(
   binding: NonNullable<ReturnType<typeof captureConfirmation>>,
   view: ChangeSetView,
 ): boolean {
-  return binding.planId === view.id && binding.planHash === view.planHash &&
-    binding.baseDigest === view.base.sha256 && binding.baseRunId === (view.baseRunId ?? null);
+  return (
+    binding.planId === view.id &&
+    binding.planHash === view.planHash &&
+    binding.baseDigest === view.base.sha256 &&
+    binding.baseRunId === (view.baseRunId ?? null)
+  );
 }
 
 /** The acknowledgement keys the trust gate knows, from the sheet's ticks. */
 function acknowledgementsFor(ticks: readonly TickId[]): string[] {
-  return [...(ticks.includes("facts") ? ["changed_facts"] : []), ...(ticks.includes("test") ? ["mock"] : [])];
+  return [
+    ...(ticks.includes("facts") ? ["changed_facts"] : []),
+    ...(ticks.includes("test") ? ["mock"] : []),
+  ];
 }
 
 /**
@@ -288,17 +329,22 @@ export async function confirmApproval(): Promise<boolean> {
   } as const;
   const fail = (): false => {
     // A broken binding asks for a fresh confirmation: the ticks clear.
-    panelSlice.set(d, { confirmPhase: "failed", confirmError: tp("wp4_apply_failed", lang()), ticks: [] });
+    panelSlice.set(d, {
+      confirmPhase: "failed",
+      confirmError: tp("wp4_apply_failed", lang()),
+      ticks: [],
+    });
     if (doc() === d) prepareConfirmation();
     return false;
   };
-  if (seen.length !== accepted.size || seen.length + drop.length !== live.draft.ops.length) return fail();
+  if (seen.length !== accepted.size || seen.length + drop.length !== live.draft.ops.length)
+    return fail();
 
   try {
     let confirmed = shown;
     if (drop.length > 0) {
       panelSlice.set(d, { confirmPhase: "pruning", confirmError: null });
-      if (!await removeReviewOps(live.draft, new Set(drop))) return fail();
+      if (!(await removeReviewOps(live.draft, new Set(drop)))) return fail();
       // The re-proposed plan has a new hash; it is bound again only if it is
       // the same document on the same base holding exactly what was accepted.
       const next = captureConfirmation(getState(), acknowledgements);
@@ -311,7 +357,7 @@ export async function confirmApproval(): Promise<boolean> {
         return fail();
       }
       confirmed = next;
-      if (!await prunedReviewMatches(confirmed, v)) return fail();
+      if (!(await prunedReviewMatches(confirmed, v))) return fail();
     }
     const s = getState();
     if (
@@ -337,8 +383,12 @@ export async function confirmApproval(): Promise<boolean> {
         ticks: [],
         filter: "all",
         applied: {
-          revision, runId: outcome.applied.runId, planHash: confirmed.planHash, baseDigest: confirmed.baseDigest,
-          atUtc: new Date().toISOString(), ...record,
+          revision,
+          runId: outcome.applied.runId,
+          planHash: confirmed.planHash,
+          baseDigest: confirmed.baseDigest,
+          atUtc: new Date().toISOString(),
+          ...record,
         },
         returned: null,
       });
@@ -378,10 +428,15 @@ export async function returnProposal(reason: string, requestAgain = false): Prom
   }
   // 내 입력 rows stay; agent rows leave the active set.
   const remove = new Set(v.items.filter((it) => it.source !== "user").map((it) => it.id));
-  if (!await removeReviewOps(s.draft, remove)) return false;
+  if (!(await removeReviewOps(s.draft, remove))) return false;
   panelSlice.set(d, {
     returnOpen: false,
-    returned: { count, reason: reason.trim(), atUtc: new Date().toISOString(), requested: requestAgain },
+    returned: {
+      count,
+      reason: reason.trim(),
+      atUtc: new Date().toISOString(),
+      requested: requestAgain,
+    },
   });
   if (requestAgain && reason.trim() && getState().activeSessionId === d) {
     await sendInstruction(reason.trim());
@@ -424,7 +479,10 @@ export function focusComposer(): void {
   const tab = docLayout.get(doc()).rightTab;
   showRightTab(tab === "checks" ? "agent" : tab);
   if (typeof document === "undefined") return;
-  setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus(), 0);
+  setTimeout(
+    () => document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]')?.focus(),
+    0,
+  );
 }
 
 export function clearContext(): void {
@@ -443,6 +501,8 @@ export async function runStyleCheck(): Promise<void> {
     panelSlice.set(d, { style: { phase: "ready", findings: result.findings, error: null } });
   } catch (e) {
     const err = e as { code?: string };
-    panelSlice.set(d, { style: { phase: "failed", findings: [], error: err?.code ?? "style_unavailable" } });
+    panelSlice.set(d, {
+      style: { phase: "failed", findings: [], error: err?.code ?? "style_unavailable" },
+    });
   }
 }

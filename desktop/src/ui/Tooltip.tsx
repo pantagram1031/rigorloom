@@ -39,6 +39,7 @@ export function Tooltip({
   };
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: tooltip anchor delegates hover/focus/Escape from its interactive child
     <span
       className={`rl-tooltip-anchor ${className}`.trim()}
       aria-describedby={visible ? tooltipId : undefined}

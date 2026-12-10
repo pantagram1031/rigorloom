@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  type HTMLAttributes,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 
 import { isImeComposing, principleAttributes } from "./attributes";
 

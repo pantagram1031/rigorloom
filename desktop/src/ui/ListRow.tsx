@@ -1,9 +1,4 @@
-import {
-  forwardRef,
-  type HTMLAttributes,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { forwardRef, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 
 import { isImeComposing, principleAttributes, type DataSource } from "./attributes";
 
@@ -93,6 +88,8 @@ export const ListRow = forwardRef<HTMLDivElement, ListRowProps>(function ListRow
   };
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: role is dynamically assigned when interactive
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-selected is forwarded for listbox/treeitem callers
     <div
       ref={ref}
       role={interactive ? "button" : rest.role}

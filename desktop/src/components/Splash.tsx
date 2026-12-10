@@ -44,6 +44,7 @@ export function Splash({
   }, [onDone, frozen]);
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: splash screen allows click-to-dismiss while auto-advancing
     <div
       className={`splash${leaving ? " leaving" : ""}`}
       data-testid="splash"

@@ -41,9 +41,8 @@ export function collapseFormGuideLabel(raw: string): string {
   if (/^[\uAC00-\uD7A3] [\uAC00-\uD7A3]$/.test(norm)) {
     return norm.replace(/ /g, "");
   }
-  return norm.replace(
-    /(?:^|(?<=\s))[\uAC00-\uD7A3](?: [\uAC00-\uD7A3]){2,}(?=$|\s)/g,
-    (segment) => segment.replace(/ /g, ""),
+  return norm.replace(/(?:^|(?<=\s))[\uAC00-\uD7A3](?: [\uAC00-\uD7A3]){2,}(?=$|\s)/g, (segment) =>
+    segment.replace(/ /g, ""),
   );
 }
 
@@ -55,7 +54,11 @@ export function collapseFormGuideLabel(raw: string): string {
  */
 export function labelFromCellText(raw: string): string {
   const noSlots = raw.replace(/[(（]\s*[)）]/g, "  ").replace(/\[\s*\]/g, "  ");
-  const first = noSlots.split(/\s{2,}/).map((part) => part.trim()).find(Boolean) ?? "";
+  const first =
+    noSlots
+      .split(/\s{2,}/)
+      .map((part) => part.trim())
+      .find(Boolean) ?? "";
   return collapseFormGuideLabel(first.replace(/[(（[]\s*$/, "")).trim();
 }
 
@@ -75,12 +78,13 @@ function collectQuotedTerms(text: string, out: Set<string>): void {
   if (!text) return;
   for (const baseRe of QUOTED_PATTERNS) {
     const re = new RegExp(baseRe.source, baseRe.flags);
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(text)) !== null) {
+    let match = re.exec(text);
+    while (match !== null) {
       const stripped = match[1].replace(/\s+/g, "");
       if (stripped.length > 0) {
         out.add(stripped);
       }
+      match = re.exec(text);
     }
   }
 }
@@ -335,8 +339,7 @@ export function deriveCellFieldLabel(
   blankOrdinal?: number,
 ): string {
   const table =
-    inspect?.graph.tables.find((tbl) => tbl.index === tableIdx) ??
-    inspect?.graph.tables[tableIdx];
+    inspect?.graph.tables.find((tbl) => tbl.index === tableIdx) ?? inspect?.graph.tables[tableIdx];
 
   if (table) {
     const editor = uiVariant() === "v2";
@@ -351,13 +354,20 @@ export function deriveCellFieldLabel(
       //    `전화번호(   )`, `검토자 직위(직급) 서명`, the paper-size line) is
       //    named by them, never by a neighbour or the row above it.
       const ownCell = byPos.get(`${row}:${col}`);
-      const ownText = ownCell ? readCellText(table.index, ownCell, texts) ?? "" : "";
+      const ownText = ownCell ? (readCellText(table.index, ownCell, texts) ?? "") : "";
       let ownLabel =
-        ownCell && ownCell.classification === "static" && !isCompositeHeaderCell(table.index, ownCell, texts, inspect)
+        ownCell &&
+        ownCell.classification === "static" &&
+        !isCompositeHeaderCell(table.index, ownCell, texts, inspect)
           ? labelFromCellText(ownText)
           : "";
       // A guide or instruction line (`비고(이 난은 …)`) is named by its heading word.
-      if (ownCell && !ownLabel && ownCell.classification !== "fill_target" && ownCell.classification !== "spacer") {
+      if (
+        ownCell &&
+        !ownLabel &&
+        ownCell.classification !== "fill_target" &&
+        ownCell.classification !== "spacer"
+      ) {
         const head = ownText.split(/[(（]/)[0].replace(/\s+/g, " ").trim();
         if (head && Array.from(head).length <= 10) ownLabel = head;
       }
@@ -449,8 +459,7 @@ export function deriveOpFieldLabel(
 ): string {
   const params = ("params" in op && op.params ? op.params : {}) as Record<string, unknown>;
   const addr = (params.addr ?? null) as { row?: unknown; col?: unknown } | null;
-  const tableIdx =
-    ("table" in op ? asInt(op.table) : null) ?? asInt(params.table) ?? 0;
+  const tableIdx = ("table" in op ? asInt(op.table) : null) ?? asInt(params.table) ?? 0;
   const row = ("row" in op ? asInt(op.row) : null) ?? asInt(params.row) ?? asInt(addr?.row);
   const col = ("col" in op ? asInt(op.col) : null) ?? asInt(params.col) ?? asInt(addr?.col);
 
@@ -466,9 +475,7 @@ export function deriveOpFieldLabel(
   }
 
   const atPara =
-    ("atPara" in op ? asInt(op.atPara) : null) ??
-    asInt(params.at_para) ??
-    asInt(params.atPara);
+    ("atPara" in op ? asInt(op.atPara) : null) ?? asInt(params.at_para) ?? asInt(params.atPara);
   if (atPara !== null) {
     const para = inspect?.graph.paragraphs.find((p) => p.at_para === atPara);
     const snippet = cleanLabel(para?.text);
@@ -545,10 +552,7 @@ export function disambiguateBlankLabels<T extends { baseLabel: string }>(
  * Check whether a cell text matches a form slot placeholder (used to expose
  * fillable form slots in addition to `fill_target` regions).
  */
-export function isSlotPlaceholderText(
-  text: string,
-  formCtx: FormInstructionContext,
-): boolean {
+export function isSlotPlaceholderText(text: string, formCtx: FormInstructionContext): boolean {
   const collapsed = collapseFormGuideLabel(text);
   const compact = collapsed.replace(/\s+/g, "");
   if (!compact) return false;

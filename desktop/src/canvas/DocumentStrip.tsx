@@ -22,9 +22,10 @@ export function useCanvasBaseName(): string {
   return useWorkspace((s) => {
     const session = activeSession(s);
     const head = headCandidate(s);
-    const index = session && head
-      ? (s.candidates[session.sessionId] ?? []).findIndex((c) => c.runId === head.runId)
-      : -1;
+    const index =
+      session && head
+        ? (s.candidates[session.sessionId] ?? []).findIndex((c) => c.runId === head.runId)
+        : -1;
     return index >= 0
       ? wp3t("canvas_view_base_revision", s.language, [index + 1])
       : wp3t("canvas_view_base_source", s.language);
@@ -37,7 +38,8 @@ export function DocumentStripStart() {
   const baseName = useCanvasBaseName();
   const count = draft.ops.length;
   const { rasterSource } = useCanvasSlice();
-  const stale = draft.validation?.stale ||
+  const stale =
+    draft.validation?.stale ||
     (draft.plan && draft.boundSha256 && draft.plan.boundSha256 !== draft.boundSha256);
   const subjectText = count
     ? wp3t(stale ? "canvas_strip_stale" : "canvas_strip_breadcrumb", language, [baseName, count])
@@ -45,13 +47,20 @@ export function DocumentStripStart() {
 
   return (
     <div className="rl-strip-left" data-testid="doc-strip">
-      <span className="rl-strip-version" data-testid="strip-version">{subjectText}</span>
-      <span className="rl-strip-source" data-testid="page-source"
-        data-page-source={rasterSource ?? "projection"}>
+      <span className="rl-strip-version" data-testid="strip-version">
+        {subjectText}
+      </span>
+      <span
+        className="rl-strip-source"
+        data-testid="page-source"
+        data-page-source={rasterSource ?? "projection"}
+      >
         {wp3t(rasterSource ? SOURCE_COPY[rasterSource] : "page_source_projection", language)}
       </span>
       {rasterSource !== "engine" ? (
-        <span className="rl-strip-grade" data-testid="strip-grade">{wp3t("canvas_grade_preview", language)}</span>
+        <span className="rl-strip-grade" data-testid="strip-grade">
+          {wp3t("canvas_grade_preview", language)}
+        </span>
       ) : null}
     </div>
   );
@@ -62,7 +71,7 @@ export function DocumentStrip({ sessionId }: SlotProps) {
   const exporting = useWorkspace((s) => s.exportPhase === "starting");
   const exportRunId = useWorkspace((s) => {
     if (!sessionId || s.activeSessionId !== sessionId) return null;
-    return s.applied?.sessionId === sessionId ? s.applied.runId : headCandidate(s)?.runId ?? null;
+    return s.applied?.sessionId === sessionId ? s.applied.runId : (headCandidate(s)?.runId ?? null);
   });
   const texts = useWorkspace(activeDisplayText);
   const textMap = useMemo(() => buildRegionTextMap(texts), [texts]);

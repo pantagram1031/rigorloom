@@ -140,11 +140,7 @@ function coverRuns(runs: RunRecord[]): RunCover[] {
   return covers;
 }
 
-function hitOnCover(
-  cover: RunCover,
-  spanStart: number,
-  spanEnd: number,
-): RunLocateResult {
+function hitOnCover(cover: RunCover, spanStart: number, spanEnd: number): RunLocateResult {
   const rangeStart = Math.max(0, spanStart - cover.joinedStart);
   const rangeEnd = Math.min(cover.runText.length, spanEnd - cover.joinedStart);
   if (isUtf16Split(cover.runText, rangeStart) || isUtf16Split(cover.runText, rangeEnd)) {
@@ -297,7 +293,11 @@ function pickCoverAtCaret(
   return { kind: "hit", cover };
 }
 
-export function fieldTextForRunEdit(before: string, rangeStart?: number, rangeEnd?: number): string {
+export function fieldTextForRunEdit(
+  before: string,
+  rangeStart?: number,
+  rangeEnd?: number,
+): string {
   if (rangeStart == null || rangeEnd == null) return before;
   return utf16Slice(before, rangeStart, rangeEnd);
 }
@@ -326,14 +326,22 @@ export function resolveCellRunEdit(
   runs: readonly RunRecord[],
 ): CellRunEdit {
   const texts = runs.map((run) => run.text ?? "");
-  if (runs.length < 2 || before.includes("\n") || after.includes("\n") || texts.join("") !== before) {
+  if (
+    runs.length < 2 ||
+    before.includes("\n") ||
+    after.includes("\n") ||
+    texts.join("") !== before
+  ) {
     return { kind: "none" };
   }
   const max = Math.min(before.length, after.length);
   let prefix = 0;
   while (prefix < max && before[prefix] === after[prefix]) prefix += 1;
   let suffix = 0;
-  while (suffix < max - prefix && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) {
+  while (
+    suffix < max - prefix &&
+    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+  ) {
     suffix += 1;
   }
   const start = prefix;
@@ -344,9 +352,10 @@ export function resolveCellRunEdit(
     offset += text.length;
     return bound;
   });
-  let index = start === end
-    ? bounds.findIndex((bound) => bound.start < start && start < bound.end)
-    : bounds.findIndex((bound) => bound.start <= start && end <= bound.end);
+  let index =
+    start === end
+      ? bounds.findIndex((bound) => bound.start < start && start < bound.end)
+      : bounds.findIndex((bound) => bound.start <= start && end <= bound.end);
   if (index < 0 && start === end) {
     index = bounds.findIndex((bound) => bound.end === start && bound.end > bound.start);
     if (index < 0) index = bounds.findIndex((bound) => bound.start === start);
@@ -354,7 +363,9 @@ export function resolveCellRunEdit(
   if (index < 0) return { kind: "cross_run" };
   const bound = bounds[index];
   const runText = texts[index];
-  const text = runText.slice(0, start - bound.start) + after.slice(start, after.length - suffix) +
+  const text =
+    runText.slice(0, start - bound.start) +
+    after.slice(start, after.length - suffix) +
     runText.slice(end - bound.start);
   return { kind: "run", run: runs[index].index, runText, runStart: bound.start, text };
 }

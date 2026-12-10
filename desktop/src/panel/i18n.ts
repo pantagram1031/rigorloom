@@ -17,11 +17,13 @@ export function clockTime(iso: string | null | undefined, lang: UiLanguage): str
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const fmt =
-    TIME_FORMATS[lang] ??
-    (TIME_FORMATS[lang] = new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-US", {
+  let fmt = TIME_FORMATS[lang];
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-US", {
       hour: "numeric",
       minute: "2-digit",
-    }));
+    });
+    TIME_FORMATS[lang] = fmt;
+  }
   return fmt.format(date);
 }

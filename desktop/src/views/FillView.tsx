@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import {
   addQueueOp,
@@ -67,9 +60,7 @@ export function FillView() {
   const restoredDraft = useWorkspace((s) => s.restoredDraft);
   const headRevision = useWorkspace((s) => {
     const h = headCandidate(s);
-    return h?.runId && s.activeSessionId
-      ? revisionNumberFor(s, s.activeSessionId, h.runId)
-      : null;
+    return h?.runId && s.activeSessionId ? revisionNumberFor(s, s.activeSessionId, h.runId) : null;
   });
   const draft = useWorkspace((s) => s.draft);
   const inlineEdit = useWorkspace((s) => s.inlineEdit);
@@ -142,7 +133,13 @@ export function FillView() {
 
   // Typed into the queue, or already filled in the head 수정본: both are entries.
   const doneCount = useMemo(
-    () => filledBlankCount(blanks.map((b) => b.key), draft.ops, sourceTexts, headTexts),
+    () =>
+      filledBlankCount(
+        blanks.map((b) => b.key),
+        draft.ops,
+        sourceTexts,
+        headTexts,
+      ),
     [draft.ops, blanks, sourceTexts, headTexts],
   );
 
@@ -170,18 +167,14 @@ export function FillView() {
   }, [redoStack.length]);
 
   // Keep inspector text input synced when changing blank selection or queue ops.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-sync inspector input when queued draft.ops changes
   useEffect(() => {
     if (!selectedBlank) {
       setInspectorValue("");
       setInspectorMultiline(false);
       return;
     }
-    const queued = queuedCellOpAt(
-      state,
-      selectedBlank.table,
-      selectedBlank.row,
-      selectedBlank.col,
-    );
+    const queued = queuedCellOpAt(state, selectedBlank.table, selectedBlank.row, selectedBlank.col);
     const nextVal = queued?.text ?? "";
     setInspectorValue(nextVal);
     setInspectorMultiline(
@@ -193,9 +186,10 @@ export function FillView() {
           nextVal.includes("\n"),
       ),
     );
-  }, [selectedBlank?.key, draft.ops, inlineEdit, state]);
+  }, [selectedBlank, draft.ops, inlineEdit, state]);
 
   // Reset static selection if document switches.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset selection whenever active sessionId changes
   useEffect(() => {
     setSelectedKey(null);
     setSelectedStatic(null);
@@ -209,15 +203,12 @@ export function FillView() {
     }
   }, []);
 
-  const handleSelectBlankCell = useCallback(
-    (table: number, row: number, col: number) => {
-      const key = cellKey(table, row, col);
-      setSelectedStatic(null);
-      setSelectedKey(key);
-      beginEdit(table, row, col);
-    },
-    [],
-  );
+  const handleSelectBlankCell = useCallback((table: number, row: number, col: number) => {
+    const key = cellKey(table, row, col);
+    setSelectedStatic(null);
+    setSelectedKey(key);
+    beginEdit(table, row, col);
+  }, []);
 
   const handleSelectStaticCell = useCallback((cell: GraphCell, tableIdx: number) => {
     cancelEdit();
@@ -237,13 +228,7 @@ export function FillView() {
   );
 
   const handleCycleBlank = useCallback(
-    async (
-      table: number,
-      row: number,
-      col: number,
-      direction: 1 | -1,
-      currentValue: string,
-    ) => {
+    async (table: number, row: number, col: number, direction: 1 | -1, currentValue: string) => {
       if (blanks.length === 0) return;
       const curKey = cellKey(table, row, col);
       const curIdx = blanks.findIndex((b) => b.key === curKey);
@@ -308,8 +293,7 @@ export function FillView() {
     const beforeSample = removalTargets
       .map(
         (target) =>
-          inspect.graph.paragraphs.find((p) => p.para_idx === target.para_idx)?.text?.trim() ??
-          "",
+          inspect.graph.paragraphs.find((p) => p.para_idx === target.para_idx)?.text?.trim() ?? "",
       )
       .filter(Boolean)
       .slice(0, 3)
@@ -365,9 +349,9 @@ export function FillView() {
   const lastRedoOp = redoStack.length > 0 ? redoStack[redoStack.length - 1] : null;
   const lastRedoLabel = lastRedoOp
     ? lastRedoOp.kind === "fill_cell" || lastRedoOp.kind === "replace_at_cell"
-      ? blankFieldLabels[cellKey(lastRedoOp.table, lastRedoOp.row, lastRedoOp.col)] ??
+      ? (blankFieldLabels[cellKey(lastRedoOp.table, lastRedoOp.row, lastRedoOp.col)] ??
         lastRedoOp.before ??
-        t("fill_title", language)
+        t("fill_title", language))
       : t("fill_delete_guides_btn", language)
     : "";
 
@@ -383,7 +367,8 @@ export function FillView() {
     : "";
   const isLongValue = inspectorValue.length >= 40 || inspectorValue.includes("\n");
   const isEditingInPlace =
-    inlineEdit?.kind === "cell" && selectedBlank !== null &&
+    inlineEdit?.kind === "cell" &&
+    selectedBlank !== null &&
     cellKey(inlineEdit.table, inlineEdit.row, inlineEdit.col) === selectedBlank.key;
 
   const entryList = indexedChanges.filter(
@@ -474,9 +459,7 @@ export function FillView() {
               disabled={navigatingToReview}
               onClick={() => void handleGoToReview()}
             >
-              {navigatingToReview
-                ? t("fill_reproposing", language)
-                : t("fill_to_review", language)}
+              {navigatingToReview ? t("fill_reproposing", language) : t("fill_to_review", language)}
             </button>
           </div>
         </div>
@@ -543,7 +526,9 @@ export function FillView() {
               </p>
               <p className="fill-hint">{t("fill_static_current_label", language)}</p>
               <div className="fill-static-preview">
-                {selectedStaticText.trim() ? selectedStaticText : t("fill_previous_blank", language)}
+                {selectedStaticText.trim()
+                  ? selectedStaticText
+                  : t("fill_previous_blank", language)}
               </div>
               <div className="fill-inspector-actions">
                 <button
@@ -676,10 +661,7 @@ export function FillView() {
               ) : null}
 
               <p className="fill-hint">
-                {t(
-                  inspectorMultiline ? "fill_multiline_hint" : "fill_singleline_hint",
-                  language,
-                )}{" "}
+                {t(inspectorMultiline ? "fill_multiline_hint" : "fill_singleline_hint", language)}{" "}
                 {t("fill_escape_hint", language)}
               </p>
 
@@ -758,7 +740,10 @@ export function FillView() {
             </section>
           )}
 
-          <section className="fill-entries-section" aria-label={t("fill_filled_list_header", language)}>
+          <section
+            className="fill-entries-section"
+            aria-label={t("fill_filled_list_header", language)}
+          >
             <div className="fill-entries-head">
               <h2 className="fill-card-title">{t("fill_filled_list_header", language)}</h2>
               <span className="fill-hint">{entryList.length}</span>
@@ -775,8 +760,7 @@ export function FillView() {
                     ? entry.beforeText
                     : t("fill_previous_blank", language);
                   const op = entry.op;
-                  const longEntry =
-                    entry.afterText.length >= 40 || entry.afterText.includes("\n");
+                  const longEntry = entry.afterText.length >= 40 || entry.afterText.includes("\n");
                   return (
                     <li
                       key={entry.opId}

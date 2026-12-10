@@ -36,21 +36,30 @@ export function useIndexedCanvasChanges(
       ? approval.state
       : null;
   const approvalDecision: CanvasChangeDecision | undefined =
-    approvalState === "approved" ? "accepted" : approvalState === "rejected" ? "rejected" : undefined;
+    approvalState === "approved"
+      ? "accepted"
+      : approvalState === "rejected"
+        ? "rejected"
+        : undefined;
 
   const indexed = useMemo(
-    () => inspect && (draft.sessionId === null || draft.sessionId === sessionId)
-      ? buildIndexedChanges(draft, inspect, textMap, language)
-      : [],
+    () =>
+      inspect && (draft.sessionId === null || draft.sessionId === sessionId)
+        ? buildIndexedChanges(draft, inspect, textMap, language)
+        : [],
     [inspect, draft, sessionId, textMap, language],
   );
 
-  const changes = useMemo(() => indexedChangesToCanvasRefs(
-      indexed,
-      planId === draft.plan?.planId ? rowAudits : {},
-      decisions,
-      { isStale, reverses: draft.reverses, plan: draft.plan, approvalDecision },
-  ), [indexed, draft, planId, rowAudits, decisions, isStale, approvalDecision]);
+  const changes = useMemo(
+    () =>
+      indexedChangesToCanvasRefs(
+        indexed,
+        planId === draft.plan?.planId ? rowAudits : {},
+        decisions,
+        { isStale, reverses: draft.reverses, plan: draft.plan, approvalDecision },
+      ),
+    [indexed, draft, planId, rowAudits, decisions, isStale, approvalDecision],
+  );
 
   return { indexed, changes };
 }
@@ -69,15 +78,22 @@ export function indexedChangesToCanvasRefs(
   return changes.map((ch) => {
     const audit = rowAudits[ch.opId];
     const op = ch.op;
-    const isTest = op.provenance === "mock" ||
-      (options.plan?.provenance === "mock" &&
-        (options.plan.mockOps?.includes(op.opId) ?? true));
+    const isTest =
+      op.provenance === "mock" ||
+      (options.plan?.provenance === "mock" && (options.plan.mockOps?.includes(op.opId) ?? true));
     const source = isTest ? "test" : options.reverses ? "revert" : op.origin;
-    const contentHash = hashText(JSON.stringify([
-      source, options.reverses, opSignature(op), ch.beforeText, ch.afterText, op.charPr,
-      op.kind === "fill_cell" ? [op.lines, op.paraPr, op.overwrite] : null,
-      op.kind === "replace_at_cell" ? op.expect : null,
-    ]));
+    const contentHash = hashText(
+      JSON.stringify([
+        source,
+        options.reverses,
+        opSignature(op),
+        ch.beforeText,
+        ch.afterText,
+        op.charPr,
+        op.kind === "fill_cell" ? [op.lines, op.paraPr, op.overwrite] : null,
+        op.kind === "replace_at_cell" ? op.expect : null,
+      ]),
+    );
     const decision = effectiveDecision(
       { source, contentHash, decision: options.approvalDecision ?? defaultDecision(source) },
       decisions[ch.opId],
@@ -122,14 +138,10 @@ export function indexedChangesToCanvasRefs(
       isStale: Boolean(options.isStale),
       cellKey,
       atPara: op.kind === "set_run" ? op.atPara : undefined,
-      run:
-        op.kind === "replace_at_cell" || op.kind === "set_run"
-          ? op.run
-          : undefined,
+      run: op.kind === "replace_at_cell" || op.kind === "set_run" ? op.run : undefined,
       hasFormText: ch.beforeText.trim().length > 0 && op.kind === "replace_at_cell",
       bodyStyleApplied:
-        (op.kind === "fill_cell" || op.kind === "replace_at_cell") &&
-        Boolean(op.charPr),
+        (op.kind === "fill_cell" || op.kind === "replace_at_cell") && Boolean(op.charPr),
     };
   });
 }

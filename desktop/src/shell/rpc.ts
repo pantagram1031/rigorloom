@@ -28,12 +28,25 @@ export async function listWorkspace(path = ""): Promise<WorkspaceListing | null>
     if (!res.ok) return null;
     // rt_workspace (WPS) answers `rootName` and per-entry `relPath`.
     type Raw = { name?: unknown; path?: unknown; relPath?: unknown; kind?: unknown };
-    const body = (await res.json()) as { ok?: boolean; root?: unknown; rootName?: unknown; path?: unknown; entries?: Raw[] };
+    const body = (await res.json()) as {
+      ok?: boolean;
+      root?: unknown;
+      rootName?: unknown;
+      path?: unknown;
+      entries?: Raw[];
+    };
     if (body.ok === false || !Array.isArray(body.entries)) return null;
     const entries: WorkspaceEntry[] = [];
     for (const e of body.entries) {
-      const rel = typeof e?.path === "string" ? e.path : typeof e?.relPath === "string" ? e.relPath : null;
-      if (!e || typeof e.name !== "string" || rel === null || (e.kind !== "dir" && e.kind !== "file")) continue;
+      const rel =
+        typeof e?.path === "string" ? e.path : typeof e?.relPath === "string" ? e.relPath : null;
+      if (
+        !e ||
+        typeof e.name !== "string" ||
+        rel === null ||
+        (e.kind !== "dir" && e.kind !== "file")
+      )
+        continue;
       entries.push({ name: e.name, path: rel, kind: e.kind });
     }
     return {

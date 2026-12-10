@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type MutableRefObject,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from "react";
 
 export interface PageGuidesProps {
   width: number;
@@ -39,7 +34,7 @@ function Ruler({
     (_, i) => i * interval,
   );
   return (
-    <svg ref={svgRef} className={vertical ? "rl-ruler-v" : "rl-ruler-h"}>
+    <svg ref={svgRef} className={vertical ? "rl-ruler-v" : "rl-ruler-h"} aria-hidden="true">
       <g ref={trackRef} className="rl-ruler-track">
         <rect
           className="rl-ruler-body"
@@ -54,11 +49,7 @@ function Ruler({
           const tick = major ? 7 : 3;
           return (
             <g key={mm}>
-              {vertical ? (
-                <path d={`M 0 ${pos} h ${tick}`} />
-              ) : (
-                <path d={`M ${pos} 0 v ${tick}`} />
-              )}
+              {vertical ? <path d={`M 0 ${pos} h ${tick}`} /> : <path d={`M ${pos} 0 v ${tick}`} />}
               {major ? (
                 <text x={vertical ? 7 : pos + 2} y={vertical ? pos + 10 : 15}>
                   {mm / 10}
@@ -92,13 +83,7 @@ export function PageCropMarks({ width, height, zoom, margins }: PageGuidesProps)
   );
 }
 
-export function PageGuides({
-  width,
-  height,
-  zoom,
-  margins,
-  scrollContainerRef,
-}: PageGuidesProps) {
+export function PageGuides({ width, height, zoom, margins, scrollContainerRef }: PageGuidesProps) {
   const hSvgRef = useRef<SVGSVGElement | null>(null);
   const vSvgRef = useRef<SVGSVGElement | null>(null);
   const hTrackRef = useRef<SVGGElement | null>(null);
@@ -109,7 +94,7 @@ export function PageGuides({
   const top = margins.top * zoom;
   const bottom = height - margins.bottom * zoom;
 
-  const syncRulerOffsets = () => {
+  const syncRulerOffsets = useCallback(() => {
     const scroller = scrollContainerRef?.current;
     const hSvg = hSvgRef.current;
     const vSvg = vSvgRef.current;
@@ -125,12 +110,13 @@ export function PageGuides({
     const offsetY = paperRect.top - vRect.top;
     hTrack.style.transform = `translate(${offsetX}px, 0)`;
     vTrack.style.transform = `translate(0, ${offsetY}px)`;
-  };
+  }, [scrollContainerRef]);
 
   useLayoutEffect(() => {
     syncRulerOffsets();
   });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-sync ruler offsets whenever page geometry or zoom changes
   useEffect(() => {
     const scroller = scrollContainerRef?.current;
     if (!scroller) return;
@@ -178,7 +164,7 @@ export function PageGuides({
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [scrollContainerRef, width, height, zoom]);
+  }, [scrollContainerRef, syncRulerOffsets, width, height, zoom]);
 
   return (
     <div className="rl-page-guides" aria-hidden="true">

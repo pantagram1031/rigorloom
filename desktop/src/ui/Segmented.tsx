@@ -70,6 +70,7 @@ export function Segmented<T extends string = string>({
       {options.map((opt, idx) => {
         const checked = opt.value === value;
         return (
+          // biome-ignore lint/a11y/useSemanticElements: segmented control uses ARIA button[role=radio] pattern
           <button
             key={opt.value}
             ref={(el) => {

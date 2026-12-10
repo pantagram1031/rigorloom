@@ -9,7 +9,17 @@ import { runStyleCheck, select, setTab } from "./actions";
 import { tp } from "./i18n";
 import { panelSlice } from "./state";
 
-function Group({ title, count, children, testId }: { title: string; count: number; children: ReactNode; testId: string }) {
+function Group({
+  title,
+  count,
+  children,
+  testId,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+  testId: string;
+}) {
   return (
     <section className="rp-group" data-testid={testId}>
       <h3 className="rp-group-title">
@@ -20,7 +30,14 @@ function Group({ title, count, children, testId }: { title: string; count: numbe
   );
 }
 
-function ItemLink({ item, children }: { item: ChangeItem; children?: ReactNode; lang?: UiLanguage }) {
+function ItemLink({
+  item,
+  children,
+}: {
+  item: ChangeItem;
+  children?: ReactNode;
+  lang?: UiLanguage;
+}) {
   return (
     <li>
       <button
@@ -42,10 +59,21 @@ function ItemLink({ item, children }: { item: ChangeItem; children?: ReactNode; 
 /** How many entries the 점검 tab counts. */
 export function checksCount(view: ChangeSetView | null, styleCount: number): number {
   const items = view?.items ?? [];
-  return items.filter((it) => it.hard.length > 0 || isChangedFact(it) || needsLook(it)).length + styleCount;
+  return (
+    items.filter((it) => it.hard.length > 0 || isChangedFact(it) || needsLook(it)).length +
+    styleCount
+  );
 }
 
-export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | null; lang: UiLanguage; guardState: string }) {
+export function ChecksPane({
+  view,
+  lang,
+  guardState,
+}: {
+  view: ChangeSetView | null;
+  lang: UiLanguage;
+  guardState: string;
+}) {
   const doc = useWorkspace((s) => s.activeSessionId);
   const style = panelSlice.use(doc, (s) => s.style);
   const items = view?.items ?? [];
@@ -56,10 +84,14 @@ export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | n
   return (
     <div className="rp-pane rp-pane--checks" data-testid="checks-pane">
       <p className="rp-scope" data-testid="checks-scope">
-        {guardState === "unavailable" ? tp("wp4_sheet_guard_skipped", lang) : tp("wp4_sheet_guard_scope", lang)}
+        {guardState === "unavailable"
+          ? tp("wp4_sheet_guard_skipped", lang)
+          : tp("wp4_sheet_guard_scope", lang)}
       </p>
       <div className="rp-scroll">
-        {guardState === "running" ? <p className="rp-pane-status">{tp("wp4_checks_guard_running", lang)}</p> : null}
+        {guardState === "running" ? (
+          <p className="rp-pane-status">{tp("wp4_checks_guard_running", lang)}</p>
+        ) : null}
         {hard.length > 0 ? (
           <Group title={tp("wp4_checks_group_hard", lang)} count={hard.length} testId="checks-hard">
             <ul className="rp-check-list">
@@ -73,7 +105,11 @@ export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | n
         ) : null}
         {facts.length > 0 ? (
           <div data-fact="">
-            <Group title={tp("wp4_checks_group_fact", lang)} count={facts.length} testId="checks-facts">
+            <Group
+              title={tp("wp4_checks_group_fact", lang)}
+              count={facts.length}
+              testId="checks-facts"
+            >
               <ul className="rp-check-list">
                 {facts.map((it) => (
                   <ItemLink key={it.id} item={it} lang={lang}>
@@ -98,7 +134,11 @@ export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | n
             </ul>
           </Group>
         ) : null}
-        <Group title={tp("wp4_checks_group_style", lang)} count={style.findings.length} testId="checks-style">
+        <Group
+          title={tp("wp4_checks_group_style", lang)}
+          count={style.findings.length}
+          testId="checks-style"
+        >
           <div className="rp-check-actions">
             <button
               type="button"
@@ -107,11 +147,15 @@ export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | n
               disabled={!doc || style.phase === "running"}
               data-testid="style-run"
               title={buttonTitle(
-                style.phase === "running" ? tp("wp4_checks_style_running", lang) : tp("wp4_checks_style_run", lang),
+                style.phase === "running"
+                  ? tp("wp4_checks_style_running", lang)
+                  : tp("wp4_checks_style_run", lang),
                 keymapChord("checks.style"),
               )}
             >
-              {style.phase === "running" ? tp("wp4_checks_style_running", lang) : tp("wp4_checks_style_run", lang)}
+              {style.phase === "running"
+                ? tp("wp4_checks_style_running", lang)
+                : tp("wp4_checks_style_run", lang)}
             </button>
             {style.phase === "ready" ? (
               <span className="rp-pane-status">
@@ -120,12 +164,17 @@ export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | n
                   : tp("wp4_checks_style_none", lang)}
               </span>
             ) : null}
-            {style.phase === "failed" ? <span className="rp-pane-status rp-attn">{tp("wp4_checks_style_failed", lang)}</span> : null}
+            {style.phase === "failed" ? (
+              <span className="rp-pane-status rp-attn">{tp("wp4_checks_style_failed", lang)}</span>
+            ) : null}
           </div>
           {style.findings.length > 0 ? (
             <ul className="rp-check-list" data-testid="style-findings">
               {style.findings.map((f, i) => (
-                <li key={`${f.rule}-${i}`} className="rp-style-row">
+                <li
+                  key={`${f.rule}-${f.message}-${f.excerpt}-${style.findings.slice(0, i).filter((x) => x.rule === f.rule && x.message === f.message && x.excerpt === f.excerpt).length}`}
+                  className="rp-style-row"
+                >
                   <span className="rp-style-msg">{f.message}</span>
                   <span className="rp-style-excerpt">{f.excerpt}</span>
                 </li>
@@ -133,7 +182,11 @@ export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | n
             </ul>
           ) : null}
         </Group>
-        {hard.length === 0 && facts.length === 0 && attn.length === 0 && style.findings.length === 0 && guardState !== "running" ? (
+        {hard.length === 0 &&
+        facts.length === 0 &&
+        attn.length === 0 &&
+        style.findings.length === 0 &&
+        guardState !== "running" ? (
           <p className="rp-empty">{tp("wp4_checks_empty", lang)}</p>
         ) : null}
       </div>

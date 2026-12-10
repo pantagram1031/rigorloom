@@ -21,8 +21,9 @@ export function activeApprovalBinding(state: WorkspaceState): ActiveApprovalBind
     plan.sessionId !== sessionId ||
     // `head` is a workspace hint and can still name another session's run.
     // Only an explicit candidate in THIS session can invalidate this base.
-    (!!state.head && (state.candidates?.[sessionId] ?? []).some((row) => row.runId === state.head)
-      && (plan.base?.runId ?? null) !== state.head) ||
+    (!!state.head &&
+      (state.candidates?.[sessionId] ?? []).some((row) => row.runId === state.head) &&
+      (plan.base?.runId ?? null) !== state.head) ||
     !approval ||
     approval.planId !== plan.planId ||
     approval.planHash !== plan.planHash ||
@@ -87,7 +88,7 @@ export function activeReviewQueueCount(state: WorkspaceState): number {
  * whose binding belongs to another queue or document.
  */
 export function activeReviewApprovalState(state: WorkspaceState): string | null {
-  return activeApprovalBinding(state) ? state.approval?.state ?? null : null;
+  return activeApprovalBinding(state) ? (state.approval?.state ?? null) : null;
 }
 
 /**
@@ -95,9 +96,7 @@ export function activeReviewApprovalState(state: WorkspaceState): string | null 
  * deliberately unverified; only the receipt-backed `candidateVerdict` can
  * supply a verdict, and its run must belong to the active session.
  */
-export function activeReviewVerificationState(
-  state: WorkspaceState,
-): ReviewVerificationState {
+export function activeReviewVerificationState(state: WorkspaceState): ReviewVerificationState {
   const sessionId = state.activeSessionId;
   const verdict = state.candidateVerdict;
   if (!sessionId || !verdict) return "not_run";

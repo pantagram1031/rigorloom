@@ -8,6 +8,7 @@ import type { WorkspaceState } from "../store";
  */
 export function pendingCount(s: WorkspaceState, sessionId: string): number {
   if (s.draft.sessionId === sessionId) return s.draft.ops.length;
-  const parked = (s as unknown as { parkedDrafts?: Record<string, { ops?: unknown[] }> }).parkedDrafts;
+  const parked = (s as unknown as { parkedDrafts?: Record<string, { ops?: unknown[] }> })
+    .parkedDrafts;
   return parked?.[sessionId]?.ops?.length ?? 0;
 }

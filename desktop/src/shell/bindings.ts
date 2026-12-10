@@ -4,7 +4,12 @@
 import { closeTopmostOverlay, toggleFullscreen, toggleTheme, setLanguage } from "../actions";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
-import { getState, hasUnsavedWorkForReload, patchDocSlice, reloadWithoutUiVariantQuery } from "../store";
+import {
+  getState,
+  hasUnsavedWorkForReload,
+  patchDocSlice,
+  reloadWithoutUiVariantQuery,
+} from "../store";
 import { registerCommand } from "./commands";
 import { defineContext, dispatch, type KeyEventLike, overlayOpen, setBrowserMode } from "./keys";
 import { bindKey } from "./keymap";
@@ -36,7 +41,13 @@ export function closePalette(): void {
 }
 
 export function openSettings(section: SettingsSection = "general"): void {
-  setShell({ settingsOpen: true, settingsSection: section, paletteOpen: false, appMenuOpen: false, narrowDrawerOpen: false });
+  setShell({
+    settingsOpen: true,
+    settingsSection: section,
+    paletteOpen: false,
+    appMenuOpen: false,
+    narrowDrawerOpen: false,
+  });
 }
 
 /** Switch from editor v2 to the previous v1 screens, refusing when work is unsaved. */
@@ -122,10 +133,7 @@ function innerSheetOverlayOpen(): boolean {
 }
 
 function focusInNarrowSheet(e?: KeyEventLike): boolean {
-  const candidates = [
-    e?.target,
-    typeof document !== "undefined" ? document.activeElement : null,
-  ];
+  const candidates = [e?.target, typeof document !== "undefined" ? document.activeElement : null];
   for (const el of candidates) {
     if (!el || typeof (el as { closest?: unknown }).closest !== "function") continue;
     const closest = (el as { closest: (sel: string) => unknown }).closest.bind(el);
@@ -144,7 +152,7 @@ function focusInNarrowSheet(e?: KeyEventLike): boolean {
 }
 
 /** Esc order (D1 §4): overlays first, then the shell's own layers. */
-function escape(e?: KeyEventLike): boolean {
+function handleEscape(e?: KeyEventLike): boolean {
   const s = getShell();
   if (s.paletteOpen) {
     closePalette();
@@ -187,7 +195,9 @@ export function installShellBindings(): () => void {
   offs.push(defineContext("docOpen", () => activeTabSessionId() !== null));
   offs.push(defineContext("palette", () => getShell().paletteOpen));
 
-  offs.push(bindKey("shell.palette", () => (getShell().paletteOpen ? closePalette() : openPalette())));
+  offs.push(
+    bindKey("shell.palette", () => (getShell().paletteOpen ? closePalette() : openPalette())),
+  );
   offs.push(bindKey("shell.openFile", () => void pickAndOpenFile()));
   offs.push(bindKey("shell.openFolder", () => void pickFolder()));
   offs.push(bindKey("shell.newTab", () => openStartTab()));
@@ -202,39 +212,72 @@ export function installShellBindings(): () => void {
   offs.push(bindKey("shell.fullscreen", () => void toggleFullscreen()));
   // Ctrl+S never creates a 수정본; it pulses 저장됨 (D1 flow b.7).
   offs.push(bindKey("shell.save", () => setShell({ savedPulse: getShell().savedPulse + 1 })));
-  offs.push(bindKey("shell.escape", (e) => escape(e)));
+  offs.push(bindKey("shell.escape", (e) => handleEscape(e)));
 
-  const cmd = (id: string, key: Parameters<typeof S.t>[0], run: () => void, extra: Partial<Parameters<typeof registerCommand>[0]> = {}) =>
-    offs.push(registerCommand({ id, title: (l) => S.t(key, l), run, ...extra }));
+  const cmd = (
+    id: string,
+    key: Parameters<typeof S.t>[0],
+    run: () => void,
+    extra: Partial<Parameters<typeof registerCommand>[0]> = {},
+  ) => offs.push(registerCommand({ id, title: (l) => S.t(key, l), run, ...extra }));
 
-  cmd("shell.openFile", "shell_cmd_open_file", () => void pickAndOpenFile(), { group: "file", menu: true });
-  cmd("shell.openFolder", "shell_cmd_open_folder", () => void pickFolder(), { group: "file", menu: true });
+  cmd("shell.openFile", "shell_cmd_open_file", () => void pickAndOpenFile(), {
+    group: "file",
+    menu: true,
+  });
+  cmd("shell.openFolder", "shell_cmd_open_folder", () => void pickFolder(), {
+    group: "file",
+    menu: true,
+  });
   cmd("shell.newTab", "shell_cmd_new_tab", () => openStartTab(), { group: "file", menu: true });
   cmd("shell.closeTab", "shell_cmd_close_tab", () => closeTab(), {
     group: "file",
     menu: true,
     when: () => getShell().tabs.length > 1 || getShell().activeTab !== "start",
   });
-  cmd("shell.nextTab", "shell_cmd_next_tab", () => stepTab(1), { group: "view", when: () => getShell().tabs.length > 1 });
-  cmd("shell.prevTab", "shell_cmd_prev_tab", () => stepTab(-1), { group: "view", when: () => getShell().tabs.length > 1 });
-  cmd("shell.toggleLeft", "shell_cmd_toggle_left", () => toggleLeft(), { group: "view", menu: true });
+  cmd("shell.nextTab", "shell_cmd_next_tab", () => stepTab(1), {
+    group: "view",
+    when: () => getShell().tabs.length > 1,
+  });
+  cmd("shell.prevTab", "shell_cmd_prev_tab", () => stepTab(-1), {
+    group: "view",
+    when: () => getShell().tabs.length > 1,
+  });
+  cmd("shell.toggleLeft", "shell_cmd_toggle_left", () => toggleLeft(), {
+    group: "view",
+    menu: true,
+  });
   cmd("shell.toggleRight", "shell_cmd_toggle_right", () => toggleRight(), {
     group: "view",
     menu: true,
     when: () => activeTabSessionId() !== null,
   });
   for (const [pane, id] of PANES) {
-    cmd(id, `shell_cmd_pane_${pane}` as Parameters<typeof S.t>[0], () => showLeftPane(pane), { group: "view" });
+    cmd(id, `shell_cmd_pane_${pane}` as Parameters<typeof S.t>[0], () => showLeftPane(pane), {
+      group: "view",
+    });
   }
   cmd("shell.save", "shell_cmd_save", () => setShell({ savedPulse: getShell().savedPulse + 1 }), {
     group: "file",
     when: () => activeTabSessionId() !== null,
   });
   cmd("shell.settings", "shell_cmd_settings", () => openSettings(), { group: "help", menu: true });
-  cmd("shell.fullscreen", "shell_cmd_fullscreen", () => void toggleFullscreen(), { group: "view", menu: true });
-  cmd("shell.theme.light", "shell_cmd_theme_light", () => void toggleTheme("light"), { group: "view", keyId: "" });
-  cmd("shell.theme.dark", "shell_cmd_theme_dark", () => void toggleTheme("dark"), { group: "view", keyId: "" });
-  cmd("shell.theme.system", "shell_cmd_theme_system", () => void toggleTheme("auto"), { group: "view", keyId: "" });
+  cmd("shell.fullscreen", "shell_cmd_fullscreen", () => void toggleFullscreen(), {
+    group: "view",
+    menu: true,
+  });
+  cmd("shell.theme.light", "shell_cmd_theme_light", () => void toggleTheme("light"), {
+    group: "view",
+    keyId: "",
+  });
+  cmd("shell.theme.dark", "shell_cmd_theme_dark", () => void toggleTheme("dark"), {
+    group: "view",
+    keyId: "",
+  });
+  cmd("shell.theme.system", "shell_cmd_theme_system", () => void toggleTheme("auto"), {
+    group: "view",
+    keyId: "",
+  });
   cmd("shell.lang.ko", "shell_cmd_language_ko", () => void setLanguage("ko"), {
     group: "view",
     keyId: "",

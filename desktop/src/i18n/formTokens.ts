@@ -8,7 +8,4 @@ export const INSTRUCTION_PHRASES = [
   "작성할 때",
 ] as const;
 
-export const SLOT_PLACEHOLDER_MARKERS = [
-  "연도별일련번호",
-  "직위(직급)서명",
-] as const;
+export const SLOT_PLACEHOLDER_MARKERS = ["연도별일련번호", "직위(직급)서명"] as const;

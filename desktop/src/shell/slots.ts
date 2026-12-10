@@ -66,7 +66,9 @@ export interface SlotEntry {
 
 /** Slots that hold exactly one component. */
 export function isSingleSlot(name: SlotName): boolean {
-  return name === "canvas" || name === "rightPanel" || name === "narrowSheet" || name.startsWith("pane:");
+  return (
+    name === "canvas" || name === "rightPanel" || name === "narrowSheet" || name.startsWith("pane:")
+  );
 }
 
 const VALID_FIXED = new Set<string>([
@@ -80,7 +82,11 @@ const VALID_FIXED = new Set<string>([
 ]);
 
 export function isSlotName(name: string): name is SlotName {
-  return VALID_FIXED.has(name) || /^pane:[a-z][a-zA-Z0-9-]*$/.test(name) || /^settings:[a-z][a-zA-Z0-9-]*$/.test(name);
+  return (
+    VALID_FIXED.has(name) ||
+    /^pane:[a-z][a-zA-Z0-9-]*$/.test(name) ||
+    /^settings:[a-z][a-zA-Z0-9-]*$/.test(name)
+  );
 }
 
 const registry = new Map<SlotName, SlotEntry[]>();
@@ -107,6 +113,7 @@ export function registerSlot(
   const list = registry.get(name) ?? [];
   const existing = list.find((e) => e.component === component);
   if (existing) return () => unregister(name, existing);
+  seq += 1;
   const entry: SlotEntry = {
     name,
     component,
@@ -114,9 +121,12 @@ export function registerSlot(
     title: options.title,
     when: options.when,
     owner: options.owner,
-    seq: (seq += 1),
+    seq,
   };
-  registry.set(name, [...list, entry].sort((a, b) => a.order - b.order || a.seq - b.seq));
+  registry.set(
+    name,
+    [...list, entry].sort((a, b) => a.order - b.order || a.seq - b.seq),
+  );
   changed();
   return () => unregister(name, entry);
 }
@@ -143,11 +153,13 @@ export function hasSlot(name: SlotName): boolean {
 
 /** Every registered slot name starting with `prefix` (`pane:`, `settings:`). */
 export function slotNames(prefix: "pane:" | "settings:"): SlotName[] {
-  return [...registry.keys()].filter((n) => n.startsWith(prefix)).sort((a, b) => {
-    const ao = registry.get(a)?.[0]?.order ?? 100;
-    const bo = registry.get(b)?.[0]?.order ?? 100;
-    return ao - bo || a.localeCompare(b);
-  });
+  return [...registry.keys()]
+    .filter((n) => n.startsWith(prefix))
+    .sort((a, b) => {
+      const ao = registry.get(a)?.[0]?.order ?? 100;
+      const bo = registry.get(b)?.[0]?.order ?? 100;
+      return ao - bo || a.localeCompare(b);
+    });
 }
 
 export function subscribeSlots(listener: () => void): () => void {

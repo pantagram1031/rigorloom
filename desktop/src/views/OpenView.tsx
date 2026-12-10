@@ -64,9 +64,10 @@ export function OpenView() {
   const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<DropzoneNotice | null>(null);
   const [rowError, setRowError] = useState<RowOpenError | null>(null);
-  const [sampleError, setSampleError] = useState<{ message: string; error: RuntimeError | null } | null>(
-    null,
-  );
+  const [sampleError, setSampleError] = useState<{
+    message: string;
+    error: RuntimeError | null;
+  } | null>(null);
   const [samplesOpenOverride, setSamplesOpenOverride] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -86,10 +87,7 @@ export function OpenView() {
     return () => window.cancelAnimationFrame(frameId);
   }, [openSamplesRevealNonce]);
 
-  const hwpAvailable = useMemo(
-    () => isHwpBackendAvailable(capabilities),
-    [capabilities],
-  );
+  const hwpAvailable = useMemo(() => isHwpBackendAvailable(capabilities), [capabilities]);
 
   const items = useMemo(
     () =>
@@ -282,11 +280,7 @@ export function OpenView() {
     }
 
     const current = getState();
-    const existing = findSessionByPath(
-      current.sessions,
-      current.openedPaths,
-      item.fullPath,
-    );
+    const existing = findSessionByPath(current.sessions, current.openedPaths, item.fullPath);
     if (existing) {
       busyRef.current = true;
       try {
@@ -351,11 +345,7 @@ export function OpenView() {
     }
 
     const current = getState();
-    const existing = findSessionByPath(
-      current.sessions,
-      current.openedPaths,
-      entry.path,
-    );
+    const existing = findSessionByPath(current.sessions, current.openedPaths, entry.path);
     if (existing) {
       busyRef.current = true;
       try {
@@ -527,11 +517,12 @@ export function OpenView() {
               {t("open_empty_recent", language)}
             </div>
           ) : (
+            // biome-ignore lint/a11y/useSemanticElements: styled recent list uses div[role=list] to preserve CSS grid layout
             <div className="open-recent-list" data-testid="open-recent-list" role="list">
               {items.map((item) => {
-                const thisRowError =
-                  rowError && rowError.itemKey === item.key ? rowError : null;
+                const thisRowError = rowError && rowError.itemKey === item.key ? rowError : null;
                 return (
+                  // biome-ignore lint/a11y/useSemanticElements: styled recent item uses div[role=listitem] inside div[role=list]
                   <div key={item.key} className="open-recent-item" role="listitem">
                     <button
                       type="button"
@@ -544,10 +535,7 @@ export function OpenView() {
                       <span className="open-recent-name">
                         <span className="open-recent-basename">{item.rawName}</span>
                         {item.parentFolder && (
-                          <span className="open-recent-parent">
-                            {" "}
-                            ({item.parentFolder})
-                          </span>
+                          <span className="open-recent-parent"> ({item.parentFolder})</span>
                         )}
                       </span>
                       <span className="open-recent-meta">
@@ -639,10 +627,13 @@ export function OpenView() {
                     : t("browser_open_empty_corpus", language)}
                 </div>
               ) : (
+                // biome-ignore lint/a11y/useSemanticElements: styled sample list uses div[role=list] to preserve CSS grid layout
                 <div className="open-sample-list" data-testid="open-sample-list" role="list">
                   {visibleSamples.map((entry) => {
                     const info = corpusFormDisplayInfo(entry, language);
                     return (
+                      // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: sample row button acts as listitem in div[role=list]
+                      // biome-ignore lint/a11y/useSemanticElements: sample row button preserves interactive styling inside div[role=list]
                       <button
                         key={entry.path}
                         type="button"

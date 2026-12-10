@@ -173,11 +173,7 @@ export function findPendingExternalApproval(
 
   const scan = scanPlanLifecycle(sessionId, events, planId, proposedIndex);
   if (scan.rejectedOrApplied || !scan.unresolvedApprovalId) return null;
-  if (
-    approval &&
-    approval.planId === planId &&
-    approval.approvalId === scan.unresolvedApprovalId
-  ) {
+  if (approval && approval.planId === planId && approval.approvalId === scan.unresolvedApprovalId) {
     return null;
   }
 

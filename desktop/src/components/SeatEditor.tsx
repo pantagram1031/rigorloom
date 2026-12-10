@@ -77,9 +77,7 @@ export function SeatEditor({
   const language = useWorkspace((s) => s.language);
   const resolvedAriaLabel = ariaLabel ?? t("seat_editor_aria_label", language);
   const [text, setText] = useState(value);
-  const [isMultiline, setIsMultiline] = useState(
-    Boolean(initialMultiline || value.includes("\n")),
-  );
+  const [isMultiline, setIsMultiline] = useState(Boolean(initialMultiline || value.includes("\n")));
   const inputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -94,6 +92,8 @@ export function SeatEditor({
     setIsMultiline(Boolean(initialMultiline || value.includes("\n")));
   }, [initialMultiline, value]);
 
+  // Focus/selection placement only runs on mount or single->multi switch.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focus/selection placement only runs on mount or single->multi switch
   useEffect(() => {
     const el = currentField();
     if (!el) return;
@@ -111,8 +111,6 @@ export function SeatEditor({
     }
     const at = Math.max(0, Math.min(caret ?? 0, el.value.length));
     el.setSelectionRange(at, at);
-    // Focus/selection placement only runs on mount or single->multi switch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMultiline]);
 
   const handleCompositionStart = () => {
@@ -132,9 +130,7 @@ export function SeatEditor({
     setText(e.currentTarget.value);
   };
 
-  const handleKeyDown = (
-    e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) => {
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (composing.current || e.nativeEvent.isComposing) {
       e.stopPropagation();
       return;
@@ -146,8 +142,7 @@ export function SeatEditor({
         const el = inputRef.current;
         const start = el?.selectionStart ?? cur.length;
         const end = el?.selectionEnd ?? cur.length;
-        const nextText =
-          cur.length === 0 ? cur : `${cur.slice(0, start)}\n${cur.slice(end)}`;
+        const nextText = cur.length === 0 ? cur : `${cur.slice(0, start)}\n${cur.slice(end)}`;
         nextCaretRef.current = cur.length === 0 ? 0 : start + 1;
         switchingRef.current = true;
         setText(nextText);

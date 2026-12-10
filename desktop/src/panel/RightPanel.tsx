@@ -41,6 +41,7 @@ export function RightPanel({ sessionId }: { sessionId: string }) {
 
   // The sheet can only stay open on the plan it was opened for. While a
   // confirm is pruning and re-proposing, the confirm itself owns that check.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check approval sheet state when confirmPhase transitions
   useEffect(() => {
     if (!sheetOpen) return;
     const st = panelSlice.get(sessionId);
@@ -59,7 +60,12 @@ export function RightPanel({ sessionId }: { sessionId: string }) {
   ];
 
   return (
-    <aside className="rp" data-docked="" data-testid="right-panel" aria-label={tp("wp4_panel_aria", lang)}>
+    <aside
+      className="rp"
+      data-docked=""
+      data-testid="right-panel"
+      aria-label={tp("wp4_panel_aria", lang)}
+    >
       {sheetOpen && view ? (
         <ApprovalSheet view={view} lang={lang} guardState={guard.state} />
       ) : (
@@ -84,7 +90,12 @@ export function RightPanel({ sessionId }: { sessionId: string }) {
             {tab === "changes" ? (
               <ChangesPane view={view} lang={lang} guardState={guard.state} connected={connected} />
             ) : tab === "agent" ? (
-              <ThreadPane view={view} lang={lang} connected={connected} providerName={mode === "test" ? null : tp("wp4_thread_agent", lang)} />
+              <ThreadPane
+                view={view}
+                lang={lang}
+                connected={connected}
+                providerName={mode === "test" ? null : tp("wp4_thread_agent", lang)}
+              />
             ) : (
               <ChecksPane view={view} lang={lang} guardState={guard.state} />
             )}

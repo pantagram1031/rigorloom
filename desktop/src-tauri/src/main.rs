@@ -246,13 +246,8 @@ fn export_candidate(
     candidate_path: String,
     destination: String,
 ) -> Result<Value, Value> {
-    let bare = |s: &str| {
-        !s.is_empty()
-            && !s.contains('/')
-            && !s.contains('\\')
-            && s != "."
-            && s != ".."
-    };
+    let bare =
+        |s: &str| !s.is_empty() && !s.contains('/') && !s.contains('\\') && s != "." && s != "..";
     for (name, value) in [
         ("sessionId", &session_id),
         ("runId", &run_id),

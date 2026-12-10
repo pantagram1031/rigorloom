@@ -8,12 +8,7 @@ import {
   type PageSeat,
   type SeatLocationGroup,
 } from "../model/page";
-import {
-  activeInspect,
-  activeSession,
-  activeDisplayText,
-  useWorkspace,
-} from "../store";
+import { activeInspect, activeSession, activeDisplayText, useWorkspace } from "../store";
 import { buildRegionTextMap } from "../workspace/externalPlan";
 import { getShell, setShell } from "../shell/shellState";
 import { useCanvasChanges } from "../canvas/changes";
@@ -54,14 +49,8 @@ export function BlanksPane() {
     );
   }, [inspect, textMap, changes, language, pageSource, knownPagesMap]);
 
-  const primarySeats = useMemo(
-    () => seats.filter((s) => s.group === "primary"),
-    [seats],
-  );
-  const agencySeats = useMemo(
-    () => seats.filter((s) => s.group === "agency"),
-    [seats],
-  );
+  const primarySeats = useMemo(() => seats.filter((s) => s.group === "primary"), [seats]);
+  const agencySeats = useMemo(() => seats.filter((s) => s.group === "agency"), [seats]);
   const primaryGroups = useMemo(
     () => groupSeatsByLocation(primarySeats, language),
     [primarySeats, language],
@@ -103,11 +92,8 @@ export function BlanksPane() {
   };
 
   const renderSeatRow = (seat: PageSeat) => {
-    const isActive =
-      slice.selectedSeatKey === seat.key || slice.hoveredSeatKey === seat.key;
-    const preview = seat.filled
-      ? seat.currentText.replace(/\s+/g, " ").trim()
-      : "";
+    const isActive = slice.selectedSeatKey === seat.key || slice.hoveredSeatKey === seat.key;
+    const preview = seat.filled ? seat.currentText.replace(/\s+/g, " ").trim() : "";
 
     return (
       <li key={seat.id} className="rl-blank-row">
@@ -177,9 +163,7 @@ export function BlanksPane() {
       ) : (
         <div className="rl-pane-scroll">
           {primarySeats.length > 0 ? (
-            <ul className="rl-blanks-list" role="list">
-              {renderSeatGroups(primaryGroups)}
-            </ul>
+            <ul className="rl-blanks-list">{renderSeatGroups(primaryGroups)}</ul>
           ) : null}
 
           {agencySeats.length > 0 ? (
@@ -197,15 +181,12 @@ export function BlanksPane() {
                 <span className="rl-blanks-group-title">
                   {wp3t("blanks_agency_group", language)}
                 </span>
-                <span className="rl-blanks-group-count rl-num">
-                  {agencySeats.length}
-                </span>
+                <span className="rl-blanks-group-count rl-num">{agencySeats.length}</span>
               </button>
               {agencyOpen ? (
                 <ul
                   className="rl-blanks-list rl-blanks-list--agency"
                   data-testid="blanks-agency-list"
-                  role="list"
                 >
                   {renderSeatGroups(agencyGroups)}
                 </ul>

@@ -50,7 +50,11 @@ struct RegistryLaunch {
 }
 
 fn resolve(resource_dir: Option<&Path>, repo_root: &Path) -> Result<RegistryLaunch, String> {
-    let exe_name = if cfg!(windows) { "rigorloomd.exe" } else { "rigorloomd" };
+    let exe_name = if cfg!(windows) {
+        "rigorloomd.exe"
+    } else {
+        "rigorloomd"
+    };
     // An explicit modules root wins wherever it is set, which is how the
     // scripted evidence points a PACKAGED build at the repo's declarations.
     let override_root = std::env::var_os("RIGORLOOM_MODULES_ROOT").map(PathBuf::from);
@@ -63,7 +67,10 @@ fn resolve(resource_dir: Option<&Path>, repo_root: &Path) -> Result<RegistryLaun
         ] {
             let exe = base.join(exe_name);
             let repo = base.join("_internal").join("repo");
-            let script = repo.join("pipeline").join("scripts").join("module_registry.py");
+            let script = repo
+                .join("pipeline")
+                .join("scripts")
+                .join("module_registry.py");
             if exe.is_file() && script.is_file() {
                 return Ok(RegistryLaunch {
                     program: exe,
@@ -110,10 +117,7 @@ fn describe(name: &str) -> Option<(&'static str, &'static str)> {
             "탐구·보고서",
             "긴 보고서를 단계로 나눠 쓰고, 단계마다 검사를 걸어 두는 팩입니다.",
         ),
-        "gongmun" => (
-            "공문",
-            "기관 공문 서식의 항목과 말투를 검사하는 팩입니다.",
-        ),
+        "gongmun" => ("공문", "기관 공문 서식의 항목과 말투를 검사하는 팩입니다."),
         "grant" => (
             "사업계획·지원서",
             "지원 사업 양식의 분량·항목 누락을 검사하는 팩입니다.",
@@ -140,7 +144,10 @@ fn describe(name: &str) -> Option<(&'static str, &'static str)> {
 /// except the Korean display name, and a module without one keeps its declared
 /// name so the absence is visible rather than papered over.
 fn shape(summary: &Value) -> Value {
-    let discovered = summary["discovered"].as_array().cloned().unwrap_or_default();
+    let discovered = summary["discovered"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     let enabled: Vec<String> = summary["enabled"]
         .as_array()
         .map(|rows| {
@@ -154,7 +161,9 @@ fn shape(summary: &Value) -> Value {
         let mut out: std::collections::HashMap<String, Vec<Value>> = Default::default();
         if let Some(rows) = summary[member].as_array() {
             for row in rows {
-                let Some(module) = row["module"].as_str() else { continue };
+                let Some(module) = row["module"].as_str() else {
+                    continue;
+                };
                 out.entry(module.to_string()).or_default().push(json!({
                     "name": row[id_key],
                     "script": row["script"],
@@ -332,8 +341,14 @@ mod tests {
             pyproject: PathBuf::from("/x/pyproject.toml"),
             mode: "interpreter",
         };
-        assert_eq!(launch.enabled_file.as_deref(), Some(Path::new("/tmp/enabled.yaml")));
-        let none = RegistryLaunch { enabled_file: None, ..launch };
+        assert_eq!(
+            launch.enabled_file.as_deref(),
+            Some(Path::new("/tmp/enabled.yaml"))
+        );
+        let none = RegistryLaunch {
+            enabled_file: None,
+            ..launch
+        };
         assert!(none.enabled_file.is_none());
     }
 }

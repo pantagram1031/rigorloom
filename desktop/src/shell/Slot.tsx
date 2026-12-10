@@ -2,12 +2,7 @@ import { Component, type ReactNode, useSyncExternalStore } from "react";
 
 import { useWorkspace } from "../store";
 import { S } from "../i18n/v2/shell";
-import {
-  type SlotName,
-  slotEntries,
-  slotsVersion,
-  subscribeSlots,
-} from "./slots";
+import { type SlotName, slotEntries, slotsVersion, subscribeSlots } from "./slots";
 
 /** Re-render when any registration changes. */
 export function useSlotsVersion(): number {
@@ -59,7 +54,13 @@ export function Slot({
   if (entries.length === 0) {
     if (fallback !== undefined) return <>{fallback}</>;
     if (quiet) return null;
-    return <div className="sh-slot-empty" data-slot-empty={name} data-testid={`slot-empty-${name.replace(":", "-")}`} />;
+    return (
+      <div
+        className="sh-slot-empty"
+        data-slot-empty={name}
+        data-testid={`slot-empty-${name.replace(":", "-")}`}
+      />
+    );
   }
   return (
     <>

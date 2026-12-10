@@ -118,7 +118,11 @@ function extractCalendarParts(date: Date, timeZone?: string): CalendarParts {
   };
 }
 
-function toClockParts(hour24: number, minute: number, language: UiLanguage): {
+function toClockParts(
+  hour24: number,
+  minute: number,
+  language: UiLanguage,
+): {
   readonly period: string;
   readonly hour12: string;
   readonly minutePadded: string;
@@ -146,17 +150,12 @@ export function formatAppDateTime(
   if (!parsed) {
     return options.emptyFallback ?? "";
   }
-  const fixed =
-    options.fixedTime ??
-    (options.useCaptureOverride ? readCaptureFixedTime() : null);
+  const fixed = options.fixedTime ?? (options.useCaptureOverride ? readCaptureFixedTime() : null);
   if (fixed) {
     return fixed;
   }
 
-  const { month, day, hour24, minute } = extractCalendarParts(
-    parsed,
-    options.timeZone,
-  );
+  const { month, day, hour24, minute } = extractCalendarParts(parsed, options.timeZone);
   const { period, hour12, minutePadded } = toClockParts(hour24, minute, language);
   const monthToken =
     language === "en" ? (EN_SHORT_MONTHS[month - 1] ?? String(month)) : String(month);
@@ -184,9 +183,7 @@ export function formatAppTime(
   if (!parsed) {
     return options.emptyFallback ?? "";
   }
-  const fixed =
-    options.fixedTime ??
-    (options.useCaptureOverride ? readCaptureFixedTime() : null);
+  const fixed = options.fixedTime ?? (options.useCaptureOverride ? readCaptureFixedTime() : null);
   if (fixed) {
     return fixed;
   }

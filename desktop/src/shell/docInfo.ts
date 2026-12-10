@@ -11,7 +11,10 @@ import { plainName } from "./names.ts";
 export function docTitle(s: WorkspaceState, sessionId: string): string {
   const session = s.sessions.find((x) => x.sessionId === sessionId) ?? null;
   if (!session) return S.t("shell_tab_untitled", s.language);
-  return plainName(getSessionDisplayTitle(session, s.openedPaths, s.corpusFiles, s.language) || session.source.name);
+  return plainName(
+    getSessionDisplayTitle(session, s.openedPaths, s.corpusFiles, s.language) ||
+      session.source.name,
+  );
 }
 
 /** Whether a title is a sample form's catalogue title rather than a file name. */
@@ -65,7 +68,8 @@ export function engineLabel(state: EngineState, lang: UiLanguage): string {
 export function agentStatus(s: WorkspaceState): { text: string; attn: boolean } {
   const lang = s.language;
   if (s.provider.provider === "mock") {
-    const allowed = (s.agentHost as unknown as { mockAllowed?: boolean } | null)?.mockAllowed === true;
+    const allowed =
+      (s.agentHost as unknown as { mockAllowed?: boolean } | null)?.mockAllowed === true;
     return allowed
       ? { text: S.t("shell_status_agent_test", lang), attn: true }
       : { text: S.t("shell_status_agent_none", lang), attn: false };
@@ -75,7 +79,10 @@ export function agentStatus(s: WorkspaceState): { text: string; attn: boolean } 
     s.credential?.state === "present" &&
     (s.provider.provider !== "router" || s.provider.router.baseUrl.trim() !== "");
   if (!connected) return { text: S.t("shell_status_agent_none", lang), attn: false };
-  const name = s.provider.provider === "anthropic" ? "Anthropic" : s.provider.router.model || s.provider.provider;
+  const name =
+    s.provider.provider === "anthropic"
+      ? "Anthropic"
+      : s.provider.router.model || s.provider.provider;
   return { text: S.t("shell_status_agent_ready", lang, [name]), attn: false };
 }
 

@@ -39,8 +39,14 @@ export const S = defineStrings("shell", {
   shell_files_doc_folder: { ko: "문서 폴더", en: "Documents folder" },
   shell_files_open_docs: { ko: "열린 문서", en: "Open documents" },
   shell_files_samples: { ko: "예시 양식", en: "Sample forms" },
-  shell_files_empty: { ko: "이 폴더에 열 수 있는 문서가 없습니다.", en: "No documents in this folder." },
-  shell_files_unavailable: { ko: "문서 폴더를 읽을 수 없습니다.", en: "The documents folder cannot be read." },
+  shell_files_empty: {
+    ko: "이 폴더에 열 수 있는 문서가 없습니다.",
+    en: "No documents in this folder.",
+  },
+  shell_files_unavailable: {
+    ko: "문서 폴더를 읽을 수 없습니다.",
+    en: "The documents folder cannot be read.",
+  },
   shell_files_loading: { ko: "폴더 읽는 중", en: "Reading folder" },
   shell_open_filter: { ko: "문서", en: "Documents" },
 
@@ -89,7 +95,10 @@ export const S = defineStrings("shell", {
   shell_status_doc_folder: { ko: "문서 폴더 {0}", en: "Documents folder {0}" },
   shell_status_changes: { ko: "변경 {0}", en: "Changes {0}" },
   shell_status_zoom: { ko: "{0}%", en: "{0}%" },
-  shell_status_finish_edit_first: { ko: "입력 중이거나 아직 저장되지 않은 작업을 먼저 마치세요", en: "Finish the open edit or unsaved work first" },
+  shell_status_finish_edit_first: {
+    ko: "입력 중이거나 아직 저장되지 않은 작업을 먼저 마치세요",
+    en: "Finish the open edit or unsaved work first",
+  },
 
   // command palette
   shell_palette_placeholder: { ko: "명령 찾기", en: "Find a command" },
@@ -149,7 +158,10 @@ export const S = defineStrings("shell", {
     en: "The previous screens may be removed in a future version.",
   },
   shell_settings_work_folder: { ko: "작업 폴더", en: "Working folder" },
-  shell_settings_work_folder_note: { ko: "작업 사본과 기록을 보관합니다.", en: "Keeps working copies and history." },
+  shell_settings_work_folder_note: {
+    ko: "작업 사본과 기록을 보관합니다.",
+    en: "Keeps working copies and history.",
+  },
   shell_settings_doc_folder: { ko: "문서 폴더", en: "Documents folder" },
   shell_settings_close: { ko: "닫기", en: "Close" },
   shell_settings_ui_zoom: { ko: "화면 배율", en: "Interface zoom" },

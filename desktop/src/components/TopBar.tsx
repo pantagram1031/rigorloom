@@ -10,13 +10,7 @@ import {
   togglePrintView,
 } from "../actions";
 import { errorCodeMessage, t } from "../i18n/vocabulary";
-import {
-  activeSession,
-  headCandidate,
-  setPageFit,
-  setZoom,
-  useWorkspace,
-} from "../store";
+import { activeSession, headCandidate, setPageFit, setZoom, useWorkspace } from "../store";
 import { getSessionDisplayTitle } from "../workspace/openHelpers";
 import { Logo } from "./Logo";
 
@@ -79,15 +73,13 @@ export function TopBar() {
   const canTryPrintView = Boolean(
     capabilities?.render?.rasterizer?.state === "yes" || render?.available,
   );
-  const isMobileWidthFit =
-    pageFit === "width" && (screen === "fill" || mobileExplicitFit);
+  const isMobileWidthFit = pageFit === "width" && (screen === "fill" || mobileExplicitFit);
   const effectiveMenuZoom = !isMobileWidthFit && pageFit === "width" ? 1 : zoom;
   const displayZoomPct = Math.round(effectiveMenuZoom * 100);
   const docTitle = session
     ? getSessionDisplayTitle(session, openedPaths, corpusFiles, language)
     : t("doc_none_open", language);
-  const isMac =
-    typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
+  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
   const paletteShortcut = isMac ? "⌘K" : "Ctrl+K";
 
   return (
@@ -95,11 +87,7 @@ export function TopBar() {
       <div className="topbar-left">
         <div className="topbar-brand">
           <Logo size={18} />
-          <span
-            className="topbar-doc-title"
-            data-testid="doc-name"
-            title={docTitle}
-          >
+          <span className="topbar-doc-title" data-testid="doc-name" title={docTitle}>
             {docTitle}
           </span>
         </div>
@@ -209,11 +197,7 @@ export function TopBar() {
           </button>
 
           {menuOpen ? (
-            <div
-              className="topbar-menu-popover"
-              role="menu"
-              data-testid="topbar-menu-popover"
-            >
+            <div className="topbar-menu-popover" role="menu" data-testid="topbar-menu-popover">
               {session ? (
                 <>
                   <button
@@ -242,7 +226,7 @@ export function TopBar() {
                   >
                     {t("nav_history", language)}
                   </button>
-                  <div className="topbar-menu-divider" role="separator" />
+                  <hr className="topbar-menu-divider" />
                 </>
               ) : null}
               {showSheetMenuControls ? (
@@ -272,6 +256,7 @@ export function TopBar() {
                       ? t("review_mode_document", language)
                       : t("review_mode_print", language)}
                   </button>
+                  {/* biome-ignore lint/a11y/useSemanticElements: zoom controls use div[role=group] to preserve flex toolbar layout */}
                   <div
                     className="topbar-menu-zoom-row"
                     data-testid="topbar-menu-zoom"
@@ -294,9 +279,7 @@ export function TopBar() {
                       type="button"
                       className="topbar-menu-zoom-btn"
                       data-testid="topbar-menu-zoom-fit"
-                      onClick={() =>
-                        isMobileWidthFit ? setZoom(1) : setPageFit("width")
-                      }
+                      onClick={() => (isMobileWidthFit ? setZoom(1) : setPageFit("width"))}
                     >
                       {isMobileWidthFit
                         ? t("review_zoom_label", language, [100])
@@ -315,7 +298,7 @@ export function TopBar() {
                       +
                     </button>
                   </div>
-                  <div className="topbar-menu-divider" role="separator" />
+                  <hr className="topbar-menu-divider" />
                 </>
               ) : null}
               {canExport ? (

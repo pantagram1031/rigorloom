@@ -16,7 +16,13 @@ import {
 } from "../model/changes.ts";
 import type { CanvasChangeRef } from "../model/page";
 import { errorCodeMessage, type UiLanguage } from "../i18n/vocabulary.ts";
-import type { GuardDiffParagraph, GuardProtectedToken, OperationPlan, PlanFinding, PlanValidation } from "../types";
+import type {
+  GuardDiffParagraph,
+  GuardProtectedToken,
+  OperationPlan,
+  PlanFinding,
+  PlanValidation,
+} from "../types";
 import type { QueuedOp } from "../store";
 import type { IndexedChange, ReviewGuardSummary } from "../workspace/guardHelper";
 
@@ -62,26 +68,34 @@ function factKind(kind: string): GuardFact["kind"] {
 }
 
 /** The clause around a token: from the previous sentence break to the next. */
-export function clauseAround(text: string, start: number, end: number): { clause: string; word: string } {
+export function clauseAround(
+  text: string,
+  start: number,
+  end: number,
+): { clause: string; word: string } {
   // A period ends a clause only before a space or the end, and never after a
   // digit: `2016. 7. 11.` is one date, not three clauses.
   const breaks = /[。!?\n;]|\uB2E4\.|(?<!\d)\.(?=\s|$)/g;
   let from = 0;
   let to = text.length;
-  let m: RegExpExecArray | null;
-  while ((m = breaks.exec(text)) !== null) {
+  let m = breaks.exec(text);
+  while (m !== null) {
     const stop = m.index + m[0].length;
     if (stop <= start) from = stop;
     else if (m.index >= end) {
       to = stop;
       break;
     }
+    m = breaks.exec(text);
   }
   const lead = text.slice(from, start).trimStart();
   const commaIdx = Math.max(lead.lastIndexOf(","), lead.lastIndexOf("，"), lead.lastIndexOf("·"));
   const head = commaIdx >= 0 ? lead.slice(commaIdx + 1).trimStart() : lead;
   const prefix = from > 0 || commaIdx >= 0 ? "… " : "";
-  return { clause: `${prefix}${head}${text.slice(start, to).trimEnd()}`, word: text.slice(start, end) };
+  return {
+    clause: `${prefix}${head}${text.slice(start, to).trimEnd()}`,
+    word: text.slice(start, end),
+  };
 }
 
 /**
@@ -108,7 +122,14 @@ export function factsFrom(para: GuardDiffParagraph | null): Omit<GuardFact, "exp
     });
   }
   for (const tok of pool) {
-    facts.push({ kind: factKind(tok.kind), before: null, after: tok.text, sentence: para.after, clause: null, word: tok.text });
+    facts.push({
+      kind: factKind(tok.kind),
+      before: null,
+      after: tok.text,
+      sentence: para.after,
+      clause: null,
+      word: tok.text,
+    });
   }
   return facts;
 }
@@ -141,18 +162,21 @@ export function guardOf(
   /** Paragraphs an earlier change already reported; facts are shown once. */
   claimed?: Set<number>,
 ): ChangeGuard {
-  if (!summary || summary.state === "idle" || summary.state === "running") return { status: "none", facts: [] };
+  if (!summary || summary.state === "idle" || summary.state === "running")
+    return { status: "none", facts: [] };
   const audit = summary.rowAudits[change.opId];
   if (summary.state === "unavailable" || summary.state === "invalid_plan" || !audit) {
     return { status: change.isAuditable ? "not_checked" : "none", facts: [] };
   }
-  if (audit.status === "not_checked" || audit.status === "needs_fixes") return { status: "not_checked", facts: [] };
+  if (audit.status === "not_checked" || audit.status === "needs_fixes")
+    return { status: "not_checked", facts: [] };
   const para = audit.paragraph;
   if (!para || para.pass !== false) {
     return { status: audit.status === "kept" ? "kept" : "none", facts: [] };
   }
   if (claimed) {
-    if (claimed.has(para.paragraph)) return { status: change.isAuditable ? "kept" : "none", facts: [] };
+    if (claimed.has(para.paragraph))
+      return { status: change.isAuditable ? "kept" : "none", facts: [] };
     claimed.add(para.paragraph);
   }
   const facts = classifyFacts(factsFrom(para), change, kind);
@@ -190,7 +214,9 @@ function findingText(f: PlanFinding, lang: UiLanguage): string {
 /** Plan-level findings that make the set stale rather than an item hard. */
 const STALE_CODES = new Set(["plan_behind_head", "plan_stale"]);
 
-export function staleFromValidation(validation: PlanValidation | null): ChangeSetStale["reason"] | null {
+export function staleFromValidation(
+  validation: PlanValidation | null,
+): ChangeSetStale["reason"] | null {
   if (!validation) return null;
   if (validation.hard.some((f) => f.code === "plan_behind_head")) return "plan_behind_head";
   if (validation.stale) return "source_changed";
@@ -201,13 +227,17 @@ export function fromWorkspace(raw: WorkspaceAdapterInput): ChangeSetView | null 
   const { indexed, changes, plan } = raw;
   if (changes.length === 0) return null;
   // The guard summary is for one plan; another plan's result is no result.
-  const foreign = Boolean(raw.guard && plan && raw.guard.planId && raw.guard.planId !== plan.planId);
+  const foreign = Boolean(
+    raw.guard && plan && raw.guard.planId && raw.guard.planId !== plan.planId,
+  );
   const input = foreign ? { ...raw, guard: null } : raw;
   const claimed = new Set<number>();
   const items: ChangeItem[] = changes.map((change, index) => {
     const ch = indexed[index];
     const kind = kindOf(ch);
-    const hard = ch.hardFindings.filter((f) => !STALE_CODES.has(f.code)).map((f) => findingText(f, input.language));
+    const hard = ch.hardFindings
+      .filter((f) => !STALE_CODES.has(f.code))
+      .map((f) => findingText(f, input.language));
     return {
       id: change.id,
       n: change.n,
@@ -239,8 +269,16 @@ export function fromWorkspace(raw: WorkspaceAdapterInput): ChangeSetView | null 
     items,
     failureCode: input.failureCode,
     diffDigest: input.guard?.documentDiff?.beforeSha256,
-    untied: input.guard?.unattributedFailing?.map(({ paragraph, before, after }) => ({ paragraph, before, after })),
-    provenance: { agent: null, provider: null, mock: plan?.provenance === "mock" || items.some((item) => item.source === "test") },
+    untied: input.guard?.unattributedFailing?.map(({ paragraph, before, after }) => ({
+      paragraph,
+      before,
+      after,
+    })),
+    provenance: {
+      agent: null,
+      provider: null,
+      mock: plan?.provenance === "mock" || items.some((item) => item.source === "test"),
+    },
     createdUtc: plan?.createdUtc ?? null,
     checking:
       foreign ||
@@ -249,7 +287,9 @@ export function fromWorkspace(raw: WorkspaceAdapterInput): ChangeSetView | null 
       !plan ||
       input.validation == null ||
       input.guard?.state === "running" ||
-      ((!input.guard || input.guard.state === "idle") && Boolean(plan) && input.validation?.ok === true),
+      ((!input.guard || input.guard.state === "idle") &&
+        Boolean(plan) &&
+        input.validation?.ok === true),
   };
 }
 
@@ -300,7 +340,12 @@ export interface PlatformChangeSet {
   created: string;
   author: string;
   provenance: { client?: string; agent?: string; provider?: string; mock: boolean };
-  base: { kind: "source" | "candidate" | "empty"; revision: number; rev?: string | null; sha256?: string | null };
+  base: {
+    kind: "source" | "candidate" | "empty";
+    revision: number;
+    rev?: string | null;
+    sha256?: string | null;
+  };
   ops?: Array<Record<string, unknown>>;
   revision: number;
   rev: string;
@@ -354,13 +399,18 @@ function platformFactKind(kind: string): GuardFact["kind"] {
   }
 }
 
-export function fromPlatformChangeSet(cs: PlatformChangeSet, opts: PlatformViewOptions = {}): ChangeSetView {
+export function fromPlatformChangeSet(
+  cs: PlatformChangeSet,
+  opts: PlatformViewOptions = {},
+): ChangeSetView {
   const mock = cs.provenance?.mock === true;
   const guardBy = new Map((cs.checks?.guard?.items ?? []).map((g) => [g.item_id, g]));
   const hardBy = new Map<string, string[]>();
-  for (const h of cs.checks?.hard ?? []) hardBy.set(h.item_id, [...(hardBy.get(h.item_id) ?? []), h.message]);
+  for (const h of cs.checks?.hard ?? [])
+    hardBy.set(h.item_id, [...(hardBy.get(h.item_id) ?? []), h.message]);
   const items: ChangeItem[] = (cs.items ?? []).map((it, idx) => {
-    const source: ChangeSource = it.origin === "user" ? "user" : mock ? "test" : it.origin === "revert" ? "revert" : "agent";
+    const source: ChangeSource =
+      it.origin === "user" ? "user" : mock ? "test" : it.origin === "revert" ? "revert" : "agent";
     const g = guardBy.get(it.item_id);
     const guard: ChangeGuard = !g
       ? { status: "none", facts: [] }
@@ -393,7 +443,10 @@ export function fromPlatformChangeSet(cs: PlatformChangeSet, opts: PlatformViewO
     };
     return { ...base, contentHash: contentHashOf(base) };
   });
-  const closed = cs.status === "applied" || cs.status === "rejected" || cs.status === "withdrawn" ? cs.status : null;
+  const closed =
+    cs.status === "applied" || cs.status === "rejected" || cs.status === "withdrawn"
+      ? cs.status
+      : null;
   return {
     id: cs.id,
     planHash: opts.planHash ?? "",
@@ -409,7 +462,11 @@ export function fromPlatformChangeSet(cs: PlatformChangeSet, opts: PlatformViewO
     items,
     returnedItems: cs.returned_items ?? [],
     supersedes: cs.supersedes ?? [],
-    provenance: { agent: cs.provenance?.agent ?? cs.author ?? null, provider: cs.provenance?.provider ?? null, mock },
+    provenance: {
+      agent: cs.provenance?.agent ?? cs.author ?? null,
+      provider: cs.provenance?.provider ?? null,
+      mock,
+    },
     createdUtc: cs.created ?? null,
   };
 }
@@ -457,17 +514,33 @@ export function fromPlatformEvent(ev: unknown): PlatformEventEffect | null {
       return typeof e.step === "string" ? { kind: "step", turnId, step: e.step } : null;
     case "change.proposed":
       if (!e.changeset_id) return null;
-      return { kind: "proposed", turnId, changesetId: e.changeset_id, itemIds: e.item_ids ?? [], mock: e.provenance?.mock === true };
+      return {
+        kind: "proposed",
+        turnId,
+        changesetId: e.changeset_id,
+        itemIds: e.item_ids ?? [],
+        mock: e.provenance?.mock === true,
+      };
     case "approval.requested":
       if (!e.changeset_id) return null;
-      return { kind: "approval", turnId, changesetId: e.changeset_id, mock: e.provenance?.mock === true };
+      return {
+        kind: "approval",
+        turnId,
+        changesetId: e.changeset_id,
+        mock: e.provenance?.mock === true,
+      };
     case "change.stale":
       if (!e.changeset_id || !e.reason) return null;
       return { kind: "stale", turnId, changesetId: e.changeset_id, reason: e.reason };
     case "change.applied":
     case "change.rejected":
       if (!e.changeset_id) return null;
-      return { kind: "closed", turnId, changesetId: e.changeset_id, status: e.kind === "change.applied" ? "applied" : "rejected" };
+      return {
+        kind: "closed",
+        turnId,
+        changesetId: e.changeset_id,
+        status: e.kind === "change.applied" ? "applied" : "rejected",
+      };
     case "run.started":
     case "run.finished":
       return { kind: "run", turnId, phase: e.kind === "run.started" ? "started" : "finished" };

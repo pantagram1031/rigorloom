@@ -35,11 +35,13 @@
 /// The namespace every target name gets. A generic credential's target is a
 /// flat global string; without a prefix, "ANTHROPIC_API_KEY" would collide with
 /// whatever else on the machine picked the same obvious name.
+#[cfg(windows)]
 const PREFIX: &str = "rigorloom-desktop:";
 
 /// Windows caps a generic credential blob at 5 × 512 bytes. Refuse above it
 /// here, with the limit named, rather than letting `CredWriteW` fail with a
 /// bare error code.
+#[cfg(windows)]
 const MAX_BLOB: usize = 2560;
 
 /// What a store key may be spelled with.
@@ -55,6 +57,7 @@ pub fn valid_key(key: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
 }
 
+#[cfg(windows)]
 fn target(key: &str) -> String {
     format!("{PREFIX}{key}")
 }

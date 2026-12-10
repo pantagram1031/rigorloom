@@ -41,20 +41,40 @@
 }
 
 @media (max-width: 1400px) {
-  .rl-strip-grade { white-space: normal; line-height: 12px; }
+  .rl-strip-grade {
+    white-space: normal;
+    line-height: 12px;
+  }
 }
 
 @media (max-width: 950px) {
-  .rl-strip-left { gap: 3px; }
-  .rl-strip-grade { max-width: 140px; }
+  .rl-strip-left {
+    gap: 3px;
+  }
+  .rl-strip-grade {
+    max-width: 140px;
+  }
 }
 
 @media (max-width: 599px) {
-  .rl-strip-left { flex-wrap: wrap; white-space: normal; }
-  .rl-strip-version { font-size: var(--text-xs); }
-  .rl-strip-grade { max-width: none; }
-  .rl-strip-right { justify-content: space-between; width: 100%; }
-  .rl-view-seg, .rl-step-btn { min-height: 30px; }
+  .rl-strip-left {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .rl-strip-version {
+    font-size: var(--text-xs);
+  }
+  .rl-strip-grade {
+    max-width: none;
+  }
+  .rl-strip-right {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .rl-view-seg,
+  .rl-step-btn {
+    min-height: 30px;
+  }
 }
 
 .rl-strip-right {
@@ -259,7 +279,6 @@
   background: none;
 }
 
-
 .rl-paper[data-raster] .rl-mark :is(.rl-ins, .rl-del) {
   background: none;
   border: 0;
@@ -279,8 +298,12 @@
   box-shadow: inset 0 0 0 calc(1.5 * var(--review-pixel)) currentColor;
 }
 
-.rl-review-mark[data-fact] { color: var(--mark-fact); }
-.rl-review-mark[data-decision="rejected"] { opacity: .45; }
+.rl-review-mark[data-fact] {
+  color: var(--mark-fact);
+}
+.rl-review-mark[data-decision="rejected"] {
+  opacity: 0.45;
+}
 
 .rl-paper[data-engine-geometry] :is(.rl-doc-table, .rl-cell, .rl-para) {
   position: absolute;
@@ -951,7 +974,7 @@
   align-self: flex-end;
   min-height: var(--ctl-touch);
   padding-inline: var(--s-12);
-  font: var(--text-sm)/var(--lh-sm) var(--font-sans);
+  font: var(--text-sm) / var(--lh-sm) var(--font-sans);
 }
 
 span.rl-font-trigger--narrow {
@@ -983,10 +1006,12 @@ span.rl-font-trigger--narrow {
   background: var(--raised);
   box-shadow: var(--shadow-float);
   color: var(--ink);
-  font: var(--text-sm)/var(--lh-sm) var(--font-sans);
+  font: var(--text-sm) / var(--lh-sm) var(--font-sans);
 }
 
-.rl-font-panel::backdrop { background: transparent; }
+.rl-font-panel::backdrop {
+  background: transparent;
+}
 
 .rl-font-panel-header,
 .rl-font-actions {
@@ -1021,9 +1046,15 @@ span.rl-font-trigger--narrow {
   cursor: pointer;
 }
 
-.rl-font-dismiss { border-color: transparent; }
-.rl-font-action:disabled { cursor: default; }
-.rl-font-source { text-decoration: none; }
+.rl-font-dismiss {
+  border-color: transparent;
+}
+.rl-font-action:disabled {
+  cursor: default;
+}
+.rl-font-source {
+  text-decoration: none;
+}
 
 .rl-font-faces {
   margin: var(--s-12) 0;
@@ -1031,12 +1062,26 @@ span.rl-font-trigger--narrow {
   overflow-wrap: anywhere;
 }
 
-.rl-font-faces > div { padding: var(--s-8) 0; }
-.rl-font-faces > div + div { border-top: 1px solid var(--line); }
-.rl-font-faces dt { font-weight: var(--weight-semibold); }
-.rl-font-faces dd { margin: 0; color: var(--text-2); }
-.rl-font-actions { justify-content: flex-end; }
-.rl-font-feedback:not(:empty) { margin: 0 0 var(--s-8); color: var(--text-2); }
+.rl-font-faces > div {
+  padding: var(--s-8) 0;
+}
+.rl-font-faces > div + div {
+  border-top: 1px solid var(--line);
+}
+.rl-font-faces dt {
+  font-weight: var(--weight-semibold);
+}
+.rl-font-faces dd {
+  margin: 0;
+  color: var(--text-2);
+}
+.rl-font-actions {
+  justify-content: flex-end;
+}
+.rl-font-feedback:not(:empty) {
+  margin: 0 0 var(--s-8);
+  color: var(--text-2);
+}
 
 /* Rulers stay pinned to the canvas viewport; crop marks stay on the page stage. */
 .rl-page-guides {
@@ -1046,7 +1091,10 @@ span.rl-font-trigger--narrow {
   pointer-events: none;
 }
 
-.rl-page-guides svg { position: absolute; overflow: hidden; }
+.rl-page-guides svg {
+  position: absolute;
+  overflow: hidden;
+}
 .rl-cropmarks {
   position: absolute;
   inset: 0;
@@ -1084,13 +1132,26 @@ span.rl-font-trigger--narrow {
   display: grid;
   place-items: center;
 }
-.rl-ruler-body { fill: var(--field); }
-:is(.rl-ruler-h, .rl-ruler-v) path { stroke: var(--line-control); stroke-width: 1; }
-:is(.rl-ruler-h, .rl-ruler-v) text { fill: currentColor; }
-
-@media (max-width: 950px) {
-  .rl-view-seg { padding-inline: 4px; }
+.rl-ruler-body {
+  fill: var(--field);
+}
+:is(.rl-ruler-h, .rl-ruler-v) path {
+  stroke: var(--line-control);
+  stroke-width: 1;
+}
+:is(.rl-ruler-h, .rl-ruler-v) text {
+  fill: currentColor;
 }
 
-.rl-mark-btn + .rl-mark-btn { border-inline-start-color: var(--line); }
-.rl-scrollmap-tick--selected:not([data-fact]) { background: var(--review-accent); }
+@media (max-width: 950px) {
+  .rl-view-seg {
+    padding-inline: 4px;
+  }
+}
+
+.rl-mark-btn + .rl-mark-btn {
+  border-inline-start-color: var(--line);
+}
+.rl-scrollmap-tick--selected:not([data-fact]) {
+  background: var(--review-accent);
+}

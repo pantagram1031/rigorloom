@@ -13,19 +13,10 @@
  * plain data or vocabulary text back, which is what lets the node tests import
  * this file directly.
  */
-import {
-  errorCodeMessage,
-  guardCategoryLabel,
-  t,
-  type VocabularyKey,
-} from "../i18n/vocabulary.ts";
+import { errorCodeMessage, guardCategoryLabel, t, type VocabularyKey } from "../i18n/vocabulary.ts";
 import { opSignature } from "../store.ts";
 import { belowLabelLines } from "../model/belowLabel.ts";
-import type {
-  ApprovalPhase,
-  Draft,
-  QueuedOp,
-} from "../store.ts";
+import type { ApprovalPhase, Draft, QueuedOp } from "../store.ts";
 import type {
   ApprovalRecord,
   GuardDiffParagraph,
@@ -125,7 +116,9 @@ export function opProposerKind(op: QueuedOp): ProposerKind {
  * Any test op makes the queue a test proposal: approving it is approving a
  * test value, and that must be the first thing the line says.
  */
-export function draftProposerKind(draft: Pick<Draft, "ops"> & { plan?: Draft["plan"] }): ProposerKind {
+export function draftProposerKind(
+  draft: Pick<Draft, "ops"> & { plan?: Draft["plan"] },
+): ProposerKind {
   // The runtime's own answer first: a rebuilt plan that repeats a test
   // agent's op keeps provenance "mock" even if the client lost the flag.
   if (draft.plan?.provenance === "mock") return "mock";
@@ -421,7 +414,9 @@ function describeDeltas(
 }
 
 /** Every value delta of several paragraphs, merged per category. */
-function mergedDeltas(paras: readonly (GuardDiffParagraph | null | undefined)[]): GuardValueDelta[] {
+function mergedDeltas(
+  paras: readonly (GuardDiffParagraph | null | undefined)[],
+): GuardValueDelta[] {
   const byCategory = new Map<string, GuardValueDelta>();
   for (const para of paras) {
     for (const d of guardValueDeltas(para)) {
@@ -476,12 +471,17 @@ export function guardWarningSummary(
   for (const ch of changes) {
     const audit = audits[ch.opId];
     const extra = (coverage.paragraphsByOp?.[ch.opId] ?? []).filter((p) => p.pass === false);
-    const primary = audit?.paragraph && audit.paragraph.pass === false ? audit.paragraph : extra[0] ?? null;
-    const tag = guardTagFor(ch, primary ? { status: audit?.status ?? "kept", paragraph: primary } : audit);
+    const primary =
+      audit?.paragraph && audit.paragraph.pass === false ? audit.paragraph : (extra[0] ?? null);
+    const tag = guardTagFor(
+      ch,
+      primary ? { status: audit?.status ?? "kept", paragraph: primary } : audit,
+    );
     if (!tag) continue;
     const all = [primary, ...extra.filter((p) => p.paragraph !== primary?.paragraph)];
     const deltas = mergedDeltas(all);
-    const pick = tag.kind === "changed" ? "both" : tag.kind === "removed_with_guide" ? "removed" : "added";
+    const pick =
+      tag.kind === "changed" ? "both" : tag.kind === "removed_with_guide" ? "removed" : "added";
     const item: GuardWarningItem = {
       ordinal: ch.ordinal,
       field: ch.fieldLabel,
@@ -520,7 +520,9 @@ export function requiredGuardAcks(
 function joinItems(items: GuardWarningSummary["changed"], max = 2): string {
   const shown = items
     .slice(0, max)
-    .map((it) => (it.detail ? `[${it.ordinal}] ${it.field} ${it.detail}` : `[${it.ordinal}] ${it.field}`));
+    .map((it) =>
+      it.detail ? `[${it.ordinal}] ${it.field} ${it.detail}` : `[${it.ordinal}] ${it.field}`,
+    );
   return items.length > max ? `${shown.join("; ")} …` : shown.join("; ");
 }
 
@@ -555,10 +557,14 @@ export function guardWarningFullLines(summary: GuardWarningSummary, lang: UiLang
 export function guardWarningLines(summary: GuardWarningSummary, lang: UiLanguage): string[] {
   const lines: string[] = [];
   if (summary.changed.length > 0) {
-    lines.push(t("approval_warn_changed", lang, [summary.changed.length, joinItems(summary.changed)]));
+    lines.push(
+      t("approval_warn_changed", lang, [summary.changed.length, joinItems(summary.changed)]),
+    );
   }
   if (summary.removed.length > 0) {
-    lines.push(t("approval_warn_removed", lang, [summary.removed.length, joinItems(summary.removed)]));
+    lines.push(
+      t("approval_warn_removed", lang, [summary.removed.length, joinItems(summary.removed)]),
+    );
   }
   if (summary.added.length > 0) {
     lines.push(t("approval_warn_added", lang, [summary.added.length, joinItems(summary.added)]));
@@ -567,16 +573,23 @@ export function guardWarningLines(summary: GuardWarningSummary, lang: UiLanguage
   // which change made them.
   const loose = summary.unattributed ?? [];
   if (loose.length > 0) {
-    lines.splice(summary.changed.length > 0 ? 1 : 0, 0,
-      t("approval_warn_unattributed", lang, [loose.length]));
+    lines.splice(
+      summary.changed.length > 0 ? 1 : 0,
+      0,
+      t("approval_warn_unattributed", lang, [loose.length]),
+    );
   }
   return lines.slice(0, 2);
 }
 
 /** How many failing paragraphs a summary counts, for the applied-state line. */
 export function guardWarningCount(summary: GuardWarningSummary): number {
-  return summary.changed.length + summary.removed.length + summary.added.length
-    + (summary.unattributed?.length ?? 0);
+  return (
+    summary.changed.length +
+    summary.removed.length +
+    summary.added.length +
+    (summary.unattributed?.length ?? 0)
+  );
 }
 
 // --- 6. the approval dialog ---------------------------------------------------------
@@ -601,7 +614,8 @@ export function applyStep(phases: {
   applyPhase: string;
 }): ApplyStep {
   if (phases.applyPhase === "starting") return "applying";
-  if (phases.approvalPhase === "requesting" || phases.approvalPhase === "resolving") return "recording";
+  if (phases.approvalPhase === "requesting" || phases.approvalPhase === "resolving")
+    return "recording";
   if (phases.submitting) return "checking";
   return null;
 }
@@ -697,8 +711,11 @@ function isIndex(value: unknown): value is number {
 function isBelowLabel(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;
-  return typeof v.label === "string" && v.label.length > 0 &&
-    (v.previous === undefined || typeof v.previous === "string");
+  return (
+    typeof v.label === "string" &&
+    v.label.length > 0 &&
+    (v.previous === undefined || typeof v.previous === "string")
+  );
 }
 
 /** The shape `planOpsPayload` relies on, per kind. Nothing else is proposed. */
@@ -712,13 +729,18 @@ export function isWellFormedOp(op: unknown): op is QueuedOp {
   switch (o.kind) {
     case "fill_cell":
       return (
-        isIndex(o.table) && isIndex(o.row) && isIndex(o.col) &&
-        (o.lines === undefined || (Array.isArray(o.lines) && o.lines.every((l) => typeof l === "string"))) &&
+        isIndex(o.table) &&
+        isIndex(o.row) &&
+        isIndex(o.col) &&
+        (o.lines === undefined ||
+          (Array.isArray(o.lines) && o.lines.every((l) => typeof l === "string"))) &&
         (o.belowLabel === undefined || isBelowLabel(o.belowLabel))
       );
     case "replace_at_cell":
       return (
-        isIndex(o.table) && isIndex(o.row) && isIndex(o.col) &&
+        isIndex(o.table) &&
+        isIndex(o.row) &&
+        isIndex(o.col) &&
         (o.run === undefined || isIndex(o.run)) &&
         (o.mode === undefined || o.mode === "replace" || o.mode === "append")
       );
@@ -727,7 +749,8 @@ export function isWellFormedOp(op: unknown): op is QueuedOp {
     case "delete_guides":
       return (
         (o.color === undefined || typeof o.color === "string") &&
-        (o.charPrIds === undefined || (Array.isArray(o.charPrIds) && o.charPrIds.every((c) => typeof c === "string")))
+        (o.charPrIds === undefined ||
+          (Array.isArray(o.charPrIds) && o.charPrIds.every((c) => typeof c === "string")))
       );
     default:
       return false;
@@ -752,7 +775,9 @@ export function queueAdmission(
     return {
       code: "invalid_queue_ops",
       opIds: malformed.map((op) =>
-        op && typeof op === "object" && typeof (op as QueuedOp).opId === "string" ? (op as QueuedOp).opId : "?",
+        op && typeof op === "object" && typeof (op as QueuedOp).opId === "string"
+          ? (op as QueuedOp).opId
+          : "?",
       ),
     };
   }
@@ -865,7 +890,9 @@ export function planOpsPayload(ops: readonly QueuedOp[]): Array<Record<string, u
           col: op.col,
           ...(op.belowLabel
             ? { lines: belowLabelLines(op) ?? [], belowLabel: op.belowLabel }
-            : op.lines !== undefined ? { lines: op.lines } : { text: op.text }),
+            : op.lines !== undefined
+              ? { lines: op.lines }
+              : { text: op.text }),
           ...(op.charPr ? { charPr: op.charPr } : {}),
           ...(op.paraPr ? { paraPr: op.paraPr } : {}),
           ...(op.overwrite ? { overwrite: true } : {}),
@@ -925,7 +952,9 @@ export function approvalModeLabel(lang: UiLanguage): string {
 }
 
 /** Re-export for callers that only need the plan's own provenance. */
-export function planProposerKind(plan: Pick<OperationPlan, "proposer" | "provenance"> | null | undefined): ProposerKind {
+export function planProposerKind(
+  plan: Pick<OperationPlan, "proposer" | "provenance"> | null | undefined,
+): ProposerKind {
   return proposerKind(plan?.proposer ?? null, plan?.provenance ?? null);
 }
 
@@ -958,7 +987,8 @@ export function captureConfirmation(
 ): ConfirmationBinding | null {
   const plan = state.draft.plan;
   const sessionId = state.activeSessionId;
-  if (!plan || !sessionId || state.draft.sessionId !== sessionId || plan.sessionId !== sessionId) return null;
+  if (!plan || !sessionId || state.draft.sessionId !== sessionId || plan.sessionId !== sessionId)
+    return null;
   return {
     sessionId,
     planId: plan.planId,
@@ -994,7 +1024,14 @@ export type ConfirmationBreak =
  * at is not what would change. False when the check stated no digest.
  */
 export function diffDigestBreaks(
-  guard: { planId: string | null; state: string; documentDiff: { beforeSha256?: string | null } | null } | null | undefined,
+  guard:
+    | {
+        planId: string | null;
+        state: string;
+        documentDiff: { beforeSha256?: string | null } | null;
+      }
+    | null
+    | undefined,
   binding: Pick<ConfirmationBinding, "planId" | "baseDigest">,
 ): boolean {
   if (!guard || guard.planId !== binding.planId || guard.state !== "ready") return false;
@@ -1010,14 +1047,18 @@ export function diffDigestBreaks(
  */
 export function confirmationBreak(
   binding: ConfirmationBinding,
-  state: { activeSessionId: string | null; draft: Pick<Draft, "plan" | "sessionId" | "validation"> },
+  state: {
+    activeSessionId: string | null;
+    draft: Pick<Draft, "plan" | "sessionId" | "validation">;
+  },
   requiredAcks?: readonly string[],
 ): ConfirmationBreak | null {
   if (state.activeSessionId !== binding.sessionId || state.draft.sessionId !== binding.sessionId) {
     return "document_switched";
   }
   const plan = state.draft.plan;
-  if (!plan || plan.planId !== binding.planId || plan.planHash !== binding.planHash) return "plan_replaced";
+  if (!plan || plan.planId !== binding.planId || plan.planHash !== binding.planHash)
+    return "plan_replaced";
   if (plan.boundSha256 !== binding.baseDigest || (plan.base?.runId ?? null) !== binding.baseRunId) {
     return "base_changed";
   }
@@ -1033,5 +1074,7 @@ export function approvalBindsConfirmation(
   approval: Pick<ApprovalRecord, "planId" | "planHash"> | null | undefined,
   binding: ConfirmationBinding,
 ): boolean {
-  return Boolean(approval && approval.planId === binding.planId && approval.planHash === binding.planHash);
+  return Boolean(
+    approval && approval.planId === binding.planId && approval.planHash === binding.planHash,
+  );
 }

@@ -6,7 +6,12 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import { adoptExternalPlan, attachExternalApproval, loadCandidates, revisionNumberFor } from "../actions";
+import {
+  adoptExternalPlan,
+  attachExternalApproval,
+  loadCandidates,
+  revisionNumberFor,
+} from "../actions";
 import { useIndexedCanvasChanges } from "../canvas/changes";
 import { canvasSlice } from "../canvas/controller";
 import { pruneDecisions, type ChangeSetView } from "../model/changes";
@@ -43,8 +48,11 @@ function useReviewDriver(sessionId: string | null, changes: readonly IndexedChan
   const textsBySession = useWorkspace((s) => s.texts);
   const adoptedRef = useRef<string | null>(null);
   const attachedRef = useRef<string | null>(null);
-  const hasTexts = Boolean(sessionId && inspect && Object.prototype.hasOwnProperty.call(textsBySession, sessionId));
+  const hasTexts = Boolean(
+    sessionId && inspect && Object.prototype.hasOwnProperty.call(textsBySession, sessionId),
+  );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset adoption refs when active sessionId changes
   useEffect(() => {
     adoptedRef.current = null;
     attachedRef.current = null;
@@ -74,13 +82,24 @@ function useReviewDriver(sessionId: string | null, changes: readonly IndexedChan
   }, [sessionId, hasTexts, events, draft, approval]);
 
   const signature = useMemo(
-    () => changes.map((c) => `${c.opId}:${c.beforeText}:${c.afterText}:${c.isAuditable ? 1 : 0}`).join("\u0001"),
+    () =>
+      changes
+        .map((c) => `${c.opId}:${c.beforeText}:${c.afterText}:${c.isAuditable ? 1 : 0}`)
+        .join("\u0001"),
     [changes],
   );
   const hardSig = (draft.validation?.hard ?? []).map((f) => `${f.code}@${f.at}`).join("\u0001");
   const key =
     sessionId && changes.length > 0
-      ? [sessionId, draft.plan?.planId ?? "", draft.plan?.planHash ?? "", String(draft.validation?.ok ?? null), draft.phase, hardSig, signature].join("\u0000")
+      ? [
+          sessionId,
+          draft.plan?.planId ?? "",
+          draft.plan?.planHash ?? "",
+          String(draft.validation?.ok ?? null),
+          draft.phase,
+          hardSig,
+          signature,
+        ].join("\u0000")
       : null;
   const latest = useRef({ draft, changes });
   latest.current = { draft, changes };
@@ -92,7 +111,11 @@ function useReviewDriver(sessionId: string | null, changes: readonly IndexedChan
     }
     if (draft.phase === "starting") return;
     const existing = getReviewGuardSummary();
-    if (getReviewGuardKey() === key && ["ready", "invalid_plan", "unavailable"].includes(existing.state)) return;
+    if (
+      getReviewGuardKey() === key &&
+      ["ready", "invalid_plan", "unavailable"].includes(existing.state)
+    )
+      return;
     let cancelled = false;
     const { draft: d, changes: c } = latest.current;
     if (d.plan && d.validation?.ok === true) {
@@ -117,7 +140,9 @@ export function useChangeSet(sessionId: string): ChangeSetContext {
   const reapproval = useWorkspace((s) => s.reapprovalPrompt);
   const approvalError = useWorkspace((s) => s.approvalError);
   const applyError = useWorkspace((s) => s.applyError);
-  const candidates = useWorkspace((s) => (s.activeSessionId ? s.candidates[s.activeSessionId] : undefined));
+  const candidates = useWorkspace((s) =>
+    s.activeSessionId ? s.candidates[s.activeSessionId] : undefined,
+  );
   const appliedState = useWorkspace((s) => s.applied);
   const guard = useReviewGuardSummary();
 
@@ -129,7 +154,10 @@ export function useChangeSet(sessionId: string): ChangeSetContext {
     if (!runId || !sessionId) return 0;
     return (
       revisionNumberFor(
-        { candidates: { [sessionId]: candidates ?? [] }, applied: appliedState } as unknown as Parameters<typeof revisionNumberFor>[0],
+        {
+          candidates: { [sessionId]: candidates ?? [] },
+          applied: appliedState,
+        } as unknown as Parameters<typeof revisionNumberFor>[0],
         sessionId,
         runId,
       ) ?? 0
@@ -137,8 +165,10 @@ export function useChangeSet(sessionId: string): ChangeSetContext {
   };
   const baseRevision = revisionOf(draft.plan?.base?.runId ?? draft.baseRunId);
   const currentRevision = revisionOf(candidates?.[candidates.length - 1]?.runId);
-  const behindReported = staleFromValidation(draft.validation) === "plan_behind_head" ||
-    draft.error?.code === "plan_behind_head" || approvalError?.code === "plan_behind_head" ||
+  const behindReported =
+    staleFromValidation(draft.validation) === "plan_behind_head" ||
+    draft.error?.code === "plan_behind_head" ||
+    approvalError?.code === "plan_behind_head" ||
     applyError?.code === "plan_behind_head";
   const unseenHead = behindReported && currentRevision <= baseRevision;
   const refreshed = useRef<string | null>(null);
@@ -168,7 +198,22 @@ export function useChangeSet(sessionId: string): ChangeSetContext {
       currentRevision,
       stale,
     });
-  }, [indexed, changes, guard, draft.plan, draft.validation, draft.phase, draft.error, behindReported, staleness, reapproval, baseRevision, currentRevision, language, session]);
+  }, [
+    indexed,
+    changes,
+    guard,
+    draft.plan,
+    draft.validation,
+    draft.phase,
+    draft.error,
+    behindReported,
+    staleness,
+    reapproval,
+    baseRevision,
+    currentRevision,
+    language,
+    session,
+  ]);
 
   useLayoutEffect(() => {
     setLatestView(sessionId, view);

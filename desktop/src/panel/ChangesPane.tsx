@@ -33,7 +33,15 @@ import { panelSlice, type AppliedRecord } from "./state";
 
 // --- header -------------------------------------------------------------------------
 
-function Filters({ view, filter, lang }: { view: ChangeSetView; filter: ChangeFilter; lang: UiLanguage }) {
+function Filters({
+  view,
+  filter,
+  lang,
+}: {
+  view: ChangeSetView;
+  filter: ChangeFilter;
+  lang: UiLanguage;
+}) {
   const c = gateState(view).counts;
   const entries: Array<[ChangeFilter, string, number]> = [
     ["all", tp("wp4_filter_all", lang), c.total],
@@ -43,7 +51,13 @@ function Filters({ view, filter, lang }: { view: ChangeSetView; filter: ChangeFi
   ];
   if (c.attn > 0) entries.push(["attn", tp("wp4_filter_attn", lang), c.attn]);
   return (
-    <div className="rp-filters" role="group" aria-label={tp("wp4_filters_aria", lang)} data-testid="change-filters">
+    // biome-ignore lint/a11y/useSemanticElements: filter toggle bar uses div[role=group] to preserve flex layout and styling
+    <div
+      className="rp-filters"
+      role="group"
+      aria-label={tp("wp4_filters_aria", lang)}
+      data-testid="change-filters"
+    >
       {entries.map(([key, label, n]) => (
         <button
           key={key}
@@ -62,18 +76,42 @@ function Filters({ view, filter, lang }: { view: ChangeSetView; filter: ChangeFi
 
 // --- stale banner -----------------------------------------------------------------------
 
-export function StaleBanner({ view, lang, pulse }: { view: ChangeSetView; lang: UiLanguage; pulse: number }) {
+export function StaleBanner({
+  view,
+  lang,
+  pulse,
+}: {
+  view: ChangeSetView;
+  lang: UiLanguage;
+  pulse: number;
+}) {
   if (!view.stale) return null;
   const base = revisionName(view.base.revision, lang);
   const current = revisionName(view.stale.current, lang);
   return (
-    <div className="rp-stale" role="status" data-testid="stale-banner" data-pulse={pulse % 2 === 1 || undefined} key={pulse}>
+    <div
+      className="rp-stale"
+      role="status"
+      data-testid="stale-banner"
+      data-pulse={pulse % 2 === 1 || undefined}
+      key={pulse}
+    >
       <p>{tp("wp4_stale_banner", lang, [base, current])}</p>
       <div className="rp-stale-actions">
-        <button type="button" className="rp-btn" onClick={() => void proposeAgainOnHead()} data-testid="stale-repropose">
+        <button
+          type="button"
+          className="rp-btn"
+          onClick={() => void proposeAgainOnHead()}
+          data-testid="stale-repropose"
+        >
           {tp("wp4_stale_repropose", lang, [current])}
         </button>
-        <button type="button" className="rp-btn" onClick={() => openReturn()} data-testid="stale-return">
+        <button
+          type="button"
+          className="rp-btn"
+          onClick={() => openReturn()}
+          data-testid="stale-return"
+        >
           {tp("wp4_stale_return", lang)}
         </button>
       </div>
@@ -114,7 +152,13 @@ export function ReturnPopover({ lang, connected }: { lang: UiLanguage; connected
     }
   };
   return (
-    <form className="rp-pop" role="dialog" aria-label={tp("wp4_return_title", lang)} data-testid="return-popover" onSubmit={(e) => void submit(false, e)}>
+    <form
+      className="rp-pop"
+      role="dialog"
+      aria-label={tp("wp4_return_title", lang)}
+      data-testid="return-popover"
+      onSubmit={(e) => void submit(false, e)}
+    >
       <h3 className="rp-pop-title">{tp("wp4_return_title", lang)}</h3>
       <label className="rp-pop-label" htmlFor="rp-return-reason">
         {tp("wp4_return_reason", lang)}
@@ -139,7 +183,13 @@ export function ReturnPopover({ lang, connected }: { lang: UiLanguage; connected
           {tp("wp4_return_cancel", lang)}
         </button>
         {connected ? (
-          <button type="button" className="rp-btn" disabled={busy || !reason.trim()} onClick={() => void submit(true)} data-testid="return-rerequest">
+          <button
+            type="button"
+            className="rp-btn"
+            disabled={busy || !reason.trim()}
+            onClick={() => void submit(true)}
+            data-testid="return-rerequest"
+          >
             {tp("wp4_return_rerequest", lang)}
           </button>
         ) : null}
@@ -190,7 +240,8 @@ export function proposerText(view: ChangeSetView, lang: UiLanguage): string {
 
 export function checkText(view: ChangeSetView, lang: UiLanguage, guardState: string): string {
   if (guardState === "running") return tp("wp4_box_check_running", lang);
-  if (view.items.some((it) => it.guard.status === "not_checked") && guardState !== "ready") return tp("wp4_box_check_not_run", lang);
+  if (view.items.some((it) => it.guard.status === "not_checked") && guardState !== "ready")
+    return tp("wp4_box_check_not_run", lang);
   const c = gateState(view).counts;
   return tp("wp4_box_check_body", lang, [c.facts + (view.untied?.length ?? 0), c.attn]);
 }
@@ -231,7 +282,12 @@ function GateFooter({
         </p>
       ) : null}
       {reason ? (
-        <p className="rp-footer-reason" data-testid="gate-reason" data-pulse={pulse > 0 ? pulse % 2 : undefined} key={pulse}>
+        <p
+          className="rp-footer-reason"
+          data-testid="gate-reason"
+          data-pulse={pulse > 0 ? pulse % 2 : undefined}
+          key={pulse}
+        >
           {reason}
           {gate.block?.kind === "hard" ? (
             <button type="button" className="rp-link" onClick={() => setTab("checks")}>
@@ -276,7 +332,15 @@ export function AppliedFooter({ applied, lang }: { applied: AppliedRecord; lang:
         data-testid="gate-box-filled"
         hasChangedFact={applied.checked && applied.facts > 0}
         propose={<Parts text={proposerLine(applied.sources, lang)} />}
-        check={<Parts text={applied.checked ? tp("wp4_box_check_body", lang, [applied.facts, applied.attn]) : tp("wp4_box_check_not_run", lang)} />}
+        check={
+          <Parts
+            text={
+              applied.checked
+                ? tp("wp4_box_check_body", lang, [applied.facts, applied.attn])
+                : tp("wp4_box_check_not_run", lang)
+            }
+          />
+        }
         approve={
           <span data-testid="gate-approved">
             <Parts text={tp("wp4_box_approved_direct", lang, [clockTime(applied.atUtc, lang)])} />
@@ -345,12 +409,21 @@ export function ChangesPane({
   const agentish = view.items.some((it) => it.source === "agent" || it.source === "test");
 
   return (
-    <div className="rp-pane rp-pane--changes" data-testid="changes-pane" data-stale={view.stale ? "" : undefined}>
+    <div
+      className="rp-pane rp-pane--changes"
+      data-testid="changes-pane"
+      data-stale={view.stale ? "" : undefined}
+    >
       <StaleBanner view={view} lang={lang} pulse={st.pulse} />
       <Filters view={view} filter={st.filter} lang={lang} />
       <div className="rp-scroll">
         {agentish ? (
-          <button type="button" className="rp-thread-row" onClick={() => setTab("agent")} data-testid="thread-row">
+          <button
+            type="button"
+            className="rp-thread-row"
+            onClick={() => setTab("agent")}
+            data-testid="thread-row"
+          >
             <span>{sourceLabel(view.provenance.mock ? "test" : "agent", lang)}</span>
             {view.createdUtc ? (
               <>
@@ -365,9 +438,16 @@ export function ChangesPane({
         {visible.length === 0 ? (
           <p className="rp-empty">{tp("wp4_changes_filter_empty", lang)}</p>
         ) : (
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard navigation focuses the change list container
           <ul className="rp-list" data-testid="change-list" tabIndex={0}>
             {visible.map((item) => (
-              <ChangeItemRow key={item.id} item={item} selected={item.id === selectedChangeId} lang={lang} locked={locked} />
+              <ChangeItemRow
+                key={item.id}
+                item={item}
+                selected={item.id === selectedChangeId}
+                lang={lang}
+                locked={locked}
+              />
             ))}
           </ul>
         )}

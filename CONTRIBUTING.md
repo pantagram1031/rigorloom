@@ -62,6 +62,33 @@ shapes how changes get reviewed:
   input) test case.
 - **Full suite green.** `python -m pytest -q` must pass before requesting
   review.
+- **Pre-commit and lint/format checks clean.** Install the repo pre-commit hooks
+  once per clone so Ruff, Rustfmt, Biome, and the privacy scan run on every
+  commit:
+
+  ```sh
+  pip install pre-commit
+  pip install -e ".[lint]"
+  pre-commit install
+  ```
+
+  To run the exact lint and format checks enforced by CI locally:
+
+  ```sh
+  # Python (scoped to changed .py files against main)
+  ruff check <changed-py-files>
+  ruff format --check <changed-py-files>
+
+  # Desktop TypeScript / TSX
+  npm ci --prefix desktop
+  npm --prefix desktop run lint
+  npm --prefix desktop run format:check
+
+  # Desktop native Rust (from desktop/src-tauri)
+  cargo fmt --check
+  cargo clippy --locked --all-targets -- -D warnings
+  ```
+
 - **Privacy scan clean.** Run the privacy scanner over your changes and the
   repo as a whole; it must report 0 HARD findings:
 

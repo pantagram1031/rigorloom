@@ -29,13 +29,7 @@ import {
 } from "../model/page";
 import { cellKey, useWorkspace } from "../store";
 import { deriveBlankCellLabel } from "../workspace/fieldLabels";
-import type {
-  GraphCell,
-  GraphParagraph,
-  InspectResult,
-  RegionText,
-  UiLanguage,
-} from "../types";
+import type { GraphCell, GraphParagraph, InspectResult, RegionText, UiLanguage } from "../types";
 import {
   beginCellEditV2,
   commitCellEditV2,
@@ -157,7 +151,8 @@ function renderTextWithNowrapTokens(
       );
       cursor = index + match[0].length;
     }
-    if (cursor < text.length) out.push(<span key="tail">{renderTextWithNowrapTokens(text.slice(cursor))}</span>);
+    if (cursor < text.length)
+      out.push(<span key="tail">{renderTextWithNowrapTokens(text.slice(cursor))}</span>);
     return out;
   }
 
@@ -165,7 +160,10 @@ function renderTextWithNowrapTokens(
   if (parts.length === 1) return text;
   return parts.map((part, idx) =>
     idx % 2 === 1 ? (
-      <span key={idx} className="rl-nowrap-token">
+      <span
+        key={`${part}-${parts.slice(0, idx).filter((p) => p === part).length}`}
+        className="rl-nowrap-token"
+      >
         {part}
       </span>
     ) : (
@@ -180,8 +178,10 @@ const PX_PER_PT = PX_PER_INCH / 72;
 
 function rectStyle(rect: PageRectPt) {
   return {
-    left: rect.x * PX_PER_PT, top: rect.y * PX_PER_PT,
-    width: rect.w * PX_PER_PT, height: rect.h * PX_PER_PT,
+    left: rect.x * PX_PER_PT,
+    top: rect.y * PX_PER_PT,
+    width: rect.w * PX_PER_PT,
+    height: rect.h * PX_PER_PT,
   };
 }
 
@@ -238,7 +238,13 @@ export function computeEffectiveSheetZoomV2({
   if (pageFit === "width" && widthFitZoom !== null) {
     return widthFitZoom;
   }
-  if (pageFit === "page" && boxWidth > 0 && boxHeight > 0 && naturalWidthPx > 0 && naturalHeightPx > 0) {
+  if (
+    pageFit === "page" &&
+    boxWidth > 0 &&
+    boxHeight > 0 &&
+    naturalWidthPx > 0 &&
+    naturalHeightPx > 0
+  ) {
     const byW = boxWidth / naturalWidthPx;
     const byH = boxHeight / naturalHeightPx;
     return Math.max(0.25, Math.min(1.25, Math.floor(Math.min(byW, byH) * 1000) / 1000));
@@ -246,13 +252,7 @@ export function computeEffectiveSheetZoomV2({
   return Math.min(2.0, Math.max(0.5, zoom));
 }
 
-export type MarkVisualState =
-  | "fact"
-  | "stale"
-  | "test"
-  | "pending"
-  | "accepted"
-  | "rejected";
+export type MarkVisualState = "fact" | "stale" | "test" | "pending" | "accepted" | "rejected";
 
 export function resolveMarkVisualState(ch: CanvasChangeRef): MarkVisualState {
   if (ch.isFactChanged) return "fact";
@@ -286,6 +286,8 @@ function renderInlineMarkDiff(
   // `marks` view: rejected reverts visually to base text cleanly (margin bar keeps dotted mark)
   if (ch.decision === "rejected") {
     return (
+      // biome-ignore lint/a11y/noStaticElementInteractions: inline diff mark span selects mark on click; keyboard navigation is handled via change list
+      // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard navigation is handled via change list and shortcuts
       <span
         className={`rl-mark rl-mark--rejected${isSelected ? " rl-mark--selected" : ""}`}
         data-testid={`page-mark-${ch.id}`}
@@ -322,7 +324,9 @@ function renderInlineMarkDiff(
   if (after === "") {
     return (
       <span {...wrapperProps}>
-        <del className="rl-del">{renderTextWithNowrapTokens(before, findQuery, activeFindMatch)}</del>
+        <del className="rl-del">
+          {renderTextWithNowrapTokens(before, findQuery, activeFindMatch)}
+        </del>
       </span>
     );
   }
@@ -333,7 +337,10 @@ function renderInlineMarkDiff(
         {lines.length > 1 ? (
           <span className="rl-ins-block">
             {lines.map((line, i) => (
-              <span key={i} className="rl-ins-line">
+              <span
+                key={`${line}-${lines.slice(0, i).filter((l) => l === line).length}`}
+                className="rl-ins-line"
+              >
                 {line ? (
                   <ins className="rl-ins">
                     {renderTextWithNowrapTokens(line, findQuery, activeFindMatch)}
@@ -450,7 +457,12 @@ export function PageSheet({
 
   const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [naturalHeightMeasure, setNaturalHeightMeasure] = useState(0);
-  const [caret, setCaret] = useState<{ page: number; rasterUrl?: string; address: string; offset: number } | null>(null);
+  const [caret, setCaret] = useState<{
+    page: number;
+    rasterUrl?: string;
+    address: string;
+    offset: number;
+  } | null>(null);
   const [engineHit, setEngineHit] = useState<PageHitResult | null>(null);
   const hasEngineGeometry = Boolean(engineGeometry);
 
@@ -462,7 +474,11 @@ export function PageSheet({
     const rects = new Map<string, PageRectPt>();
     if (hasEngineGeometry && pageSource) {
       for (const box of pageSource.boxes(page)) {
-        if (box.address && (box.kind === "cell" || box.kind === "para") && !box.address.includes("#")) {
+        if (
+          box.address &&
+          (box.kind === "cell" || box.kind === "para") &&
+          !box.address.includes("#")
+        ) {
           if (!rects.has(box.address)) rects.set(box.address, box.rect);
         }
       }
@@ -471,13 +487,16 @@ export function PageSheet({
   }, [hasEngineGeometry, pageSource, page]);
   // charts the engine leaves blank on its page: a label on each box, only over the engine's own raster
   const undrawnCharts = useMemo(
-    () => (layer?.kind === "engine" && rasterUrl && hasEngineGeometry && pageSource
-      ? pageSource.boxes(page).filter((box) => box.kind === "object" && box.object === "chart")
-      : []),
+    () =>
+      layer?.kind === "engine" && rasterUrl && hasEngineGeometry && pageSource
+        ? pageSource.boxes(page).filter((box) => box.kind === "object" && box.object === "chart")
+        : [],
     [layer?.kind, rasterUrl, hasEngineGeometry, pageSource, page],
   );
-  const caretRect = hasEngineGeometry && caret && caret.page === page && caret.rasterUrl === rasterUrl
-    ? pageSource?.caretRect(page, caret.address, caret.offset) : null;
+  const caretRect =
+    hasEngineGeometry && caret && caret.page === page && caret.rasterUrl === rasterUrl
+      ? pageSource?.caretRect(page, caret.address, caret.offset)
+      : null;
 
   const editingCellKey =
     inlineEdit && inlineEdit.kind === "cell"
@@ -502,10 +521,7 @@ export function PageSheet({
   const metrics = inspect.summary?.pageMetrics;
   const naturalWidthPx = drawnWidth ?? hwpunitToPx(metrics?.width, 210);
   const naturalHeightPx = drawnHeight ?? hwpunitToPx(metrics?.height, 297);
-  const padTopPx = useMemo(
-    () => clampMarginPx(metrics?.margin?.top, 16),
-    [metrics?.margin?.top],
-  );
+  const padTopPx = useMemo(() => clampMarginPx(metrics?.margin?.top, 16), [metrics?.margin?.top]);
   const padRightPx = useMemo(
     () => clampMarginPx(metrics?.margin?.right, 16),
     [metrics?.margin?.right],
@@ -565,6 +581,7 @@ export function PageSheet({
   );
 
   // Measure mark positions, toolbar anchor, and scrollmap ticks after layout
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure DOM geometry when view, inspect, texts, or positioned layout changes
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
     const margins = {
@@ -616,7 +633,10 @@ export function PageSheet({
           const estimatedToolbarW = 140;
           const minLeftPx = Math.max(8, Math.round(padLeftPx * scale));
           const maxLeftPx = Math.max(minLeftPx, stageVisibleW - estimatedToolbarW - 8);
-          const leftPx = Math.min(maxLeftPx, Math.max(minLeftPx, markRightInStage - estimatedToolbarW));
+          const leftPx = Math.min(
+            maxLeftPx,
+            Math.max(minLeftPx, markRightInStage - estimatedToolbarW),
+          );
           const toolbarHeight = 22;
           let topPx = br.top - sheetRect.top - toolbarHeight - 4;
           const pointsToScreen = PX_PER_PT * scale;
@@ -635,8 +655,12 @@ export function PageSheet({
             const inkRight = (glyphs[glyphs.length - 1] ?? x) * pointsToScreen;
             const inkTop = y * pointsToScreen;
             const inkBottom = (y + h) * pointsToScreen;
-            if (inkLeft < leftPx + estimatedToolbarW && inkRight > leftPx &&
-                inkTop < topPx + toolbarHeight && inkBottom > topPx) {
+            if (
+              inkLeft < leftPx + estimatedToolbarW &&
+              inkRight > leftPx &&
+              inkTop < topPx + toolbarHeight &&
+              inkBottom > topPx
+            ) {
               topPx = inkTop - toolbarHeight - 18;
             }
           }
@@ -691,6 +715,7 @@ export function PageSheet({
   // A change on another page turns the page first, so the request is served
   // once that page is drawn; turning pages by hand does not scroll back to it.
   const servedScrollRequest = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retry scrolling once target page is rendered
   useEffect(() => {
     if (!selectedChangeId) return;
     if (scrollRequestOrigin === "canvas") return;
@@ -699,7 +724,8 @@ export function PageSheet({
     const container = scrollContainerRef.current;
     if (!container || container.clientHeight === 0) return;
 
-    const esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(selectedChangeId) : selectedChangeId;
+    const esc =
+      typeof CSS !== "undefined" && CSS.escape ? CSS.escape(selectedChangeId) : selectedChangeId;
     const targetEl =
       container.querySelector<HTMLElement>(`[data-mark-item="${esc}"]`) ??
       container.querySelector<HTMLElement>('[data-selected-anchor="true"]');
@@ -708,8 +734,7 @@ export function PageSheet({
 
     const cRect = container.getBoundingClientRect();
     const tRect = targetEl.getBoundingClientRect();
-    const targetTop =
-      container.scrollTop + (tRect.top - cRect.top) - container.clientHeight / 3;
+    const targetTop = container.scrollTop + (tRect.top - cRect.top) - container.clientHeight / 3;
     const reduced =
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
@@ -717,10 +742,19 @@ export function PageSheet({
 
     container.scrollTo({
       top: Math.max(0, targetTop),
-      left: isNarrow ? Math.max(0, container.scrollLeft + (tRect.left - cRect.left) - 24) : container.scrollLeft,
+      left: isNarrow
+        ? Math.max(0, container.scrollLeft + (tRect.left - cRect.left) - 24)
+        : container.scrollLeft,
       behavior: reduced ? "auto" : "smooth",
     });
-  }, [selectedChangeId, scrollRequestNonce, scrollRequestOrigin, scrollContainerRef, isNarrow, page]);
+  }, [
+    selectedChangeId,
+    scrollRequestNonce,
+    scrollRequestOrigin,
+    scrollContainerRef,
+    isNarrow,
+    page,
+  ]);
 
   const changesByCell = useMemo(() => {
     const map = new Map<string, CanvasChangeRef[]>();
@@ -791,7 +825,13 @@ export function PageSheet({
       if (region.runs?.length) {
         for (const run of region.runs) set.add(run.text.trim());
         const groups = groupCellRunsIntoParagraphs(region.runs, inspect.graph.paragraphs);
-        for (const g of groups) set.add(g.map((r) => r.text).join("").trim());
+        for (const g of groups)
+          set.add(
+            g
+              .map((r) => r.text)
+              .join("")
+              .trim(),
+          );
       }
     }
     return set;
@@ -859,20 +899,13 @@ export function PageSheet({
     onSelectChange(item.id, { fromCanvas: true });
   };
 
-  const cycleCell = (
-    table: number,
-    row: number,
-    col: number,
-    dir: 1 | -1,
-  ) => {
+  const cycleCell = (table: number, row: number, col: number, dir: 1 | -1) => {
     if (orderedEditableSeats.length === 0) return;
     const idx = orderedEditableSeats.findIndex(
       (s) => s.table === table && s.row === row && s.col === col,
     );
     const nextIdx =
-      idx >= 0
-        ? (idx + dir + orderedEditableSeats.length) % orderedEditableSeats.length
-        : 0;
+      idx >= 0 ? (idx + dir + orderedEditableSeats.length) % orderedEditableSeats.length : 0;
     const next = orderedEditableSeats[nextIdx];
     beginCellEditV2(next.table, next.row, next.col, {
       inspect,
@@ -881,8 +914,15 @@ export function PageSheet({
   };
 
   const engineOverlay = useEngineEditOverlay({
-    sessionId, geometry: engineGeometry, editable: engineEditable, isNarrow, settled: previewSettled,
-    displayedEdits, inspect, hit: engineHit?.page === page ? engineHit : null, onCycleCell: cycleCell,
+    sessionId,
+    geometry: engineGeometry,
+    editable: engineEditable,
+    isNarrow,
+    settled: previewSettled,
+    displayedEdits,
+    inspect,
+    hit: engineHit?.page === page ? engineHit : null,
+    onCycleCell: cycleCell,
   });
 
   const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
@@ -905,7 +945,10 @@ export function PageSheet({
     if (e.touches.length === 2 && pinchRef.current && pinchRef.current.dist > 0) {
       const [a, b] = [e.touches[0], e.touches[1]];
       const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
-      const next = Math.min(2.0, Math.max(0.5, (pinchRef.current.startZoom * dist) / pinchRef.current.dist));
+      const next = Math.min(
+        2.0,
+        Math.max(0.5, (pinchRef.current.startZoom * dist) / pinchRef.current.dist),
+      );
       setCanvasZoom(next);
     }
   };
@@ -940,11 +983,15 @@ export function PageSheet({
       face: baselineFace,
     };
 
-    if (isEditing && inlineEdit && inlineEdit.kind === "cell" && !isNarrow && !engineOverlay.activeCell) {
+    if (
+      isEditing &&
+      inlineEdit &&
+      inlineEdit.kind === "cell" &&
+      !isNarrow &&
+      !engineOverlay.activeCell
+    ) {
       const activeChange =
-        cellChanges.length === 1 && cellChanges[0].decision !== "rejected"
-          ? cellChanges[0]
-          : null;
+        cellChanges.length === 1 && cellChanges[0].decision !== "rejected" ? cellChanges[0] : null;
       const editVal =
         inlineEdit.readOnly && inlineEdit.readOnlyMessage
           ? inlineEdit.readOnlyMessage
@@ -983,8 +1030,7 @@ export function PageSheet({
       .reverse()
       .find(
         (ch) =>
-          ch.opKind === "fill_cell" ||
-          (ch.opKind === "replace_at_cell" && ch.run === undefined),
+          ch.opKind === "fill_cell" || (ch.opKind === "replace_at_cell" && ch.run === undefined),
       );
 
     const runMap = new Map<number, CanvasChangeRef>();
@@ -996,9 +1042,7 @@ export function PageSheet({
 
     const baseText = region?.text ?? cell.textPreview ?? "";
     const isEmptyBlank =
-      cellChanges.length === 0 &&
-      cell.classification === "fill_target" &&
-      baseText.trim() === "";
+      cellChanges.length === 0 && cell.classification === "fill_target" && baseText.trim() === "";
 
     if (wholeCellChange) {
       return (
@@ -1038,17 +1082,13 @@ export function PageSheet({
           if (isAllEmptyInClean) return null;
 
           return (
-            <div key={pIdx} className="rl-cell-para">
+            <div key={`p-${paraRuns[0]?.index ?? pIdx}`} className="rl-cell-para">
               {paraRuns.map((run) => {
                 const hit = runMap.get(run.index);
                 if (!hit) {
                   return (
                     <span key={run.index}>
-                      {renderTextWithNowrapTokens(
-                        run.text,
-                        findQuery,
-                        activeFindCellKey === key,
-                      )}
+                      {renderTextWithNowrapTokens(run.text, findQuery, activeFindCellKey === key)}
                     </span>
                   );
                 }
@@ -1080,11 +1120,7 @@ export function PageSheet({
     return (
       <div className="rl-cell-inner">
         <div className="rl-cell-text">
-          {renderTextWithNowrapTokens(
-            baseText,
-            findQuery,
-            activeFindCellKey === key,
-          )}
+          {renderTextWithNowrapTokens(baseText, findQuery, activeFindCellKey === key)}
         </div>
       </div>
     );
@@ -1098,6 +1134,7 @@ export function PageSheet({
         minHeight: `${sheetOuterHeight}px`,
       }}
     >
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: paper surface click initiates pointer-coordinate paragraph hit-test */}
       <article
         ref={sheetRef}
         className={`rl-paper${drying ? " rl-paper--drying" : ""}`}
@@ -1113,44 +1150,85 @@ export function PageSheet({
         onTouchCancel={handleTouchEnd}
         onWheel={handleWheel}
         onClick={(event) => {
-          if (!engineEditable || !engineHit?.lineAddress ||
-              (event.target as HTMLElement).closest("td, .rl-mark, input, textarea, button")) return;
+          if (
+            !engineEditable ||
+            !engineHit?.lineAddress ||
+            (event.target as HTMLElement).closest("td, .rl-mark, input, textarea, button")
+          )
+            return;
           void engineOverlay.beginParagraph(engineHit).then((started) => {
             if (started === false) notifyParagraphNotEditable(language);
           });
         }}
         onPointerDownCapture={(event) => {
-          if (!pageSource || !hasEngineGeometry || event.button !== 0 ||
-              (event.target as HTMLElement).closest("input, textarea, button")) return;
+          if (
+            !pageSource ||
+            !hasEngineGeometry ||
+            event.button !== 0 ||
+            (event.target as HTMLElement).closest("input, textarea, button")
+          )
+            return;
           const bounds = event.currentTarget.getBoundingClientRect();
           const scale = effectiveZoom * PX_PER_PT;
-          const hit = pageSource.hitTest(page, (event.clientX - bounds.left) / scale,
-                                        (event.clientY - bounds.top) / scale);
+          const hit = pageSource.hitTest(
+            page,
+            (event.clientX - bounds.left) / scale,
+            (event.clientY - bounds.top) / scale,
+          );
           setEngineHit(hit);
-          setCaret(hit.lineAddress && hit.lineOffset != null
-            ? { page, rasterUrl, address: hit.lineAddress, offset: hit.lineOffset }
-            : null);
+          setCaret(
+            hit.lineAddress && hit.lineOffset != null
+              ? { page, rasterUrl, address: hit.lineAddress, offset: hit.lineOffset }
+              : null,
+          );
         }}
         style={{
           width: `${naturalWidthPx}px`,
           minHeight: `${naturalHeightPx}px`,
           height: rasterUrl ? `${naturalHeightPx}px` : undefined,
-          padding: hasEngineGeometry ? 0 : `${padTopPx}px ${padRightPx}px ${padBottomPx}px ${padLeftPx}px`,
+          padding: hasEngineGeometry
+            ? 0
+            : `${padTopPx}px ${padRightPx}px ${padBottomPx}px ${padLeftPx}px`,
           fontFamily: paperFontFamily,
           transform: `scale(${effectiveZoom})`,
           transformOrigin: "top left",
         }}
       >
-        {rasterUrl ? <img className="rl-paper-raster" data-testid="page-raster" src={rasterUrl} alt="" draggable={false} /> : null}
-        {caretRect ? <span className="rl-raster-caret" style={rectStyle(caretRect)} aria-hidden="true" /> : null}
+        {rasterUrl ? (
+          <img
+            className="rl-paper-raster"
+            data-testid="page-raster"
+            src={rasterUrl}
+            alt=""
+            draggable={false}
+          />
+        ) : null}
+        {caretRect ? (
+          <span className="rl-raster-caret" style={rectStyle(caretRect)} aria-hidden="true" />
+        ) : null}
         {undrawnCharts.map((box) => (
-          <span key={box.id} className="rl-engine-object-label" data-testid="engine-chart-label"
-            style={rectStyle(box.rect)}>{wp3t("canvas_chart_not_drawn", language)}</span>
+          <span
+            key={box.id}
+            className="rl-engine-object-label"
+            data-testid="engine-chart-label"
+            style={rectStyle(box.rect)}
+          >
+            {wp3t("canvas_chart_not_drawn", language)}
+          </span>
         ))}
-        {previewRects.flatMap(({ i, page: changedPage, rect }, index) => changedPage === page && rect
-          ? [<span key={`${i}-${index}`} className="rl-engine-changed-rect" data-testid="engine-changed-rect"
-              style={rectStyle(rectPt(rect))} aria-hidden="true" />]
-          : [])}
+        {previewRects.flatMap(({ i, page: changedPage, rect }) =>
+          changedPage === page && rect
+            ? [
+                <span
+                  key={`${i}-${rect.join("-")}`}
+                  className="rl-engine-changed-rect"
+                  data-testid="engine-changed-rect"
+                  style={rectStyle(rectPt(rect))}
+                  aria-hidden="true"
+                />,
+              ]
+            : [],
+        )}
         {engineOverlay.pending}
         {engineOverlay.editor}
         {tables.map((table) => (
@@ -1162,9 +1240,7 @@ export function PageSheet({
             <tbody>
               {table.rows.map((row) => (
                 <tr key={row.row}>
-                  {row.lead > 0 ? (
-                    <td className="rl-cell-spacer" colSpan={row.lead} />
-                  ) : null}
+                  {row.lead > 0 ? <td className="rl-cell-spacer" colSpan={row.lead} /> : null}
                   {row.spans.map(({ cell, colSpan }) => {
                     const key = legacyCellKey(table.index, cell.addr.row, cell.addr.col);
                     const region = textMap[key];
@@ -1181,12 +1257,12 @@ export function PageSheet({
                       baseText.trim() === "";
                     const isHovered = hoveredSeatKey === key;
                     const isSelectedSeat = selectedSeatKey === key;
-                    const hasSelectedMark = cellChanges.some(
-                      (ch) => ch.id === selectedChangeId,
-                    );
-                    const reviewChange = view === "marks" && !isEditing
-                      ? cellChanges.find((change) => change.id === selectedChangeId) ?? cellChanges[0]
-                      : undefined;
+                    const hasSelectedMark = cellChanges.some((ch) => ch.id === selectedChangeId);
+                    const reviewChange =
+                      view === "marks" && !isEditing
+                        ? (cellChanges.find((change) => change.id === selectedChangeId) ??
+                          cellChanges[0])
+                        : undefined;
                     const fontInfo = regionFaceByCell.get(key);
                     const cellFontFamily = fontInfo
                       ? `${fontInfo.face ? `"${fontInfo.face.replace(/"/g, "")}", ` : ""}${
@@ -1218,11 +1294,15 @@ export function PageSheet({
                       .join(" ");
 
                     return (
+                      // biome-ignore lint/a11y/useKeyWithClickEvents: document table cell click opens inline seat editor; Tab navigation is handled by keyboard shortcuts
                       <td
                         key={key}
                         colSpan={colSpan}
                         className={cls}
-                        style={{ fontFamily: cellFontFamily, ...(rect ? rectStyle(rect) : undefined) }}
+                        style={{
+                          fontFamily: cellFontFamily,
+                          ...(rect ? rectStyle(rect) : undefined),
+                        }}
                         data-cell-key={key}
                         data-address={address}
                         data-testid={`page-cell-${table.index}-${cell.addr.row}-${cell.addr.col}`}
@@ -1243,15 +1323,15 @@ export function PageSheet({
                               cell.addr.col,
                               language,
                             );
-                            onSelectSeat(
-                              key,
-                              label ? `${label} · ${location}` : location,
-                            );
+                            onSelectSeat(key, label ? `${label} · ${location}` : location);
                           }
                         }}
                         onClick={() => {
                           if (isSpacerCell || isEditing) return;
-                          if (cellChanges.length > 0 && cellChanges.every((c) => c.id !== selectedChangeId)) {
+                          if (
+                            cellChanges.length > 0 &&
+                            cellChanges.every((c) => c.id !== selectedChangeId)
+                          ) {
                             onSelectChange(cellChanges[0].id, { fromCanvas: true });
                             return;
                           }
@@ -1262,7 +1342,13 @@ export function PageSheet({
                         }}
                       >
                         {renderCellContent(cell, key, cellChanges, region)}
-                        {reviewChange ? <ReviewMark change={reviewChange} zoom={effectiveZoom} selected={hasSelectedMark} /> : null}
+                        {reviewChange ? (
+                          <ReviewMark
+                            change={reviewChange}
+                            zoom={effectiveZoom}
+                            selected={hasSelectedMark}
+                          />
+                        ) : null}
                       </td>
                     );
                   })}
@@ -1276,9 +1362,10 @@ export function PageSheet({
           const rect = positioned.get(`p${para.at_para}`);
           if (hasEngineGeometry && !rect) return null;
           const paraChanges = changesByPara.get(para.at_para) ?? [];
-          const reviewChange = rasterUrl && view === "marks"
-            ? paraChanges.find((change) => change.id === selectedChangeId) ?? paraChanges[0]
-            : undefined;
+          const reviewChange =
+            rasterUrl && view === "marks"
+              ? (paraChanges.find((change) => change.id === selectedChangeId) ?? paraChanges[0])
+              : undefined;
           const region = textMap[`p:${para.at_para}`];
           const runMap = new Map<number, CanvasChangeRef>();
           for (const ch of paraChanges) {
@@ -1286,6 +1373,8 @@ export function PageSheet({
           }
 
           return (
+            // biome-ignore lint/a11y/noStaticElementInteractions: loose paragraph surface click selects change or starts pointer edit
+            // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard navigation is handled via outline and change list
             <div
               key={`p:${para.at_para}`}
               className="rl-para"
@@ -1295,7 +1384,10 @@ export function PageSheet({
               onClick={(event) => {
                 if (paraChanges.length > 0) {
                   onSelectChange(paraChanges[0].id, { fromCanvas: true });
-                  if (!engineEditable || paraChanges.every((change) => change.id !== selectedChangeId)) {
+                  if (
+                    !engineEditable ||
+                    paraChanges.every((change) => change.id !== selectedChangeId)
+                  ) {
                     event.stopPropagation();
                     return;
                   }
@@ -1305,43 +1397,46 @@ export function PageSheet({
               }}
             >
               <p className="rl-para-body">
-                {region?.runs?.length ? (
-                  region.runs.map((run) => {
-                    const hit = runMap.get(run.index);
-                    if (!hit) {
+                {region?.runs?.length
+                  ? region.runs.map((run) => {
+                      const hit = runMap.get(run.index);
+                      if (!hit) {
+                        return (
+                          <span key={run.index}>
+                            {renderTextWithNowrapTokens(
+                              run.text,
+                              findQuery,
+                              activeFindCellKey === `p:${para.at_para}`,
+                            )}
+                          </span>
+                        );
+                      }
                       return (
                         <span key={run.index}>
-                          {renderTextWithNowrapTokens(
-                            run.text,
+                          {renderInlineMarkDiff(
+                            hit,
+                            view,
+                            hit.id === selectedChangeId,
+                            handleMarkClick,
                             findQuery,
                             activeFindCellKey === `p:${para.at_para}`,
                           )}
                         </span>
                       );
-                    }
-                    return (
-                      <span key={run.index}>
-                        {renderInlineMarkDiff(
-                          hit,
-                          view,
-                          hit.id === selectedChangeId,
-                          handleMarkClick,
-                          findQuery,
-                          activeFindCellKey === `p:${para.at_para}`,
-                        )}
-                      </span>
-                    );
-                  })
-                ) : (
-                  renderTextWithNowrapTokens(
-                    region?.text ?? para.text,
-                    findQuery,
-                    activeFindCellKey === `p:${para.at_para}`,
-                  )
-                )}
+                    })
+                  : renderTextWithNowrapTokens(
+                      region?.text ?? para.text,
+                      findQuery,
+                      activeFindCellKey === `p:${para.at_para}`,
+                    )}
               </p>
-              {reviewChange ? <ReviewMark change={reviewChange} zoom={effectiveZoom}
-                selected={reviewChange.id === selectedChangeId} /> : null}
+              {reviewChange ? (
+                <ReviewMark
+                  change={reviewChange}
+                  zoom={effectiveZoom}
+                  selected={reviewChange.id === selectedChangeId}
+                />
+              ) : null}
             </div>
           );
         })}
@@ -1364,8 +1459,12 @@ export function PageSheet({
 
         <div className="rl-paper-veil" aria-hidden="true" />
       </article>
-      <PageCropMarks width={sheetOuterWidth} height={sheetOuterHeight} zoom={effectiveZoom}
-        margins={{ top: padTopPx, right: padRightPx, bottom: padBottomPx, left: padLeftPx }} />
+      <PageCropMarks
+        width={sheetOuterWidth}
+        height={sheetOuterHeight}
+        zoom={effectiveZoom}
+        margins={{ top: padTopPx, right: padRightPx, bottom: padBottomPx, left: padLeftPx }}
+      />
     </div>
   );
 }
