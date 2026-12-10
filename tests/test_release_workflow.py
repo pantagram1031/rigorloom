@@ -1,24 +1,67 @@
-"""Contract tests for .github/workflows/release.yml and release build docs."""
+"""Contract tests for GitHub Actions workflows and release build docs."""
 
 from __future__ import annotations
 
 from pathlib import Path
 import re
 
+import pytest
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+WORKFLOWS_DIR = ROOT / ".github" / "workflows"
+RELEASE_WORKFLOW = WORKFLOWS_DIR / "release.yml"
 AGENTS_MD = ROOT / "AGENTS.md"
 
+ALLOWED_WRITE_JOB_PERMISSIONS: dict[tuple[str, str], dict[str, str]] = {
+    ("release.yml", "publish"): {
+        "contents": "write",
+        "id-token": "write",
+        "attestations": "write",
+    },
+}
 
-def _load_workflow() -> dict:
-    data = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))
+
+def _workflow_files() -> list[Path]:
+    return sorted(
+        list(WORKFLOWS_DIR.glob("*.yml")) + list(WORKFLOWS_DIR.glob("*.yaml"))
+    )
+
+
+def _load_workflow(path: Path = RELEASE_WORKFLOW) -> dict:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
     # PyYAML parses bare YAML 1.1 `on:` keys as boolean True.
     if True in data and "on" not in data:
         data["on"] = data.pop(True)
     return data
+
+
+def _assert_least_privilege_permissions(workflow_name: str, workflow: dict) -> None:
+    assert workflow.get("permissions") == {"contents": "read"}, (
+        f"{workflow_name} must declare top-level permissions: {{contents: read}}"
+    )
+
+    jobs = workflow.get("jobs") or {}
+    assert jobs, f"{workflow_name} must define at least one job"
+
+    for job_name, job in jobs.items():
+        job_perms = job.get("permissions")
+        allowed = ALLOWED_WRITE_JOB_PERMISSIONS.get((workflow_name, job_name))
+        if allowed is not None:
+            assert job_perms == allowed, (
+                f"{workflow_name} job {job_name!r} permissions must match "
+                f"allowlist {allowed}, got {job_perms}"
+            )
+            continue
+
+        if job_perms is not None:
+            assert isinstance(job_perms, dict) and all(
+                val in {"read", "none"} for val in job_perms.values()
+            ), (
+                f"{workflow_name} job {job_name!r} must not request write "
+                f"permissions: {job_perms}"
+            )
 
 
 def _find_step(steps: list[dict], *, uses_prefix: str | None = None,
@@ -32,25 +75,67 @@ def _find_step(steps: list[dict], *, uses_prefix: str | None = None,
 
 
 def test_workflow_permissions_are_least_privilege():
-    workflow = _load_workflow()
-    assert workflow.get("permissions") == {"contents": "read"}, (
-        "release.yml must declare top-level permissions: {contents: read}"
+    workflow_files = _workflow_files()
+    workflow_names = {path.name for path in workflow_files}
+    assert {"ci.yml", "desktop-native.yml", "release.yml"}.issubset(workflow_names), (
+        f"Expected core workflows in .github/workflows/, found {sorted(workflow_names)}"
     )
 
-    jobs = workflow["jobs"]
-    assert "build" in jobs and "publish" in jobs
+    loaded: dict[str, dict] = {}
+    for path in workflow_files:
+        workflow = _load_workflow(path)
+        loaded[path.name] = workflow
+        _assert_least_privilege_permissions(path.name, workflow)
 
-    build_perms = jobs["build"].get("permissions")
-    if build_perms is not None:
-        assert all(val == "read" or val == "none" for val in build_perms.values()), (
-            f"build job must not request write permissions: {build_perms}"
+    # ci.yml jobs should inherit top-level contents: read without redundant blocks.
+    ci_jobs = loaded["ci.yml"]["jobs"]
+    assert "privacy-scan" in ci_jobs
+    assert "permissions" not in ci_jobs["privacy-scan"], (
+        "ci.yml privacy-scan should inherit top-level permissions: {contents: read}"
+    )
+
+    # Preserve explicit release.yml job presence and publish permission assertions.
+    release_jobs = loaded["release.yml"]["jobs"]
+    assert "build" in release_jobs and "publish" in release_jobs
+    assert release_jobs["publish"].get("permissions") == ALLOWED_WRITE_JOB_PERMISSIONS[
+        ("release.yml", "publish")
+    ]
+
+
+def test_least_privilege_check_rejects_missing_or_write_permissions():
+    with pytest.raises(AssertionError, match="top-level permissions"):
+        _assert_least_privilege_permissions(
+            "ci.yml",
+            {"jobs": {"test": {"runs-on": "ubuntu-latest"}}},
         )
 
-    assert jobs["publish"].get("permissions") == {
-        "contents": "write",
-        "id-token": "write",
-        "attestations": "write",
-    }
+    with pytest.raises(AssertionError, match="must not request write permissions"):
+        _assert_least_privilege_permissions(
+            "ci.yml",
+            {
+                "permissions": {"contents": "read"},
+                "jobs": {
+                    "test": {
+                        "runs-on": "ubuntu-latest",
+                        "permissions": {"contents": "write"},
+                    }
+                },
+            },
+        )
+
+    with pytest.raises(AssertionError, match="must not request write permissions"):
+        _assert_least_privilege_permissions(
+            "desktop-native.yml",
+            {
+                "permissions": {"contents": "read"},
+                "jobs": {
+                    "cargo": {
+                        "runs-on": "windows-latest",
+                        "permissions": "write-all",
+                    }
+                },
+            },
+        )
 
 
 def test_workflow_dispatch_inputs_preserved():
