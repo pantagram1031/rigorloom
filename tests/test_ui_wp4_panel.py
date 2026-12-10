@@ -45,7 +45,7 @@ def _confirm_ticks(page):
 
 def _receipts(tmp_path, session_id):
     candidates = tmp_path / "rt-root" / "sessions" / session_id / "candidates"
-    return [json.loads(path.read_text()) for path in candidates.glob("*/receipt.json")]
+    return [json.loads(path.read_text(encoding="utf-8")) for path in candidates.glob("*/receipt.json")]
 
 
 def test_panel_keys_share_changes_and_apply_only_the_reviewed_subset(browser, server, tmp_path):
@@ -124,7 +124,7 @@ def test_panel_keys_share_changes_and_apply_only_the_reviewed_subset(browser, se
 
 def test_gongmun_approval_exports_the_expected_document(browser, server, tmp_path):
     expected = Path(__file__).resolve().parents[1] / "examples" / "gongmun" / "expected"
-    proposal = json.loads((expected / "plan.json").read_text())
+    proposal = json.loads((expected / "plan.json").read_text(encoding="utf-8"))
     ops = [{"opId": op["opId"], "kind": op["kind"], **op["params"]} for op in proposal["ops"]]
     with browser.new_page(viewport={"width": 1440, "height": 900}) as page:
         _open_sample(page, server)
@@ -171,7 +171,7 @@ def test_gongmun_approval_exports_the_expected_document(browser, server, tmp_pat
     receipts = _receipts(tmp_path, sid)
     assert [receipt["planId"] for receipt in receipts] == [plan_id]
     approval_id = pending["result"]["approval"]["approvalId"]
-    approved = json.loads((tmp_path / "rt-root" / "approvals" / f"{approval_id}.json").read_text())
+    approved = json.loads((tmp_path / "rt-root" / "approvals" / f"{approval_id}.json").read_text(encoding="utf-8"))
     assert approved["state"] == "approved"
     assert approved["approver"] == "host-operator"
 
@@ -369,7 +369,7 @@ def test_reproposal_reaches_a_revision_published_by_another_client(browser, serv
             return reply["result"]
 
         fixture = Path(__file__).resolve().parents[1] / "examples" / "gongmun" / "expected" / "plan.json"
-        other = json.loads(fixture.read_text())["ops"][5]
+        other = json.loads(fixture.read_text(encoding="utf-8"))["ops"][5]
         plan = rpc("plan/propose", {
             "sessionId": sid, "backend": "preedit",
             "ops": [{"kind": other["kind"], **other["params"]}],
