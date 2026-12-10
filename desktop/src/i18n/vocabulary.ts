@@ -222,7 +222,7 @@ const MSG_UNSUPPORTED_ACTION: VocabEntry = {
   en: "This edit is not supported in the current environment.",
 };
 const MSG_CAPABILITY_UNAVAILABLE: VocabEntry = {
-  ko: "이 기능에 필요한 엔진이 준비되지 않았습니다. --engine-root 설정을 확인하거나 고급 한글(.hwp) 기능은 RIGORLOOM_HWP_ENGINE을 설정하세요.",
+  ko: "이 기능에 필요한 엔진이 준비되지 않았습니다. 엔진 경로 설정을 확인하거나 고급 한글 문서 기능은 외부 한글 엔진을 연결하세요.",
   en: "The required engine capability is unavailable. Check --engine-root or set RIGORLOOM_HWP_ENGINE for optional HWP engine features.",
 };
 const MSG_CAPABILITY_HWP_ENGINE_UNSET: VocabEntry = {

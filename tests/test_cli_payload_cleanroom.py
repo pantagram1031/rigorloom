@@ -125,6 +125,10 @@ MAX_FILLED_CELLS = 3
 #: Wheel exclusions restated here rather than imported from
 #: tests/test_cli_distribution.py: this file must fail on its own if the
 #: wheel ever widens to swallow the ZIP payload it is supposed to complement.
+BUNDLED_ALLOWED_PREFIXES = (
+    f"{WHEEL_PACKAGE}/_bundled/engine/scripts/",
+    f"{WHEEL_PACKAGE}/_bundled/pipeline/scripts/",
+)
 FORBIDDEN_IN_WHEEL_DIRS = (
     "engine", "pipeline", "modules", "skill", "evals", "qa", "tests",
     "scripts", "studio", "adapters", "agenthost", "archive", "desktop",
@@ -132,8 +136,7 @@ FORBIDDEN_IN_WHEEL_DIRS = (
 )
 FORBIDDEN_IN_WHEEL_FILES = (
     "package_module.py", "sync_local.py", "cleanroom.py", "SKILL.md",
-    "module.yaml", "enabled.yaml", "probe.py", "form_inspect.py",
-    "preedit.py", "check_residue.py", "module_registry.py",
+    "module.yaml", "enabled.yaml",
 )
 FORBIDDEN_IN_WHEEL_SUFFIXES = (
     ".hwp", ".hwpx", ".docx", ".pdf", ".png", ".jpg", ".jpeg", ".zip",
@@ -901,19 +904,20 @@ class TestContainmentAfterTheEdit:
             assert str(REPO_ROOT).replace("\\", "/") not in blob, name
 
     def test_checkout_fallback_is_off_when_no_engine_root_is_given(self, payload):
-        """The fallback is ``__file__``-derived; from site-packages it must
-        find nothing, and it must never find this checkout."""
+        """With no --engine-root, site-packages resolves only its bundled core
+        engine scripts (never this checkout), and modules remain unavailable."""
         code, bare = _cli(payload, "capabilities", engine_root=False)
         assert code == 0, bare
         result = bare["result"]
         for name in ENGINE_TOOLS:
             row = result["tools"][name]
-            assert row["state"] == "unavailable", (
-                f"with no --engine-root, {name} resolved anyway: {row}")
-            assert row["reason"], name
-            assert row["path"] is None, row
+            assert row["state"] == "available", (
+                f"with no --engine-root, bundled {name} was not discovered: {row}")
+            assert row["path"], row
         assert result["modules"]["state"] == "unavailable"
-        assert str(REPO_ROOT) not in json.dumps(bare, ensure_ascii=False)
+        blob = json.dumps(bare, ensure_ascii=False)
+        assert str(REPO_ROOT) not in blob
+        assert str(REPO_ROOT).replace("\\", "/") not in blob
 
     def test_the_document_and_every_artifact_live_inside_the_sandbox(
             self, flow, payload, document):
@@ -994,10 +998,22 @@ class TestWheelStayedNarrow:
     def test_the_wheel_did_not_swallow_the_zip_payload(self, built_wheel):
         with zipfile.ZipFile(built_wheel) as archive:
             names = [name.lower() for name in archive.namelist()]
+        allowed_bundled = tuple(p.lower() for p in BUNDLED_ALLOWED_PREFIXES)
         for directory in FORBIDDEN_IN_WHEEL_DIRS:
-            assert not any(part == directory
-                           for name in names for part in name.split("/")[:-1]), (
-                f"the wheel reaches into {directory}/")
+            for name in names:
+                if name.startswith(allowed_bundled):
+                    tail = name
+                    for prefix in allowed_bundled:
+                        if tail.startswith(prefix):
+                            tail = tail[len(prefix):]
+                            break
+                    assert directory not in tail.split("/")[:-1], (
+                        f"the wheel bundled subtree reaches into {directory}/: {name}")
+                    continue
+                assert directory not in name.split("/")[:-1], (
+                    f"the wheel reaches into {directory}/: {name}")
+        assert not any("references/" in name for name in names), (
+            "the wheel must never include engine/references or pipeline/references")
         for filename in FORBIDDEN_IN_WHEEL_FILES:
             assert not any(name.endswith("/" + filename.lower())
                            for name in names), f"the wheel ships {filename}"
@@ -1006,11 +1022,16 @@ class TestWheelStayedNarrow:
             assert not offenders, f"the wheel ships {suffix}: {offenders[:5]}"
 
     def test_the_two_distributions_stayed_separate(self, payload):
-        """The engine a buyer edits with came from the ZIP, not from the wheel."""
+        """The wheel bundles only pure-Python core scripts under _bundled/;
+        skill docs, references, and distribution modules stay in the ZIP."""
         venv = payload["venv"]
-        assert not list(venv.rglob("form_inspect.py"))
-        assert not list(venv.rglob("check_residue.py"))
-        assert not list(venv.rglob("module_registry.py"))
+        assert not list(venv.rglob("SKILL.md"))
+        assert not list(venv.rglob("module.yaml"))
+        assert not list(venv.rglob("enabled.yaml"))
+        for bundled_script in ("form_inspect.py", "check_residue.py"):
+            matches = list(venv.rglob(bundled_script))
+            assert matches, f"{bundled_script} missing from wheel _bundled subtree"
+            assert all("_bundled" in p.parts for p in matches), matches
         assert (payload["install"] / "engine" / "scripts" / "form_inspect.py").is_file()
         assert (payload["install"] / "pipeline" / "scripts" / "check_residue.py").is_file()
 
