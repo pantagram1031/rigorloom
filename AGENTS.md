@@ -28,7 +28,10 @@ Provider rule: assign roles by capability (`high-reasoning`, `research`,
 backend is unavailable, select an equivalent backend and record it in events.
 
 Do not commit workspaces, private forms, credentials, personal style profiles,
-or generated reports to this repository.
+or generated reports to this repository. Before review, run
+`python pipeline/scripts/privacy_scan.py .` locally and require exit code 0
+(0 HARD findings; the sha256-pinned corpus allowlist at
+`tests/corpus/forms/manifest.json` is auto-detected).
 
 ## Local wheel build and distribution check
 
