@@ -66,13 +66,31 @@ fn repo_root() -> PathBuf {
 ///
 /// An explicit variable the code honours is the only redirection that is
 /// actually true.
-pub fn app_data_dir(app: &AppHandle) -> PathBuf {
-    if let Some(dir) = std::env::var_os("RIGORLOOM_APPDATA") {
+fn resolve_app_data_dir(
+    override_env: Option<std::ffi::OsString>,
+    tauri_dir: Option<PathBuf>,
+) -> PathBuf {
+    if let Some(dir) = override_env {
         return PathBuf::from(dir);
     }
-    app.path()
-        .app_local_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("rigorloom"))
+    tauri_dir.unwrap_or_else(|| std::env::temp_dir().join("rigorloom"))
+}
+
+pub fn app_data_dir(app: &AppHandle) -> PathBuf {
+    resolve_app_data_dir(
+        std::env::var_os("RIGORLOOM_APPDATA"),
+        app.path().app_local_data_dir().ok(),
+    )
+}
+
+fn initialize_params() -> Value {
+    json!({
+        "protocolVersion": "0",
+        "client": { "name": "rigorloom-desktop", "version": env!("CARGO_PKG_VERSION") },
+        // The host client's only correct value (§2 of the protocol): an
+        // unknown member must be a refusal, not a silently dropped field.
+        "unknownFieldPolicy": "reject",
+    })
 }
 
 fn default_root(app: &AppHandle) -> PathBuf {
@@ -118,16 +136,7 @@ fn runtime_start(
     // and never a dead one's.
     *cancels.0.lock().unwrap() = Some(guard.cancel_handle());
 
-    let handshake = guard.call(
-        "initialize",
-        Some(json!({
-            "protocolVersion": "0",
-            "client": { "name": "rigorloom-desktop", "version": env!("CARGO_PKG_VERSION") },
-            // The host client's only correct value (§2 of the protocol): an
-            // unknown member must be a refusal, not a silently dropped field.
-            "unknownFieldPolicy": "reject",
-        })),
-    )?;
+    let handshake = guard.call("initialize", Some(initialize_params()))?;
     guard.mark_initialized();
     let status = guard.status();
     drop(guard);
@@ -238,6 +247,31 @@ fn require_mock_allowed(app: &AppHandle) -> Result<(), Value> {
 ///   receipt is a document with no account of where it came from;
 /// - the bytes written are hashed and returned, so the UI can assert they
 ///   equal the digest the receipt bound rather than trusting the copy.
+fn is_bare_name(s: &str) -> bool {
+    !s.is_empty() && !s.contains('/') && !s.contains('\\') && s != "." && s != ".."
+}
+
+fn validate_export_names(
+    session_id: &str,
+    run_id: &str,
+    candidate_path: &str,
+) -> Result<(), Value> {
+    for (name, value) in [
+        ("sessionId", session_id),
+        ("runId", run_id),
+        ("candidatePath", candidate_path),
+    ] {
+        if !is_bare_name(value) {
+            return Err(refuse(
+                "invalid_params",
+                format!("{name}은(는) 경로가 아니라 이름이어야 합니다."),
+                json!({ "field": name, "value": value }),
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn export_candidate(
     state: State<'_, Runtime>,
@@ -246,26 +280,7 @@ fn export_candidate(
     candidate_path: String,
     destination: String,
 ) -> Result<Value, Value> {
-    let bare = |s: &str| {
-        !s.is_empty()
-            && !s.contains('/')
-            && !s.contains('\\')
-            && s != "."
-            && s != ".."
-    };
-    for (name, value) in [
-        ("sessionId", &session_id),
-        ("runId", &run_id),
-        ("candidatePath", &candidate_path),
-    ] {
-        if !bare(value) {
-            return Err(refuse(
-                "invalid_params",
-                format!("{name}은(는) 경로가 아니라 이름이어야 합니다."),
-                json!({ "field": name, "value": value }),
-            ));
-        }
-    }
+    validate_export_names(&session_id, &run_id, &candidate_path)?;
 
     let root = state.0.lock().unwrap().status().root.ok_or_else(|| {
         refuse(
@@ -327,16 +342,24 @@ fn export_candidate(
 /// compiled-in repo root has it (a dev run). A shipped installation on a
 /// machine with no checkout finds neither, and the button is simply absent —
 /// not present and broken.
-fn mock_agent_script() -> Option<PathBuf> {
-    if let Some(explicit) = std::env::var_os("RIGORLOOM_MOCK_AGENT") {
+fn resolve_mock_agent_script(
+    explicit_env: Option<&std::ffi::OsStr>,
+    repo_root: &Path,
+) -> Option<PathBuf> {
+    if let Some(explicit) = explicit_env {
         let path = PathBuf::from(explicit);
         return path.is_file().then_some(path);
     }
-    let path = repo_root()
+    let path = repo_root
         .join("runtime")
         .join("scripts")
         .join("mock_agent.py");
     path.is_file().then_some(path)
+}
+
+fn mock_agent_script() -> Option<PathBuf> {
+    let explicit = std::env::var_os("RIGORLOOM_MOCK_AGENT");
+    resolve_mock_agent_script(explicit.as_deref(), &repo_root())
 }
 
 fn agent_python() -> String {
@@ -717,23 +740,23 @@ fn toggle_fullscreen(app: AppHandle) -> Result<bool, String> {
 /// What the launcher asked for. A webview cannot read environment variables, so
 /// the smoke's intent arrives through here. Every field is `None` in a normal
 /// launch and the harness then does nothing.
-#[tauri::command]
-fn smoke_config() -> Value {
+fn smoke_config_from<F: Fn(&str) -> Option<String>>(get: F) -> Value {
+    let non_empty = |key: &str| get(key).filter(|v| !v.is_empty());
     json!({
-        "phase": std::env::var("RIGORLOOM_SMOKE").ok().filter(|v| !v.is_empty()),
-        "corpus": std::env::var("RIGORLOOM_SMOKE_CORPUS").ok().filter(|v| !v.is_empty()),
-        "reportPath": std::env::var("RIGORLOOM_SMOKE_REPORT").ok().filter(|v| !v.is_empty()),
+        "phase": non_empty("RIGORLOOM_SMOKE"),
+        "corpus": non_empty("RIGORLOOM_SMOKE_CORPUS"),
+        "reportPath": non_empty("RIGORLOOM_SMOKE_REPORT"),
         // A second, genuinely different form. The editing phase opens it while
         // a queue is pending, which is how staleness is exercised without ever
         // touching a session copy.
-        "corpus2": std::env::var("RIGORLOOM_SMOKE_CORPUS2").ok().filter(|v| !v.is_empty()),
+        "corpus2": non_empty("RIGORLOOM_SMOKE_CORPUS2"),
         // Where the export phase may write, inside the harness run directory.
         // Passed in rather than chosen, because the native save dialog cannot
         // be driven from here and a headless run must not open one.
-        "exportPath": std::env::var("RIGORLOOM_SMOKE_EXPORT").ok().filter(|v| !v.is_empty()),
+        "exportPath": non_empty("RIGORLOOM_SMOKE_EXPORT"),
         // The IME harness types into a field that must start empty, so the
         // screenshot phase's pre-filled value is suppressed for that run.
-        "imeEmpty": std::env::var("RIGORLOOM_IME_EMPTY").is_ok(),
+        "imeEmpty": get("RIGORLOOM_IME_EMPTY").is_some(),
         // A session the harness put under --root BEFORE the app started, already
         // carrying the corpus's own Hancom render of its form. The overlay phase
         // needs a page with real geometry on it, and `document/renderPrepare`
@@ -742,8 +765,13 @@ fn smoke_config() -> Value {
         // app is told the id rather than discovering it, so nothing in the shell
         // has to know about the substitution to find its way to the document.
         // See desktop/scripts/stage-rendered-session.py for the provenance.
-        "stagedSession": std::env::var("RIGORLOOM_SMOKE_STAGED").ok().filter(|v| !v.is_empty()),
+        "stagedSession": non_empty("RIGORLOOM_SMOKE_STAGED"),
     })
+}
+
+#[tauri::command]
+fn smoke_config() -> Value {
+    smoke_config_from(|key| std::env::var(key).ok())
 }
 
 /// Signal that a `hold` phase has finished arranging the UI, without exiting.
@@ -923,4 +951,171 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("failed to start the Rigorloom desktop shell");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::ffi::OsString;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "rigorloom-main-test-{label}-{}-{n}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("create temp test dir");
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn app_data_dir_honors_rigorloom_appdata_and_falls_back() {
+        let override_path = PathBuf::from("custom-appdata-root");
+        let tauri_path = PathBuf::from("tauri-local-data");
+
+        assert_eq!(
+            resolve_app_data_dir(
+                Some(OsString::from(&override_path)),
+                Some(tauri_path.clone())
+            ),
+            override_path
+        );
+        assert_eq!(
+            resolve_app_data_dir(None, Some(tauri_path.clone())),
+            tauri_path
+        );
+        assert_eq!(
+            resolve_app_data_dir(None, None),
+            std::env::temp_dir().join("rigorloom")
+        );
+    }
+
+    #[test]
+    fn export_candidate_rejects_non_bare_paths_and_accepts_names() {
+        assert!(validate_export_names("sess-1", "run_02", "artifact.hwpx").is_ok());
+
+        for bad in ["", ".", "..", "../escape", "a/b", "a\\b"] {
+            let err = validate_export_names(bad, "run1", "artifact.hwpx").unwrap_err();
+            assert_eq!(err["code"], "invalid_params");
+            assert_eq!(err["data"]["field"], "sessionId");
+
+            let err = validate_export_names("sess1", bad, "artifact.hwpx").unwrap_err();
+            assert_eq!(err["code"], "invalid_params");
+            assert_eq!(err["data"]["field"], "runId");
+
+            let err = validate_export_names("sess1", "run1", bad).unwrap_err();
+            assert_eq!(err["code"], "invalid_params");
+            assert_eq!(err["data"]["field"], "candidatePath");
+        }
+    }
+
+    #[test]
+    fn mock_agent_script_discovery_respects_explicit_env_and_repo_fallback() {
+        let tmp = TempDir::new("mock-agent");
+        let repo = tmp.path().join("repo");
+        let repo_script = repo.join("runtime").join("scripts").join("mock_agent.py");
+        std::fs::create_dir_all(repo_script.parent().unwrap()).unwrap();
+        std::fs::write(&repo_script, b"# mock").unwrap();
+
+        let explicit = tmp.path().join("explicit_mock.py");
+        std::fs::write(&explicit, b"# explicit").unwrap();
+
+        // Explicit existing path wins over repo checkout.
+        assert_eq!(
+            resolve_mock_agent_script(Some(explicit.as_os_str()), &repo),
+            Some(explicit.clone())
+        );
+
+        // Explicit missing path returns None rather than falling back silently.
+        let missing = tmp.path().join("does_not_exist.py");
+        assert_eq!(
+            resolve_mock_agent_script(Some(missing.as_os_str()), &repo),
+            None
+        );
+
+        // Absent env falls back to repo_root/runtime/scripts/mock_agent.py.
+        assert_eq!(resolve_mock_agent_script(None, &repo), Some(repo_script));
+
+        // Missing in both returns None.
+        let empty_repo = tmp.path().join("empty-repo");
+        std::fs::create_dir_all(&empty_repo).unwrap();
+        assert_eq!(resolve_mock_agent_script(None, &empty_repo), None);
+    }
+
+    #[test]
+    fn smoke_config_parses_environment_variables() {
+        let empty: HashMap<&str, &str> = HashMap::new();
+        let cfg = smoke_config_from(|k| empty.get(k).map(|v| (*v).to_string()));
+        assert_eq!(cfg["phase"], Value::Null);
+        assert_eq!(cfg["corpus"], Value::Null);
+        assert_eq!(cfg["reportPath"], Value::Null);
+        assert_eq!(cfg["corpus2"], Value::Null);
+        assert_eq!(cfg["exportPath"], Value::Null);
+        assert_eq!(cfg["imeEmpty"], json!(false));
+        assert_eq!(cfg["stagedSession"], Value::Null);
+
+        let blanks = HashMap::from([
+            ("RIGORLOOM_SMOKE", ""),
+            ("RIGORLOOM_SMOKE_CORPUS", ""),
+            ("RIGORLOOM_IME_EMPTY", ""),
+        ]);
+        let cfg = smoke_config_from(|k| blanks.get(k).map(|v| (*v).to_string()));
+        assert_eq!(cfg["phase"], Value::Null);
+        assert_eq!(cfg["corpus"], Value::Null);
+        // Presence alone enables imeEmpty, matching `std::env::var(...).is_ok()`.
+        assert_eq!(cfg["imeEmpty"], json!(true));
+
+        let populated = HashMap::from([
+            ("RIGORLOOM_SMOKE", "editing"),
+            ("RIGORLOOM_SMOKE_CORPUS", "/c/form1.hwpx"),
+            ("RIGORLOOM_SMOKE_REPORT", "/tmp/report.json"),
+            ("RIGORLOOM_SMOKE_CORPUS2", "/c/form2.hwpx"),
+            ("RIGORLOOM_SMOKE_EXPORT", "/tmp/out.hwpx"),
+            ("RIGORLOOM_IME_EMPTY", "1"),
+            ("RIGORLOOM_SMOKE_STAGED", "sess-staged"),
+        ]);
+        let cfg = smoke_config_from(|k| populated.get(k).map(|v| (*v).to_string()));
+        assert_eq!(cfg["phase"], "editing");
+        assert_eq!(cfg["corpus"], "/c/form1.hwpx");
+        assert_eq!(cfg["reportPath"], "/tmp/report.json");
+        assert_eq!(cfg["corpus2"], "/c/form2.hwpx");
+        assert_eq!(cfg["exportPath"], "/tmp/out.hwpx");
+        assert_eq!(cfg["imeEmpty"], json!(true));
+        assert_eq!(cfg["stagedSession"], "sess-staged");
+    }
+
+    #[test]
+    fn initialize_handshake_payload_matches_protocol_v0() {
+        let payload = initialize_params();
+        assert_eq!(payload["protocolVersion"], "0");
+        assert_eq!(payload["client"]["name"], "rigorloom-desktop");
+        assert_eq!(payload["client"]["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(payload["unknownFieldPolicy"], "reject");
+        let keys: Vec<&str> = payload
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys.len(), 3);
+    }
 }
