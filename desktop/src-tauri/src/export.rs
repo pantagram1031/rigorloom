@@ -204,7 +204,7 @@ mod win32 {
     pub const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
 
     #[repr(C)]
-    #[allow(non_camel_case_types, non_snake_case)]
+    #[allow(non_camel_case_types, non_snake_case, clippy::upper_case_acronyms)]
     struct FILETIME {
         dwLowDateTime: u32,
         dwHighDateTime: u32,
@@ -743,9 +743,9 @@ mod tests {
         let dir = scratch();
         let a = dir.join("file.hwpx");
         fs::write(&a, b"same").unwrap();
-        let link = dir.join("alias.hwpx");
         #[cfg(unix)]
         {
+            let link = dir.join("alias.hwpx");
             std::os::unix::fs::symlink(&a, &link).unwrap();
             assert!(paths_are_aliases(&a, &link));
         }
