@@ -533,6 +533,8 @@ class _Worker:
         self.dead = None                        # why it stopped, once it has
         self.ready = threading.Event()          # set once the handshake answered
         self.settled = threading.Event()        # set once it is ready or dead
+        self.ping_info = None                   # ping envelope from handshake
+        self.capabilities = None                # cached capabilities manifest, when supported
         self.q = queue.Queue()
         self.writer = threading.Thread(target=self._write, name="rt_doc-engine-writer", daemon=True)
         self.reader = threading.Thread(target=self._read, name="rt_doc-engine-reader", daemon=True)
@@ -607,6 +609,11 @@ class _Worker:
         if not r.get("ok") or r.get("api") != ENGINE_API:
             raise _Transport("the engine at hand does not speak kit_api protocol %s (ping: %s)"
                              % (ENGINE_API, {k: r.get(k) for k in ("ok", "api", "error")}))
+        self.ping_info = r
+        if r.get("capabilities_supported") is True:
+            cap = self.call("capabilities", (), {}, deadline)
+            if cap.get("ok") and isinstance(cap.get("functions"), dict):
+                self.capabilities = cap
         self.ready.set()
         self.settled.set()
 
@@ -722,6 +729,32 @@ class _Engine:
             return {"ok": False, "error": {"code": "engine_timeout" if exc.timeout else "engine_unavailable",
                                            "message": str(exc), "retryable": True}}
 
+    def ensure_started(self):
+        """Start the worker if needed and return it, or None when it cannot start."""
+        deadline = time.monotonic() + self.timeout
+        w = None
+        try:
+            w = self._current(deadline)
+            return w
+        except _Transport:
+            if w is not None:
+                self._retire(w)
+            return None
+
+    def ping_info(self, *, start=False):
+        with self.lock:
+            w = self.worker
+        if (w is None or not w.alive() or not w.ready.is_set()) and start:
+            w = self.ensure_started()
+        return w.ping_info if (w is not None and w.alive() and w.ready.is_set()) else None
+
+    def capabilities(self, *, start=False):
+        with self.lock:
+            w = self.worker
+        if (w is None or not w.alive() or not w.ready.is_set()) and start:
+            w = self.ensure_started()
+        return w.capabilities if (w is not None and w.alive() and w.ready.is_set()) else None
+
     def _retire(self, w):
         """Stop generation w; the current worker is touched only when it IS w."""
         with self.lock:
@@ -770,11 +803,51 @@ def close():
 atexit.register(close)
 
 
+def _engine_capabilities(e, *, start=True):
+    fn = getattr(e, "capabilities", None)
+    if callable(fn):
+        try:
+            return fn(start=start)
+        except TypeError:
+            return fn()
+    return fn if isinstance(fn, dict) else None
+
+
+def _capability_summary(caps):
+    if not isinstance(caps, dict):
+        return None
+    fns = caps.get("functions")
+    ops = caps.get("edit_ops")
+    return {
+        "backends": caps.get("backends") if isinstance(caps.get("backends"), dict) else None,
+        "functions": sorted(fns) if isinstance(fns, dict) else [],
+        "edit_ops_count": len(ops) if isinstance(ops, dict) else 0,
+    }
+
+
 def engine_status() -> dict:
     d, why = _engine_dir()
     if d is None:
         return {"available": False, "reason": why}
-    return {"available": True, "dir": str(d)}
+    out = {"available": True, "dir": str(d)}
+    e = _engine()
+    if e is None:
+        return out
+    ping = e.ping_info(start=True)
+    caps = e.capabilities(start=False)
+    backends = caps.get("backends") if isinstance(caps, dict) and isinstance(caps.get("backends"), dict) else {}
+    out["backend"] = backends.get("default") or (
+        ping.get("backend_default") or ping.get("backend") if isinstance(ping, dict) else None
+    )
+    if "rust_available" in backends:
+        out["rust_available"] = backends.get("rust_available")
+    elif isinstance(ping, dict) and "rust_available" in ping:
+        out["rust_available"] = ping.get("rust_available")
+    else:
+        out["rust_available"] = None
+    out["capabilities_supported"] = bool(isinstance(ping, dict) and ping.get("capabilities_supported"))
+    out["capabilities"] = _capability_summary(caps)
+    return out
 
 
 _RESERVED = ("code", "message", "at", "i", "retryable", "engine_fn")
@@ -824,6 +897,9 @@ def _need_engine(what):
 
 def _ecall(fn, *args, **kwargs):
     e = _need_engine(fn)
+    caps = _engine_capabilities(e, start=True)
+    if isinstance(caps, dict) and isinstance(caps.get("functions"), dict) and fn not in caps["functions"]:
+        raise _unavailable("the installed engine has no %s yet" % fn, "engine_function_missing", fn=fn)
     r = e.call(fn, *args, **kwargs)
     if not r.get("ok"):
         raise _engine_error(r, fn)
@@ -7779,12 +7855,26 @@ _NO_OPT = set()      # (engine folder, fn, option): options an older engine does
 
 
 def _call_opt(e, fn, args, kw, opt):
-    """e.call(fn, *args, **kw, **opt) when the engine takes those options, else without them: an engine that
-    answers bad_input "unknown option(s) <name>" is asked again without, and not offered them again."""
+    """e.call(fn, *args, **kw, **opt) when the engine takes those options, else without them: consults the
+    cached capabilities manifest first, falling back to bad_input retry + _NO_OPT for older engines."""
     key = _ENGINE_KEY or ""
     names = tuple(sorted(opt))
     if not opt or (key, fn, names) in _NO_OPT:
         return e.call(fn, *args, **kw)
+    caps = _engine_capabilities(e, start=True)
+    if isinstance(caps, dict) and isinstance(caps.get("functions"), dict):
+        fn_meta = caps["functions"].get(fn)
+        if isinstance(fn_meta, dict) and isinstance(fn_meta.get("params"), list):
+            supported = {k: v for k, v in opt.items() if k in fn_meta["params"]}
+            if not supported:
+                return e.call(fn, *args, **kw)
+            r = e.call(fn, *args, **kw, **supported)
+            err = r.get("error") or {}
+            if (not r.get("ok") and err.get("code") == "bad_input"
+                    and any("unknown option(s) %s" % n in str(err.get("message")) for n in supported)):
+                _NO_OPT.add((key, fn, names))
+                r = e.call(fn, *args, **kw)
+            return r
     r = e.call(fn, *args, **kw, **opt)
     err = r.get("error") or {}
     if (not r.get("ok") and err.get("code") == "bad_input"
@@ -7792,6 +7882,55 @@ def _call_opt(e, fn, args, kw, opt):
         _NO_OPT.add((key, fn, names))
         r = e.call(fn, *args, **kw)
     return r
+
+
+def _preflight_edit_steps(e, script, owner):
+    """Refuse unsupported edit steps or step keywords using the cached capabilities manifest before calling edit."""
+    caps = _engine_capabilities(e, start=True)
+    if not isinstance(caps, dict):
+        return
+    fns = caps.get("functions")
+    if isinstance(fns, dict) and "edit" not in fns:
+        exc = _unavailable("the installed engine has no edit yet", "engine_function_missing", fn="edit")
+        exc.extra["done"] = []
+        exc.extra["engine_done"] = []
+        exc.extra["written"] = False
+        raise exc
+    edit_ops = caps.get("edit_ops")
+    if not isinstance(edit_ops, dict):
+        return
+    for st, act in zip(script, owner):
+        if isinstance(st, dict):
+            op_name = st.get("op")
+            kw_dict = st.get("kwargs") or {}
+        elif isinstance(st, (list, tuple)) and st:
+            op_name = st[0]
+            kw_dict = {}
+        else:
+            continue
+        if not isinstance(op_name, str):
+            continue
+        if op_name not in edit_ops:
+            exc = _unavailable("the installed engine has no %s yet; update the HWP engine" % op_name,
+                               "engine_function_missing", fn=op_name, engine_fn="edit",
+                               at=act.at if act else None, i=act.i if act else None)
+            exc.extra["done"] = []
+            exc.extra["engine_done"] = []
+            exc.extra["written"] = False
+            raise exc
+        op_meta = edit_ops[op_name]
+        if isinstance(op_meta, dict) and not op_meta.get("var_keyword") and isinstance(op_meta.get("params"), list):
+            for k in kw_dict:
+                if k not in op_meta["params"]:
+                    need = ENGINE_NEEDS.get((op_name, k), "a newer HWP engine")
+                    exc = _unavailable(
+                        "the installed engine's %s has no %s yet; this needs %s" % (op_name, k, need),
+                        "engine_function_missing", fn=op_name, keyword=k, needs=need, engine_fn="edit",
+                        at=act.at if act else None, i=act.i if act else None)
+                    exc.extra["done"] = []
+                    exc.extra["engine_done"] = []
+                    exc.extra["written"] = False
+                    raise exc
 
 
 def _engine_apply(e, doc, order, target, draft=False):
@@ -7807,6 +7946,7 @@ def _engine_apply(e, doc, order, target, draft=False):
         for st in a.steps:
             script.append(st)
             owner.append(a)
+    _preflight_edit_steps(e, script, owner)
     f = str(doc.engine_file())
     stage = Path(tempfile.mkdtemp(prefix="edit-", dir=str(_scratch())))
     try:
@@ -8167,6 +8307,9 @@ def _engine_png(e, f, sel, want, scale, names, stage):
     """The engine's own png(): the same PDF rasterised by the same pypdfium2, written by the engine's PNG writer
     (hwp-engine #20: same pixels, faster; inside its worker it reuses the layout an edit just made). None when the
     engine has no png or it fails, so the caller draws through pdf() + pypdfium2 here as before."""
+    caps = _engine_capabilities(e, start=True)
+    if isinstance(caps, dict) and isinstance(caps.get("functions"), dict) and "png" not in caps["functions"]:
+        return None
     pdir = stage / "png"
     pdir.mkdir()
     try:
