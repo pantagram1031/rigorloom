@@ -8,6 +8,24 @@ the kernel's contract shape.
 
 ## Unreleased
 
+## v0.19.0 — 2026-12-09
+
+Rigorloom adds a unified document layer shared by the CLI, MCP server and browser workspace, 15 product verbs on the `rigorloom` command, and `rigorloom mcp` serving 11 document tools over stdio (MCP 2025-06-18).
+
+- `rigorloom` document verbs (`open`, `outline`, `read`, `find`, `edit`, `fill`, `new`, `preview`, `check`, `save`, `changes`, `undo`, `convert`, `guide`, `mcp`) share one registry; edits stay in a draft until `save`, and `undo` restores the replaced bytes.
+- `rigorloom mcp` serves the 11 document tools over stdio, confined to client roots and `--allow` folders, using MCP elicitation before overwriting an existing file. See [docs/mcp.md](docs/mcp.md).
+- `rigorloom guard` and `rigorloom check` read Korean amounts with their magnitude and unit and detect swapped numbers.
+- Editor v2 improvements cover label-top cell filling, mixed-colour inline edits, and narrow-window touch targets.
+
+See [docs/release-v0.19.0.md](docs/release-v0.19.0.md) for the release record.
+
+### Known limits
+
+- The HWP engine adapter is optional. The engine itself is private and not part of this repository; without it, Rigorloom uses its own minimal HWPX path.
+- `style check` rules are notices for a person to read and have false alarms on careful human writing.
+- The native desktop shell under `desktop/src-tauri/` remains pre-alpha.
+- The legacy MCP adapter script is deprecated in favour of `rigorloom mcp` (`runtime/scripts/rt_mcp.py`) and is scheduled for removal in `0.20`.
+
 ### Added
 
 - **T265:** The document layer and the `edit` tool can insert a 차트 with `insert_chart`: a new paragraph after a body paragraph holding a column, line, pie or scatter chart made from the given title, categories, series and values, at the given size. 한글 2024 kept and drew the engine's charts of these kinds after re-saving them (hwp-engine a456d5b). A horizontal bar chart, legend, colour and axis settings and editing the data afterwards stay unsupported, and a chart cannot be written to a `.hwp` file. The editor's page view does not draw charts; it shows a labelled box where the chart is.
