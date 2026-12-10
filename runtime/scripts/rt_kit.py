@@ -42,7 +42,7 @@ MAX_RESULT_BYTES = 16 * 1024 * 1024
 
 #: The engine functions this adapter forwards (kit_api api 1).
 FUNCTIONS = ("to_hwpx", "analyze", "check_form", "fill", "build", "pages",
-             "pdf", "save", "edit", "features_used", "features")
+             "pdf", "save", "edit", "features_used", "features", "doctor")
 
 #: What Rigorloom cannot do on its own, per function: the reason a caller gets
 #: when the engine is absent. Each line is a limit of the built-in path, not a
@@ -79,6 +79,9 @@ CANNOT: dict[str, tuple[str, str]] = {
                       "form_inspect inventory only."),
     "features": ("engine_features_unavailable",
                  "The engine is not installed, so it has no feature list."),
+    "doctor": ("engine_doctor_unavailable",
+               "The engine is not installed, so engine-side environment "
+               "diagnostics cannot run."),
 }
 
 
@@ -112,8 +115,9 @@ def detect(env: dict | None = None) -> dict:
             "entry": str(entry)}
 
 
-def _python() -> str:
-    return os.environ.get("RIGORLOOM_CHILD_PYTHON") or sys.executable
+def _python(env: dict | None = None) -> str:
+    source = os.environ if env is None else env
+    return source.get("RIGORLOOM_CHILD_PYTHON") or sys.executable
 
 
 def call(fn: str, args: dict | None = None, *, env: dict | None = None,
@@ -138,7 +142,7 @@ def call(fn: str, args: dict | None = None, *, env: dict | None = None,
     child_env.setdefault("PYTHONIOENCODING", "utf-8")
     try:
         proc = subprocess.run(
-            [_python(), found["entry"], fn, "--args", payload, "--json"],
+            [_python(child_env), found["entry"], fn, "--args", payload, "--json"],
             env=child_env, capture_output=True,
             timeout=timeout, check=False)
     except subprocess.TimeoutExpired:

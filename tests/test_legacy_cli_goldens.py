@@ -170,18 +170,21 @@ def test_doctor_no_engine_root_contract():
         "child_python",
         "wheel_builder",
         "engine",
+        "hwp_engine",
+        "hancom_fonts",
+        "optional_extras",
+        "mcp_server",
     ]
     assert by_id["runtime_python"]["state"] == "pass"
     assert by_id["child_python"]["state"] == "pass"
-    assert by_id["engine"] == {
-        "id": "engine",
-        "required": False,
-        "state": "unavailable",
-        "reason": {
-            "code": "engine_root_not_configured",
-            "message": "No --engine-root was configured; installed-engine checks were not run.",
-        },
+    assert by_id["engine"]["id"] == "engine"
+    assert by_id["engine"]["required"] is False
+    assert by_id["engine"]["state"] == "unavailable"
+    assert by_id["engine"]["reason"] == {
+        "code": "engine_root_not_configured",
+        "message": "No --engine-root was configured; installed-engine checks were not run.",
     }
+    assert set(by_id["engine"]["remediation"]) == {"summary", "commands", "env", "docs"}
 
 
 def test_capabilities_contract(tmp_path: Path):

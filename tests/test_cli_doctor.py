@@ -342,3 +342,160 @@ def test_doctor_spawns_only_python_facts_and_installed_probe(tmp_path):
         "render_probe", "win32com",
     ):
         assert forbidden not in flattened
+
+
+def _assert_remediation_shape(rem: dict) -> None:
+    assert isinstance(rem, dict)
+    assert set(rem) == {"summary", "commands", "env", "docs"}
+    assert isinstance(rem["summary"], str) and rem["summary"]
+    assert isinstance(rem["commands"], list)
+    assert isinstance(rem["env"], dict)
+    assert isinstance(rem["docs"], list)
+
+
+def test_default_core_profile_includes_federated_checks_and_remediation():
+    with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("RIGORLOOM_HWP_ENGINE", None)
+        code, payload, stdout, _stderr = _invoke("doctor")
+
+    assert code == 0
+    assert payload["ok"] is True
+    result = payload["result"]
+    assert result["schema"] == doctor.DOCTOR_SCHEMA
+    assert result["profile"] == "core"
+    assert result["requiredPassed"] is True
+
+    by_id = {row["id"]: row for row in result["checks"]}
+    assert list(by_id) == [
+        "runtime_python",
+        "child_python",
+        "wheel_builder",
+        "engine",
+        "hwp_engine",
+        "hancom_fonts",
+        "optional_extras",
+        "mcp_server",
+    ]
+    assert by_id["hwp_engine"]["required"] is False
+    assert by_id["hwp_engine"]["state"] == "unavailable"
+    _assert_remediation_shape(by_id["hwp_engine"]["remediation"])
+    assert "RIGORLOOM_HWP_ENGINE" in by_id["hwp_engine"]["remediation"]["env"]
+
+    assert by_id["mcp_server"]["required"] is False
+    assert by_id["mcp_server"]["state"] == "pass"
+    assert by_id["mcp_server"]["facts"]["toolCount"] > 0
+    assert by_id["mcp_server"]["facts"]["cwdFallbackStatus"] in (
+        "usable", "refused_home_or_root"
+    )
+    assert str(REPO_ROOT) not in stdout
+
+    for row in result["checks"]:
+        if row["state"] != "pass":
+            _assert_remediation_shape(row["remediation"])
+
+
+def test_profile_full_exits_three_when_hwp_engine_unset():
+    with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("RIGORLOOM_HWP_ENGINE", None)
+        code, payload, _stdout, _stderr = _invoke("doctor", "--profile", "full")
+
+    assert code == 3
+    assert payload["ok"] is False
+    assert payload["result"]["profile"] == "full"
+    assert payload["result"]["requiredPassed"] is False
+    hwp = _check(payload, "hwp_engine")
+    assert hwp["required"] is True
+    assert hwp["state"] == "fail"
+    _assert_remediation_shape(hwp["remediation"])
+
+
+def test_profile_full_exits_three_when_batang_missing(tmp_path):
+    fake_kit = tmp_path / "fake-hwp-engine"
+    fake_kit.mkdir()
+    (fake_kit / "kit_api.py").write_text(
+        "import json, sys\n"
+        "print(json.dumps({\n"
+        "  'api': 1, 'ok': True, 'backend': 'python', 'fn': 'doctor',\n"
+        "  'schema': 'hwp-engine-doctor/v1', 'ready': False,\n"
+        "  'checks': [\n"
+        "    {'id': 'hancom_fonts', 'required': True, 'state': 'fail',\n"
+        "     'facts': {'faces': {'함초롬바탕': 'missing', '함초롬돋움': 'missing'},\n"
+        "               'hnc_font_dirs': ['/home/secret/fonts'], 'hnc_font_dirs_configured': True},\n"
+        "     'reason': {'code': 'hancom_fonts_missing', 'message': 'Missing 함초롬바탕'},\n"
+        "     'remediation': {'summary': 'Install fonts', 'commands': ['fc-cache -f'],\n"
+        "                     'env': {'HNC_FONT_DIRS': '/path/to/fonts'}, 'docs': ['FONTS.md']}},\n"
+        "    {'id': 'pypdfium2', 'required': False, 'state': 'unavailable',\n"
+        "     'facts': {'package': 'pypdfium2', 'available': False},\n"
+        "     'remediation': {'summary': 'Install pypdfium2', 'commands': ['pip install pypdfium2'],\n"
+        "                     'env': {}, 'docs': ['PACKAGE.md']}},\n"
+        "    {'id': 'eqn', 'required': False, 'state': 'unavailable',\n"
+        "     'facts': {'env': 'HNC_EQN_PATH', 'available': False},\n"
+        "     'remediation': {'summary': 'Set HNC_EQN_PATH', 'commands': [],\n"
+        "                     'env': {'HNC_EQN_PATH': '/path/to/eqn.py'}, 'docs': ['PACKAGE.md']}},\n"
+        "    {'id': 'node_rhwp', 'required': False, 'state': 'pass',\n"
+        "     'facts': {'node': True, 'rhwp_tool': True, 'available': True}},\n"
+        "    {'id': 'pdftoppm', 'required': False, 'state': 'pass',\n"
+        "     'facts': {'available': True}}\n"
+        "  ]\n"
+        "}, ensure_ascii=False))\n",
+        encoding="utf-8",
+    )
+
+    with patch.dict(os.environ, {"RIGORLOOM_HWP_ENGINE": str(fake_kit)}, clear=False):
+        code, payload, stdout, _stderr = _invoke("doctor", "--profile", "full")
+
+    assert code == 3
+    assert payload["ok"] is False
+    assert payload["result"]["requiredPassed"] is False
+    assert "kit_api" not in sys.modules
+    assert "/home/secret/fonts" not in stdout
+    assert str(fake_kit) not in stdout
+
+    hwp = _check(payload, "hwp_engine")
+    assert hwp["state"] == "pass"
+    child_by_id = {c["id"]: c for c in hwp["facts"]["checks"]}
+    assert "HNC_FONT_DIRS" in child_by_id["hancom_fonts"]["remediation"]["env"]
+    assert child_by_id["eqn"]["facts"]["env"] == "HNC_EQN_PATH"
+    assert child_by_id["node_rhwp"]["facts"]["node"] is True
+    assert child_by_id["pdftoppm"]["facts"]["available"] is True
+    assert child_by_id["pypdfium2"]["facts"]["package"] == "pypdfium2"
+
+    fonts = _check(payload, "hancom_fonts")
+    assert fonts["required"] is True
+    assert fonts["state"] == "fail"
+    assert fonts["facts"]["source"] == "hwp_engine"
+    assert fonts["facts"]["faces"]["함초롬바탕"] == "missing"
+
+
+def test_profile_mcp_marks_mcp_server_required():
+    with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("RIGORLOOM_HWP_ENGINE", None)
+        code, payload, _stdout, _stderr = _invoke("doctor", "--profile", "mcp")
+
+    assert code == 0
+    assert payload["result"]["profile"] == "mcp"
+    assert payload["result"]["requiredPassed"] is True
+    mcp = _check(payload, "mcp_server")
+    assert mcp["required"] is True
+    assert mcp["state"] == "pass"
+    assert _check(payload, "hwp_engine")["required"] is False
+    assert _check(payload, "hancom_fonts")["required"] is False
+
+
+def test_optional_extras_reports_missing_and_remediation():
+    row = doctor._optional_extras_check({
+        "extras": {
+            "python-docx": None,
+            "pillow": "10.4.0",
+            "pymupdf": None,
+            "pyyaml": "6.0.2",
+        }
+    })
+    assert row["required"] is False
+    assert row["state"] == "unavailable"
+    assert row["facts"]["installed"] == {"pillow": "10.4.0", "pyyaml": "6.0.2"}
+    assert row["facts"]["missing"] == ["python-docx", "pymupdf"]
+    _assert_remediation_shape(row["remediation"])
+    assert 'pip install "rigorloom[docx]"' in row["remediation"]["commands"]
+    assert 'pip install "rigorloom[engine]"' in row["remediation"]["commands"]
+

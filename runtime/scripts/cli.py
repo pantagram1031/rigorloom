@@ -196,6 +196,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_doctor.add_argument(
         "--engine-root", dest="doctor_engine_root", default=None,
         help="installed engine root to inspect (optional; no checkout default)")
+    p_doctor.add_argument(
+        "--profile", choices=("core", "full", "mcp"), default="core",
+        help="strictness profile: core (default), full (require HWP engine, Hancom fonts, MCP), or mcp")
 
     p_guard = sub.add_parser(
         "guard", help="did an edit change a number, quote, negation, ...? "
@@ -579,7 +582,7 @@ def main(argv: list[str] | None = None) -> int:
             from doctor import DOCTOR_SCHEMA, run_doctor
         engine_root = args.doctor_engine_root or args.engine_root
         try:
-            result, code = run_doctor(engine_root)
+            result, code = run_doctor(engine_root, profile=args.profile)
         except Exception as exc:  # fail closed under the doctor's 0/2/3 contract
             result = {
                 "schema": DOCTOR_SCHEMA,
