@@ -11,5 +11,13 @@
     "rules": {
       "preset": "recommended"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/tokens.css"],
+      "formatter": {
+        "enabled": false
+      }
+    }
+  ]
 }

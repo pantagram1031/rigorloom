@@ -1902,10 +1902,8 @@ export function patchDocSlice(
  * kept by identity inside the slice so `submitComposerDraft` can tell its own
  * cleared value from newer typing.
  */
-export const composerDraftSlice = defineDocSlice<{ draft: ComposerDraft }>(
-  "workspace.composer",
-  () => ({ draft: { text: "" } }),
-);
+// biome-ignore format: tests/test_desktop_view_state.py checks this declaration verbatim
+export const composerDraftSlice = defineDocSlice<{ draft: ComposerDraft }>("workspace.composer", () => ({ draft: { text: "" } }));
 
 /** The unsent instruction for a document (the active one when omitted). */
 export function composerDraftOf(doc?: DocArg): ComposerDraft {
