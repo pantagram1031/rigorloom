@@ -5,6 +5,7 @@
  */
 import { useMemo, useState } from "react";
 
+import { boot } from "../actions";
 import { useKeyHint } from "./keys";
 import { Mark } from "../brand";
 import { S } from "../i18n/v2/shell";
@@ -23,7 +24,9 @@ export function StartTab() {
   const corpus = useWorkspace((s) => s.corpusFiles);
   const capabilities = useWorkspace((s) => s.capabilities);
   const engine = useWorkspace((s) => engineState(s));
+  const phase = useWorkspace((s) => s.phase);
   const missing = engine === "missing";
+  const starting = phase === "starting";
   const [query, setQuery] = useState("");
   const openFileKey = useKeyHint("shell.openFile")?.join("+");
   const openFolderKey = useKeyHint("shell.openFolder")?.join("+");
@@ -53,6 +56,15 @@ export function StartTab() {
             <span>{S.t("shell_start_engine_missing", lang)}</span>
             <button type="button" className="sh-link" aria-expanded={help} onClick={() => setHelp((v) => !v)}>
               {S.t("shell_start_engine_help", lang)}
+            </button>
+            <button
+              type="button"
+              className="sh-link"
+              data-testid={TID.startEngineRetry}
+              disabled={starting}
+              onClick={() => void boot()}
+            >
+              {S.t("shell_start_engine_retry", lang)}
             </button>
             {help ? <code className="sh-mono sh-start-cmd">rigorloom install</code> : null}
           </div>

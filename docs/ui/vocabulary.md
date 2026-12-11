@@ -108,6 +108,12 @@
 
 | Key | Korean | English |
 | :--- | :--- | :--- |
+| `sidecar_down` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
+| `timeout` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
+| `http_error` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
+| `invalid_json` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
+| `rpc_error` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
+| `shell_error` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
 | `protocol_version_unsupported` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
 | `not_initialized` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
 | `already_initialized` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |

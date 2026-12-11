@@ -13,7 +13,7 @@ import {
   planStateLabel,
   t,
   type VocabularyKey,
-} from "../i18n/vocabulary";
+} from "../i18n/vocabulary.ts";
 
 export interface OpenRecentBadge {
   kind: "pending" | "applied";
