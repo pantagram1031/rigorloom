@@ -828,11 +828,7 @@ class McpServer:
         })
 
     def tool_entry(self, tool) -> dict:
-        return {"name": tool.name, "title": tool.title,
-                "description": tool.description,
-                "inputSchema": tool.input_schema,
-                "outputSchema": output_schema(tool),
-                "annotations": tool.annotations()}
+        return tool_entry(tool)
 
     def context(self) -> rt_tools.Context:
         if self._drafts is None:
@@ -1008,6 +1004,18 @@ def _error(mid, code: int, message: str, data: Any = None) -> dict:
 # entry point
 # ---------------------------------------------------------------------------
 
+def tool_entry(tool) -> dict:
+    return {"name": tool.name, "title": tool.title,
+            "description": tool.description,
+            "inputSchema": tool.input_schema,
+            "outputSchema": output_schema(tool),
+            "annotations": tool.annotations()}
+
+
+def list_tools_payload() -> dict:
+    return {"tools": [tool_entry(t) for t in rt_tools.surface("mcp")]}
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rigorloom mcp",
@@ -1015,6 +1023,8 @@ def _parser() -> argparse.ArgumentParser:
                     "예: claude mcp add rigorloom -- rigorloom mcp --allow \"$HOME/문서\"")
     p.add_argument("--allow", action="append", default=[], metavar="DIR",
                    help="에이전트가 읽고 쓸 수 있는 폴더 (폴더마다 --allow 지정)")
+    p.add_argument("--list-tools", action="store_true",
+                   help="MCP 도구 목록을 JSON으로 출력하고 종료합니다")
     return p
 
 
@@ -1024,6 +1034,13 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError, OSError):
         pass
+    if args.list_tools:
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError, OSError):
+            pass
+        sys.stdout.write(json.dumps(list_tools_payload(), ensure_ascii=False, indent=2) + "\n")
+        return 0
     stdin = RawLines(sys.stdin.fileno())
     stdout = sys.stdout.buffer
     sys.stdout = sys.stderr  # stdout is frames only; stray prints go to stderr

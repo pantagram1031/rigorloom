@@ -149,7 +149,7 @@ def test_poll_rejects_a_silly_limit(core, session):
 
 
 def test_poll_is_reachable_over_the_wire_and_as_an_mcp_tool(tmp_path):
-    import mcp_server
+    import rt_agent_tools
 
     root = tmp_path / "root"
     session = run_cli(root, "open", "--path", str(_source(tmp_path))).result["sessionId"]
@@ -157,7 +157,7 @@ def test_poll_is_reachable_over_the_wire_and_as_an_mcp_tool(tmp_path):
         client.initialize()
         result = client.ok("event/poll", {"sessionId": session})
     assert [event["kind"] for event in result["events"]] == ["session.opened"]
-    assert "event_poll" in mcp_server.TOOL_TO_METHOD
+    assert "event_poll" in rt_agent_tools.TOOL_TO_METHOD
 
 
 # --- event/subscribe --------------------------------------------------------
@@ -317,7 +317,7 @@ def test_subscriptions_are_capped(tmp_path):
 
 
 def test_subscribe_is_on_both_entries_and_absent_from_mcp(tmp_path):
-    import mcp_server
+    import rt_agent_tools
     import rt_core
 
     for entry in ("host", "agent"):
@@ -326,7 +326,7 @@ def test_subscribe_is_on_both_entries_and_absent_from_mcp(tmp_path):
             assert "event/subscribe" in methods
             assert "event/unsubscribe" in methods
     for name in rt_core.PROTOCOL_ONLY_METHODS:
-        assert mcp_server.tool_name(name) not in mcp_server.TOOL_TO_METHOD
+        assert rt_agent_tools.tool_name(name) not in rt_agent_tools.TOOL_TO_METHOD
 
 
 def test_an_unknown_session_cannot_be_subscribed_to(tmp_path):

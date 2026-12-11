@@ -31,14 +31,14 @@ RUNTIME_SCRIPTS = Path(__file__).resolve().parents[2] / "runtime" / "scripts"
 if str(RUNTIME_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(RUNTIME_SCRIPTS))
 
-import mcp_server  # noqa: E402
+import rt_agent_tools  # noqa: E402
 from rt_core import AGENT_METHODS, HOST_ONLY_METHODS  # noqa: E402
 
 #: Tool names a provider may use, mapped to the Runtime method each becomes.
-#: ``initialize`` is the transport's handshake, not a tool, exactly as in the
-#: MCP adapter (runtime/scripts/mcp_server.py).
+#: ``initialize`` is the transport's handshake, not a tool, matching the shared
+#: Runtime agent tool schema module (runtime/scripts/rt_agent_tools.py).
 ALLOWED_TOOLS: dict[str, str] = {
-    mcp_server.tool_name(method): method
+    rt_agent_tools.tool_name(method): method
     for method in AGENT_METHODS if method != "initialize"
 }
 
@@ -48,7 +48,7 @@ ALLOWED_TOOLS: dict[str, str] = {
 FORBIDDEN_TOOLS: dict[str, str] = {}
 for _method in HOST_ONLY_METHODS:
     FORBIDDEN_TOOLS[_method] = _method
-    FORBIDDEN_TOOLS[mcp_server.tool_name(_method)] = _method
+    FORBIDDEN_TOOLS[rt_agent_tools.tool_name(_method)] = _method
 
 assert not set(ALLOWED_TOOLS) & set(FORBIDDEN_TOOLS), (
     "a host method leaked into the allowed tool set")
@@ -69,13 +69,13 @@ class CompiledCall:
 
 
 def tool_definitions() -> list:
-    """The tool schemas to hand a provider. The MCP adapter's, unchanged.
+    """The tool schemas to hand a provider, from ``rt_agent_tools``.
 
-    Reusing them means a model that has learned this surface through MCP sees
-    the identical names and shapes through the Agent Host — one surface, two
-    doors, which is the Phase 2 property carried forward.
+    Reusing the shared Runtime tool schemas keeps the Agent Host surface
+    aligned with ``rt_core.AGENT_METHODS`` without importing the deprecated
+    MCP adapter shim.
     """
-    return mcp_server.tool_definitions()
+    return rt_agent_tools.tool_definitions()
 
 
 def compile_tool_call(call: ToolCall) -> CompiledCall:

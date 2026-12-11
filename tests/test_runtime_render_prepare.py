@@ -125,9 +125,9 @@ def test_an_agent_connection_cannot_reach_it(tmp_path):
 
 
 def test_it_is_not_an_mcp_tool():
-    import mcp_server
+    import rt_agent_tools
 
-    assert "document_renderPrepare" not in mcp_server.TOOL_TO_METHOD
+    assert "document_renderPrepare" not in rt_agent_tools.TOOL_TO_METHOD
 
 
 def test_the_agent_host_compile_gate_refuses_it():

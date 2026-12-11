@@ -14,7 +14,7 @@ All user-facing and model-facing front ends act strictly as adapters over `Runti
 
 - `runtime/scripts/cli.py` exposes host CLI subcommands, including `guard`, `style`, workspace inspection, session management, plan resolution, apply, and UI startup.
 - `runtime/scripts/rt_server.py` serves the line-delimited JSONL stdio runtime protocol for host and agent connections.
-- `runtime/scripts/mcp_server.py` exposes an agent-only MCP tool surface derived strictly from `AGENT_METHODS` minus `initialize`.
+- `runtime/scripts/rt_mcp.py` (`rigorloom mcp`) serves the document-tools MCP surface over stdio (see `docs/mcp.md`). The legacy `runtime/scripts/mcp_server.py` Runtime-session adapter (whose shared schemas live in `runtime/scripts/rt_agent_tools.py`, derived strictly from `AGENT_METHODS` minus `initialize`) is deprecated and scheduled for removal in version 0.20.
 - `agenthost/` hosts model providers over an agent-authority runtime connection, checks every tool call against `ALLOWED_TOOLS` (`tool_forbidden` for every host-only method in slashed or underscored form), and keeps no local plan store.
 - `runtime/scripts/rt_ui.py` and `desktop/` provide the local web and desktop UI over the sidecar runtime, delegating preview to `RuntimeCore.plan_preview` and report human-gate serialization in `APPROVALS.md` to `pipeline_ctl.py`.
 

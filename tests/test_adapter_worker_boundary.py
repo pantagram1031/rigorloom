@@ -55,6 +55,8 @@ MARKETING_RE = re.compile(
 def _adapter_files() -> list[Path]:
     files = [
         RUNTIME_SCRIPTS / "cli.py",
+        RUNTIME_SCRIPTS / "rt_agent_tools.py",
+        RUNTIME_SCRIPTS / "rt_mcp.py",
         RUNTIME_SCRIPTS / "rt_server.py",
         RUNTIME_SCRIPTS / "mcp_server.py",
         RUNTIME_SCRIPTS / "rt_ui.py",
