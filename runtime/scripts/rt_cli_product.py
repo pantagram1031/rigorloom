@@ -245,7 +245,8 @@ def _common(p: argparse.ArgumentParser, *, source: bool = False) -> None:
                        help="저장된 파일(disk, 기본값) 또는 초안(draft) 읽기")
     p.add_argument("--color", choices=("auto", "always", "never"), default="auto",
                    help="색상 표시 (기본값 auto는 터미널에서만 색을 사용)")
-    p.add_argument("--debug", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--debug", action="store_true",
+                   help="오류 발생 시 원본 메시지와 상세 진단 정보 출력")
 
 
 class _Parser(argparse.ArgumentParser):
@@ -541,6 +542,12 @@ def _emit(term: Term, args, verb: str, envelope: dict) -> int:
             sys.stderr.write(f"  ({safe_text(err['message'])})\n")
         if err.get("data"):
             sys.stderr.write(json.dumps(err["data"], ensure_ascii=False, indent=2) + "\n")
+    elif (err.get("code") in ("missing_dependency", "dependency_unavailable",
+                              "unsupported_document", "too_large",
+                              "engine_registry_missing", "engine_refused",
+                              "capability_unavailable")
+          and err.get("message") and message != err["message"]):
+        sys.stderr.write(f"  원인: {safe_text(one_line(str(err['message'])))}\n")
     return code
 
 

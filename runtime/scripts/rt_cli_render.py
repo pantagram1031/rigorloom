@@ -83,6 +83,16 @@ def _draft_tag(r: dict) -> str | None:
 _DOC_ERRORS = {
     "capability_unavailable": ("이 작업은 한글 엔진이 있어야 합니다.",
                                "엔진 상태 확인: rigorloom doctor"),
+    "missing_dependency": ("이 작업에 필요한 선택 패키지가 설치되어 있지 않습니다.",
+                           "필요한 패키지를 설치한 뒤 다시 실행하세요."),
+    "dependency_unavailable": ("이 작업에 필요한 글꼴 또는 도구가 설치되어 있지 않습니다.",
+                               "필요한 글꼴이나 도구를 설치한 뒤 다시 실행하세요."),
+    "unsupported_document": ("지원하지 않는 문서이거나 암호화·배포용으로 잠긴 문서입니다.",
+                             "암호나 배포용 제한을 해제한 뒤 다시 시도하세요."),
+    "too_large": ("문서 크기나 구조가 처리 한도를 넘었습니다.",
+                  "파일 크기를 줄이거나 문서를 나눠서 다시 시도하세요."),
+    "engine_registry_missing": ("한글 엔진의 기능 목록(features.json)을 찾지 못했습니다.",
+                                "엔진 설치 상태를 확인하세요: rigorloom doctor"),
     "engine_unavailable": ("한글 엔진이 응답하지 않았습니다.", "잠시 뒤 다시 실행하세요."),
     "bad_address": ("주소를 찾지 못했습니다.", "open이나 find 결과에 나온 주소를 쓰세요."),
     "not_found": ("찾지 못했습니다.", "open이나 find 결과에 나온 주소를 쓰세요."),
@@ -123,7 +133,8 @@ def person_error(err: dict, path: str | None = None) -> tuple[str, str | None]:
         return message, hint
     low = message.lower()
     name = f'"{shown(path)}"' if path else "FILE"
-    if ".hwp " in low or "hwp files" in low:
+    code = err.get("code")
+    if code in ("capability_unavailable", None, "") and (".hwp " in low or "hwp files" in low):
         return ("'.hwp' 파일은 한글 엔진이 있어야 엽니다. .hwpx는 엔진 없이 열 수 있습니다.",
                 "한글에서 .hwpx로 저장하거나 엔진 상태를 확인하세요: rigorloom doctor")
     if "markdown" in low and ("new(" in low or "not a document" in low):
@@ -131,7 +142,7 @@ def person_error(err: dict, path: str | None = None) -> tuple[str, str | None]:
         return ("마크다운 파일은 열지 않고 새 문서의 내용으로 씁니다.",
                 f'새 문서로 만들기: rigorloom new {name} -o "{stem}.hwpx"')
     both = _BOTH_CHANGE.search(message)
-    if err.get("code") == "conflict" and both:
+    if code == "conflict" and both:
         a, ka, b, kb, at = both.groups()
         return (f"ops[{a}]({ka}), ops[{b}]({kb}) 두 작업이 같은 위치({at})를 지정했습니다.",
                 "두 작업을 나눠서 차례로 보내세요.")
@@ -140,7 +151,20 @@ def person_error(err: dict, path: str | None = None) -> tuple[str, str | None]:
         return (f"이 문서의 문단 주소는 p0부터 p{span.group(2)}까지입니다"
                 f"{' (' + err['at'] + ' 없음)' if err.get('at') else ''}.",
                 f"마지막 문단: rigorloom read {name} --at p{span.group(2)}")
-    base, default_hint = _DOC_ERRORS.get(err.get("code", ""), ("문서를 처리하지 못했습니다.", None))
+    data = err.get("data") if isinstance(err.get("data"), dict) else {}
+    reason = err.get("reason") or data.get("reason")
+    if isinstance(reason, str) and reason in WHY_KO and reason != "engine_not_configured":
+        base = WHY_KO[reason]
+        needs = err.get("needs") or data.get("needs")
+        if reason == "engine_function_missing":
+            default_hint = (f"한글 엔진을 업데이트하세요 ({needs})." if needs
+                            else "한글 엔진을 최신 버전으로 업데이트하세요.")
+        elif reason == "page_layout_unavailable":
+            default_hint = "엔진 상태 확인: rigorloom doctor"
+        else:
+            default_hint = None
+    else:
+        base, default_hint = _DOC_ERRORS.get(code or "", ("문서를 처리하지 못했습니다.", None))
     span = err.get("range")
     if err.get("code") == "bad_address" and isinstance(span, list) and len(span) == 2:
         # A page or offset past the end (doc-core-api ruling 2026-11-19): say the range.

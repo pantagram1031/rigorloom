@@ -1715,3 +1715,74 @@ def test_installed_wheel_serves_guide_instructions_and_preview_without_pymupdf(
         proc.kill()
         raise
     assert proc.finish() == 0
+
+
+@pytest.mark.parametrize("engine_code,expected_code,raw_message", [
+    ("missing_dependency", "missing_dependency",
+     "converting .docx needs python-docx: pip install 'hwp-engine[docx]'"),
+    ("unavailable", "dependency_unavailable",
+     "HamchoromBatang font is not installed"),
+    ("unsupported", "unsupported_document",
+     "password-protected .hwp is not supported"),
+    ("too_large", "too_large",
+     "document exceeds 50 MB size limit"),
+    ("no_registry", "engine_registry_missing",
+     "features.json is missing"),
+])
+def test_mcp_refusal_preserves_codes_detail_and_schema(
+        env, monkeypatch, engine_code, expected_code, raw_message):
+    path = env.doc()
+    monkeypatch.setattr(fake, "open", lambda _p: {
+        "ok": False, "error": {"code": engine_code, "message": raw_message},
+    })
+    s = env.session()
+    s.handshake()
+    res = s.tool("open", {"path": str(path)})
+    assert res["isError"] is True
+    err = res["structuredContent"]["error"]
+    assert err["code"] == expected_code
+    assert err["code"] in rt_mcp.ERROR_SCHEMA["properties"]["code"]["enum"]
+    assert err["data"]["engine_code"] == engine_code
+    assert err["data"]["detail"] == raw_message
+    text = text_of(res)
+    assert raw_message in text
+    assert "rigorloom " not in text
+    assert "rigorloom " not in (err.get("hint") or "")
+    # Validate against ERROR_SCHEMA required keys and types
+    for req in rt_mcp.ERROR_SCHEMA["required"]:
+        assert req in err
+
+
+def test_mcp_refusal_why_ko_and_agent_safe_hints(env, monkeypatch):
+    path = env.doc()
+    monkeypatch.setattr(fake, "open", lambda _p: {
+        "ok": False,
+        "error": {
+            "code": "capability_unavailable",
+            "message": "PNG pages need pypdfium2 (pip install pypdfium2)",
+            "reason": "rasterizer_missing",
+        },
+    })
+    s = env.session()
+    s.handshake()
+    res = s.tool("open", {"path": str(path)})
+    assert res["isError"] is True
+    err = res["structuredContent"]["error"]
+    assert "pypdfium2" in err["message"]
+    assert err["message"] != "이 작업은 한글 엔진이 있어야 합니다."
+    assert "PNG pages need pypdfium2" in text_of(res)
+
+    # Terminal-only rigorloom hints are replaced with agent-safe guidance
+    hwp_err = rt_mcp.agent_error({
+        "code": "capability_unavailable",
+        "message": ".hwp files need the HWP engine; only .hwpx is supported without it",
+        "retryable": False,
+    })
+    assert hwp_err.get("hint") and "rigorloom " not in hwp_err["hint"]
+    reg_err = rt_mcp.agent_error({
+        "code": "engine_registry_missing",
+        "message": "features.json is missing",
+        "retryable": False,
+    })
+    assert reg_err.get("hint") and "rigorloom " not in reg_err["hint"]
+
