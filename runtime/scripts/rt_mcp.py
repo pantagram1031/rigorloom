@@ -877,6 +877,9 @@ class McpServer:
         lines = [str(error.get("message") or error.get("code"))]
         if error.get("hint"):
             lines.append(str(error["hint"]))
+        detail = (error.get("data") or {}).get("detail")
+        if isinstance(detail, str) and detail and detail != error.get("message"):
+            lines.append(f"원인: {detail}")
         if error.get("candidates"):
             lines.append("후보: " + ", ".join(str(c) for c in error["candidates"]))
         return {"content": [{"type": "text", "text": safe_text("\n".join(lines))}],
@@ -962,6 +965,22 @@ def overwrite_answer(reply: dict) -> bool | None:
 _HANGUL = re.compile(r"[\uac00-\ud7a3]")
 
 
+_AGENT_HINTS = {
+    "capability_unavailable": "한글 엔진 설치 상태를 사용자에게 확인하도록 안내하세요.",
+    "engine_registry_missing": "한글 엔진 레지스트리 설치 상태를 사용자에게 확인하도록 안내하세요.",
+    "bad_address": "문서 범위 안의 주소로 다시 호출하세요.",
+    "invalid_params": "마크다운 파일은 new 도구로 새 문서를 만들 때 사용하세요.",
+}
+
+
+def _agent_hint(error: dict, message: str) -> str | None:
+    """Replace a terminal-only hint with agent-safe guidance when known."""
+    code = str(error.get("code") or "")
+    if code == "capability_unavailable" and "'.hwp'" in message:
+        return "사용자에게 .hwpx 형식으로 저장하거나 한글 엔진 설치 상태를 확인하도록 안내하세요."
+    return _AGENT_HINTS.get(code)
+
+
 def agent_error(error: dict) -> dict:
     """A refusal as the agent gets it: in Korean, like every other refusal.
 
@@ -976,7 +995,7 @@ def agent_error(error: dict) -> dict:
     data = dict(error.get("data") or {})
     korean, hint = person_error({**data, **error})
     if hint and "rigorloom " in hint:
-        hint = None  # a command line for a terminal, not a tool call
+        hint = _agent_hint(error, korean)  # a command line for a terminal, not a tool call
     out = {**error, "message": korean}
     out.pop("hint", None)
     if hint:

@@ -51,8 +51,12 @@ ERROR_EXIT: dict[str, int] = {
     "needs_person": 3,
     "no_draft": 3,
     "capability_unavailable": 3,
+    "missing_dependency": 3,
+    "dependency_unavailable": 3,
     "unsupported_format": 3,
+    "unsupported_document": 3,
     "too_large": 3,
+    "engine_registry_missing": 3,
     "engine_refused": 3,
     "source_rejected": 3,
     "engine_unavailable": 3,
@@ -430,7 +434,8 @@ def doc_call(fn: Callable, *args, **kwargs) -> dict:
     if out.get("ok", True):
         return out
     err = out.get("error") or {}
-    code = err.get("code") or "engine_refused"
+    raw_code = err.get("code")
+    code = raw_code or "engine_refused"
     mapped = {
         "stale": "stale",
         "not_found": "not_found",
@@ -439,7 +444,11 @@ def doc_call(fn: Callable, *args, **kwargs) -> dict:
         "bad_input": "invalid_params",
         "invalid_params": "invalid_params",
         "capability_unavailable": "capability_unavailable",
-        "unsupported": "capability_unavailable",
+        "missing_dependency": "missing_dependency",
+        "unavailable": "dependency_unavailable",
+        "no_registry": "engine_registry_missing",
+        "unsupported": "unsupported_document",
+        "too_large": "too_large",
         "refused": "engine_refused",
         "source_rejected": "source_rejected",
         "page_out_of_range": "page_out_of_range",
@@ -451,6 +460,11 @@ def doc_call(fn: Callable, *args, **kwargs) -> dict:
         "internal": "internal",
         "internal_error": "internal",
     }.get(code, "engine_refused")
+    data = {k: v for k, v in err.items()
+            if k not in ("code", "message", "hint", "at", "done",
+                         "candidates", "retryable")}
+    if raw_code:
+        data.setdefault("engine_code", raw_code)
     raise ToolError(
         mapped, err.get("message") or "문서 처리를 마치지 못했습니다.",
         hint=err.get("hint"), at=err.get("at"),
@@ -458,9 +472,7 @@ def doc_call(fn: Callable, *args, **kwargs) -> dict:
         # doc-core ruling 2026-11-19: locked is retryable, whether or not
         # the layer says so on that error.
         retryable=bool(err.get("retryable", False)) or mapped in ("locked", "stale"),
-        data={k: v for k, v in err.items()
-              if k not in ("code", "message", "hint", "at", "done",
-                           "candidates", "retryable")} or None)
+        data=data or None)
 
 
 def compact_json(value: Any) -> str:

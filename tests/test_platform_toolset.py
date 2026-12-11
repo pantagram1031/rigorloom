@@ -1737,3 +1737,98 @@ def test_a_table_that_changed_shape_is_compared_whole():
     fidelity = rt_tools.sibling("rt_fidelity")
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1"], ["합계", "2"]]) is None
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1", "2"]]) is None
+
+
+@pytest.mark.parametrize("engine_code,expected_code", [
+    ("too_large", "too_large"),
+    ("missing_dependency", "missing_dependency"),
+    ("unavailable", "dependency_unavailable"),
+    ("no_registry", "engine_registry_missing"),
+    ("unsupported", "unsupported_document"),
+])
+def test_doc_call_preserves_distinct_engine_error_codes_and_diagnostics(engine_code, expected_code):
+    with pytest.raises(rt_tools.ToolError) as caught:
+        rt_tools.doc_call(lambda: {
+            "ok": False,
+            "error": {
+                "code": engine_code,
+                "message": f"engine failed with {engine_code}",
+                "reason": "engine_function_missing",
+                "fn": "insert_header",
+                "keyword": "replace",
+                "needs": "hwp-engine 2077774 or later",
+            },
+        })
+    exc = caught.value
+    assert exc.code == expected_code
+    assert exc.exit_code == 3
+    assert rt_tools.ERROR_EXIT[expected_code] == 3
+    assert exc.data["engine_code"] == engine_code
+    assert exc.data["reason"] == "engine_function_missing"
+    assert exc.data["fn"] == "insert_header"
+    assert exc.data["keyword"] == "replace"
+    assert exc.data["needs"] == "hwp-engine 2077774 or later"
+
+
+def test_person_error_honors_why_ko_and_distinct_engine_codes():
+    from rt_cli_render import WHY_KO, person_error
+
+    for reason in ("engine_function_missing", "rasterizer_missing"):
+        # Top-level reason (e.g. direct call or rt_mcp flattened error)
+        msg, _ = person_error({
+            "code": "capability_unavailable",
+            "message": "engine detail",
+            "reason": reason,
+        })
+        assert msg == WHY_KO[reason]
+        assert msg != "이 작업은 한글 엔진이 있어야 합니다."
+        # Nested under data (as emitted by ToolError.to_dict() to CLI)
+        msg_nested, _ = person_error({
+            "code": "capability_unavailable",
+            "message": "engine detail",
+            "data": {"reason": reason},
+        })
+        assert msg_nested == WHY_KO[reason]
+
+    seen = {}
+    for code in ("missing_dependency", "dependency_unavailable", "unsupported_document",
+                 "too_large", "engine_registry_missing"):
+        msg, hint = person_error({"code": code, "message": f"raw {code} failure"})
+        assert msg != "문서를 처리하지 못했습니다."
+        assert msg != "이 작업은 한글 엔진이 있어야 합니다."
+        assert hint is not None
+        seen[code] = msg
+    assert len(set(seen.values())) == len(seen)
+
+
+def test_cli_help_lists_debug_and_stderr_shows_engine_detail(env, monkeypatch):
+    code, out, errs = _cli(["open", "--help"], monkeypatch)
+    assert code == 0
+    assert "--debug" in out
+
+    from rt_cli_product import _emit
+    from rt_term import Term
+    import types
+
+    for err_code, raw_msg in (
+        ("missing_dependency", "python-docx is required: pip install python-docx"),
+        ("dependency_unavailable", "libreoffice binary not found in PATH"),
+        ("unsupported_document", "encrypted .hwp document is not supported"),
+        ("too_large", "archive exceeds 50 MB limit"),
+        ("engine_registry_missing", "registry.json missing in engine dir"),
+        ("engine_refused", "worker refused malformed stream"),
+    ):
+        stderr_buf = io.StringIO()
+        monkeypatch.setattr(sys, "stderr", stderr_buf)
+        args = types.SimpleNamespace(json=False, debug=False, path="sample.hwpx")
+        exit_code = _emit(
+            Term(stream=io.StringIO(), color=False, columns=80, interactive=False),
+            args,
+            "open",
+            {"ok": False, "error": {"code": err_code, "message": raw_msg, "retryable": False}},
+        )
+        assert exit_code == 3
+        err_text = stderr_buf.getvalue()
+        assert raw_msg in err_text
+        assert "--debug" in err_text
+
