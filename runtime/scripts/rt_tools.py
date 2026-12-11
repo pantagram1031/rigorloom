@@ -440,27 +440,38 @@ def doc_call(fn: Callable, *args, **kwargs) -> dict:
         "invalid_params": "invalid_params",
         "capability_unavailable": "capability_unavailable",
         "unsupported": "capability_unavailable",
+        "unavailable": "capability_unavailable",
+        "missing_dependency": "capability_unavailable",
+        "hancom_fonts_missing": "capability_unavailable",
+        "pdftoppm_not_found": "capability_unavailable",
+        "eqn_not_found": "capability_unavailable",
+        "node_rhwp_unavailable": "capability_unavailable",
         "refused": "engine_refused",
         "source_rejected": "source_rejected",
         "page_out_of_range": "page_out_of_range",
         "bad_address": "bad_address",
         "locked": "locked",
+        "busy": "draft_busy",
         "conflict": "conflict",
         "engine_timeout": "engine_unavailable",
+        "engine_protocol": "engine_unavailable",
         "engine_unavailable": "engine_unavailable",
         "internal": "internal",
         "internal_error": "internal",
     }.get(code, "engine_refused")
+    extra = {k: v for k, v in err.items()
+             if k not in ("code", "message", "hint", "at", "done",
+                          "candidates", "retryable")}
+    if code != mapped:
+        extra.setdefault("engine_code", code)
     raise ToolError(
         mapped, err.get("message") or "문서 처리를 마치지 못했습니다.",
         hint=err.get("hint"), at=err.get("at"),
         done=err.get("done"), candidates=err.get("candidates"),
         # doc-core ruling 2026-11-19: locked is retryable, whether or not
         # the layer says so on that error.
-        retryable=bool(err.get("retryable", False)) or mapped in ("locked", "stale"),
-        data={k: v for k, v in err.items()
-              if k not in ("code", "message", "hint", "at", "done",
-                           "candidates", "retryable")} or None)
+        retryable=bool(err.get("retryable", False)) or mapped in ("locked", "stale", "draft_busy"),
+        data=extra or None)
 
 
 def compact_json(value: Any) -> str:

@@ -874,9 +874,23 @@ class McpServer:
 
     def _refusal(self, error: dict) -> dict:
         error = agent_error(error)
-        lines = [str(error.get("message") or error.get("code"))]
+        message = str(error.get("message") or error.get("code"))
+        lines = [message]
         if error.get("hint"):
             lines.append(str(error["hint"]))
+        data = error.get("data") if isinstance(error.get("data"), dict) else {}
+        diag_parts: list[str] = []
+        engine_code = data.get("engine_code")
+        if engine_code:
+            diag_parts.append(f"engine_code={engine_code}")
+        detail = data.get("detail")
+        if detail:
+            one_detail = " ".join(safe_text(str(detail)).split())
+            if one_detail and one_detail not in message:
+                diag_parts.append(f"detail={one_detail}")
+        if diag_parts:
+            diag_parts.append(f"retryable={'true' if error.get('retryable') else 'false'}")
+            lines.append("진단: " + " | ".join(diag_parts))
         if error.get("candidates"):
             lines.append("후보: " + ", ".join(str(c) for c in error["candidates"]))
         return {"content": [{"type": "text", "text": safe_text("\n".join(lines))}],
@@ -962,6 +976,43 @@ def overwrite_answer(reply: dict) -> bool | None:
 _HANGUL = re.compile(r"[\uac00-\ud7a3]")
 
 
+def _mcp_safe_hint(hint: str, data: dict) -> str:
+    """Replace CLI-only hints (e.g. ``rigorloom doctor``) with MCP-safe recovery text."""
+    if "rigorloom doctor" in hint:
+        engine_code = data.get("engine_code")
+        by_code = {
+            "hancom_fonts_missing": (
+                "사용자에게 한글 기본 글꼴(함초롬바탕·함초롬돋움) 설치 및 엔진 환경 점검을 안내하세요."
+            ),
+            "pdftoppm_not_found": (
+                "사용자에게 poppler(pdftoppm) 설치 및 미리보기 환경 점검을 안내하세요."
+            ),
+            "missing_dependency": (
+                "사용자에게 필요한 외부 도구·패키지 설치 및 환경 점검을 안내하세요."
+            ),
+            "eqn_not_found": (
+                "사용자에게 수식 글꼴(HancomEQN)·도구 설치 및 환경 점검을 안내하세요."
+            ),
+            "node_rhwp_unavailable": (
+                "사용자에게 Node.js(rhwp) 환경 설치 및 점검을 안내하세요."
+            ),
+            "engine_protocol": (
+                "사용자에게 설치된 한글 엔진 버전과 호환성을 확인하도록 안내하세요."
+            ),
+        }
+        if isinstance(engine_code, str) and engine_code in by_code:
+            return by_code[engine_code]
+        return (
+            "한글 엔진이 없거나 준비되지 않아 이 도구 호출을 수행할 수 없습니다. "
+            ".hwpx 형식을 사용하거나 사용자에게 엔진 환경 점검을 안내하세요."
+        )
+    if "rigorloom new" in hint:
+        return "마크다운 내용은 open 대신 new 도구로 새 문서를 만들어 사용하세요."
+    if "rigorloom read" in hint:
+        return "open이나 read 도구로 문서의 유효한 문단 범위를 먼저 확인하세요."
+    return "터미널 명령 대신 사용 가능한 MCP 도구로 상태를 확인하거나 사용자에게 환경 점검을 안내하세요."
+
+
 def agent_error(error: dict) -> dict:
     """A refusal as the agent gets it: in Korean, like every other refusal.
 
@@ -976,7 +1027,7 @@ def agent_error(error: dict) -> dict:
     data = dict(error.get("data") or {})
     korean, hint = person_error({**data, **error})
     if hint and "rigorloom " in hint:
-        hint = None  # a command line for a terminal, not a tool call
+        hint = _mcp_safe_hint(hint, data)
     out = {**error, "message": korean}
     out.pop("hint", None)
     if hint:

@@ -245,7 +245,7 @@ def _common(p: argparse.ArgumentParser, *, source: bool = False) -> None:
                        help="저장된 파일(disk, 기본값) 또는 초안(draft) 읽기")
     p.add_argument("--color", choices=("auto", "always", "never"), default="auto",
                    help="색상 표시 (기본값 auto는 터미널에서만 색을 사용)")
-    p.add_argument("--debug", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--debug", action="store_true", help="오류 발생 시 상세 진단 정보 출력")
 
 
 class _Parser(argparse.ArgumentParser):
@@ -530,6 +530,10 @@ def _emit(term: Term, args, verb: str, envelope: dict) -> int:
         return code
     err = envelope["error"]
     message, hint = person_error(err, getattr(args, "path", None))
+    if not hint and not getattr(args, "debug", False) and (
+            err.get("code") == "engine_refused"
+            or (err.get("code") == "invalid_params" and message != err.get("message"))):
+        hint = "--debug 옵션을 붙여 다시 실행하면 자세한 진단 정보를 볼 수 있습니다."
     sys.stderr.write(f"{safe_text(message)}\n")
     if hint:
         sys.stderr.write(f"  {safe_text(hint)}\n")

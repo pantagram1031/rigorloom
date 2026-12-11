@@ -1737,3 +1737,113 @@ def test_a_table_that_changed_shape_is_compared_whole():
     fidelity = rt_tools.sibling("rt_fidelity")
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1"], ["합계", "2"]]) is None
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1", "2"]]) is None
+
+
+@pytest.mark.parametrize("raw_code,mapped_code,expect_retryable", [
+    ("busy", "draft_busy", True),
+    ("unavailable", "capability_unavailable", False),
+    ("missing_dependency", "capability_unavailable", False),
+    ("hancom_fonts_missing", "capability_unavailable", False),
+    ("pdftoppm_not_found", "capability_unavailable", False),
+    ("eqn_not_found", "capability_unavailable", False),
+    ("node_rhwp_unavailable", "capability_unavailable", False),
+    ("engine_protocol", "engine_unavailable", False),
+    ("some_future_engine_error", "engine_refused", False),
+])
+def test_doc_call_maps_known_engine_codes_and_preserves_original_code(
+        raw_code, mapped_code, expect_retryable):
+    with pytest.raises(rt_tools.ToolError) as caught:
+        rt_tools.doc_call(lambda: {"ok": False, "error": {
+            "code": raw_code, "message": f"raw failure for {raw_code}",
+        }})
+    err_obj = caught.value
+    assert err_obj.code == mapped_code
+    assert err_obj.retryable is expect_retryable
+    assert err_obj.data == {"engine_code": raw_code}
+    assert err_obj.exit_code == rt_tools.ERROR_EXIT[mapped_code]
+
+
+def test_person_error_localizes_engine_codes_and_archive_failures():
+    from rt_cli_render import person_error
+
+    cases = [
+        # Engine and concurrency codes (via doc_call mapping)
+        ({"code": "draft_busy", "message": "another writer is saving report.hwpx; retry in a moment",
+          "retryable": True, "data": {"engine_code": "busy"}}, "저장하고"),
+        ({"code": "capability_unavailable", "message": "Hancom fonts not found",
+          "data": {"engine_code": "hancom_fonts_missing"}}, "글꼴"),
+        ({"code": "capability_unavailable", "message": "pdftoppm binary not found on PATH",
+          "data": {"engine_code": "pdftoppm_not_found"}}, "pdftoppm"),
+        ({"code": "capability_unavailable", "message": "fontTools package is required",
+          "data": {"engine_code": "missing_dependency"}}, "외부 도구"),
+        ({"code": "capability_unavailable", "message": "equation helper missing",
+          "data": {"engine_code": "eqn_not_found"}}, "수식"),
+        ({"code": "capability_unavailable", "message": "node rhwp bridge unavailable",
+          "data": {"engine_code": "node_rhwp_unavailable"}}, "Node.js"),
+        ({"code": "capability_unavailable", "message": "engine unavailable for this feature",
+          "data": {"engine_code": "unavailable"}}, "엔진"),
+        ({"code": "engine_unavailable", "message": "unexpected JSON from kit_api",
+          "data": {"engine_code": "engine_protocol"}}, "통신 형식"),
+        # Archive failure patterns from rt_doc._Zip
+        ({"code": "invalid_params",
+          "message": "doc.hwpx is not a readable .hwpx (a truncated member)",
+          "data": {"engine_code": "bad_input"}}, "잘려"),
+        ({"code": "invalid_params",
+          "message": "member Contents/section0.xml is damaged (size or CRC)",
+          "data": {"engine_code": "bad_input"}}, "손상"),
+        ({"code": "invalid_params",
+          "message": "doc.hwpx is not a readable .hwpx (encrypted members)",
+          "data": {"engine_code": "bad_input"}}, "암호"),
+        ({"code": "invalid_params",
+          "message": "doc.hwpx is not a readable .hwpx (multi-part or zip64 archives are not supported)",
+          "data": {"engine_code": "bad_input"}}, "Zip64"),
+        ({"code": "invalid_params",
+          "message": "doc.hwpx is a zip but not an HWPX package (no hwp mimetype)",
+          "data": {"engine_code": "bad_input"}}, "mimetype"),
+        ({"code": "invalid_params",
+          "message": "doc.hwpx is not a readable .hwpx (no zip directory)",
+          "data": {"engine_code": "bad_input"}}, "ZIP"),
+    ]
+    for err_dict, expected_substr in cases:
+        msg, hint = person_error(err_dict, "doc.hwpx")
+        assert expected_substr in msg, (err_dict, msg)
+        assert hint and hint.strip(), (err_dict, hint)
+
+
+def test_person_error_fallback_keeps_sanitized_one_line_detail():
+    from rt_cli_render import person_error
+
+    raw = "\x1b[31munexpected token\x1b[0m\nline two\u202e"
+    msg, hint = person_error({"code": "engine_refused", "message": raw,
+                              "data": {"engine_code": "unknown_xyz"}})
+    assert msg.startswith("문서를 처리하지 못했습니다.")
+    assert "unexpected token" in msg and "line two" in msg
+    assert "\x1b" not in msg and "\n" not in msg and "\u202e" not in msg
+    assert hint is None
+
+
+def test_cli_open_help_shows_debug_flag_and_fallback_hints_debug(env, monkeypatch):
+    code, out, errs = _cli(["open", "--help"], monkeypatch)
+    assert code == 0, errs
+    assert "--debug" in out
+    debug_line = next(line for line in out.splitlines() if line.lstrip().startswith("--debug"))
+    assert any("\uac00" <= ch <= "\ud7a3" for ch in debug_line), debug_line
+
+    # Unmapped fallback error prints sanitized detail and a --debug hint (without traceback)
+    term = rt_cli_product.Term(stream=io.StringIO(), color=False, columns=100, interactive=False)
+    envelope = {"ok": False, "error": {
+        "code": "engine_refused",
+        "message": "raw engine failure: bad stream",
+        "retryable": False,
+        "data": {"engine_code": "stream_corrupt"},
+    }}
+    buf = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", buf)
+    args = type("Args", (), {"json": False, "debug": False, "path": "a.hwpx"})()
+    rc = rt_cli_product._emit(term, args, "open", envelope)
+    rendered = buf.getvalue()
+    assert rc == rt_tools.ERROR_EXIT["engine_refused"]
+    assert "raw engine failure: bad stream" in rendered
+    assert "--debug" in rendered
+    assert "Traceback" not in rendered
+

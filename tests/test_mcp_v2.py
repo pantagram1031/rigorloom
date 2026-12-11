@@ -1715,3 +1715,72 @@ def test_installed_wheel_serves_guide_instructions_and_preview_without_pymupdf(
         proc.kill()
         raise
     assert proc.finish() == 0
+
+
+def test_agent_error_replaces_cli_hints_with_mcp_safe_recovery_text():
+    out = rt_mcp.agent_error({
+        "code": "capability_unavailable",
+        "message": "Hancom fonts (HCR Batang) not found",
+        "retryable": False,
+        "data": {"engine_code": "hancom_fonts_missing"},
+    })
+    assert "글꼴" in out["message"]
+    assert out.get("hint") and "rigorloom " not in out["hint"]
+    assert out["data"]["engine_code"] == "hancom_fonts_missing"
+    assert out["data"]["detail"] == "Hancom fonts (HCR Batang) not found"
+
+    hwp = rt_mcp.agent_error({
+        "code": "capability_unavailable",
+        "message": ".hwp files need the HWP engine; only .hwpx is supported without it",
+        "retryable": False,
+    })
+    assert hwp.get("hint") and "rigorloom " not in hwp["hint"]
+
+
+def test_mcp_refusal_includes_engine_code_detail_and_retryable_in_text(env):
+    s = env.session()
+    try:
+        server = s.server
+        # Unmapped engine failure: Korean summary + data.detail + engine_code in content[0].text
+        unmapped = server._refusal({
+            "code": "engine_refused",
+            "message": "unexpected parser failure\x1b[31m at section0\x1b[0m",
+            "retryable": False,
+            "data": {"engine_code": "weird_parser_err"},
+        })
+        assert unmapped["isError"] is True
+        text = unmapped["content"][0]["text"]
+        assert "문서를 처리하지 못했습니다." in text
+        assert "unexpected parser failure" in text
+        assert "engine_code=weird_parser_err" in text
+        assert "retryable=false" in text
+        assert "\x1b" not in text
+
+        # Mapped retryable busy error: Korean summary + hint + engine_code + detail + retryable=true
+        busy = server._refusal({
+            "code": "draft_busy",
+            "message": "another writer is saving report.hwpx; retry in a moment",
+            "retryable": True,
+            "data": {"engine_code": "busy"},
+        })
+        busy_text = busy["content"][0]["text"]
+        assert "저장하고 있습니다" in busy_text
+        assert "잠시 뒤 다시 실행하세요" in busy_text
+        assert "engine_code=busy" in busy_text
+        assert "detail=another writer is saving report.hwpx; retry in a moment" in busy_text
+        assert "retryable=true" in busy_text
+
+        # Mapped engine capability error: MCP-safe hint (no CLI command) + engine_code + detail
+        fonts = server._refusal({
+            "code": "capability_unavailable",
+            "message": "Hancom fonts missing on host",
+            "retryable": False,
+            "data": {"engine_code": "hancom_fonts_missing"},
+        })
+        fonts_text = fonts["content"][0]["text"]
+        assert "글꼴" in fonts_text
+        assert "rigorloom " not in fonts_text
+        assert "engine_code=hancom_fonts_missing" in fonts_text
+        assert "detail=Hancom fonts missing on host" in fonts_text
+    finally:
+        s.close()
