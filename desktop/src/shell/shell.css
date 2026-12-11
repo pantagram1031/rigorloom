@@ -751,6 +751,11 @@
   user-select: text;
 }
 
+.sh-start-detail {
+  flex-basis: 100%;
+  margin-top: 4px;
+}
+
 .sh-start-actions {
   display: flex;
   gap: 8px;

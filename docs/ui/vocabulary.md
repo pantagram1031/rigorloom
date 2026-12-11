@@ -218,6 +218,9 @@
 | `confirmation_binding_mismatch` | 다른 제안의 승인 확인이라 기록하지 않았습니다. 다시 승인해야 합니다. | The approval confirmation belongs to another proposal, so nothing was recorded. Approve again. |
 | `invalid_queue_ops` | 형식이 맞지 않는 변경이 섞여 있어 제안하지 않았습니다. | Some changes are malformed, so nothing was proposed. |
 | `undo_conflict` | 되돌리기 제안을 만들지 않았습니다. 이후 수정본에서 같은 자리를 다시 고쳐서, 되돌리면 그 변경이 지워집니다. | No undo proposal was created. A later revision changed the same place, and undoing would erase that change. |
+| `root_unusable` | 작업 폴더를 준비할 수 없습니다. 폴더 권한과 경로를 확인한 뒤 다시 시도해 주세요. | Could not prepare the working folder. Check folder permissions and path, then try again. |
+| `sidecar_missing` | 문서 엔진을 찾을 수 없습니다. 엔진을 설치한 뒤 다시 시도해 주세요. | Could not find the document engine. Install the engine and try again. |
+| `sidecar_spawn_failed` | 문서 엔진을 시작하지 못했습니다. 자세히에서 원인을 확인한 뒤 다시 시도해 주세요. | Could not start the document engine. See details for the cause, then try again. |
 
 ## 5. 화면 일반 문구 (`VOCABULARY`)
 

@@ -57,6 +57,7 @@ export const S = defineStrings("shell", {
     en: "The document engine is missing. Install it to open documents.",
   },
   shell_start_engine_help: { ko: "설치 방법", en: "How to install" },
+  shell_start_engine_retry: { ko: "다시 시도", en: "Retry" },
   shell_recent_pending: { ko: "변경 {0}건 대기", en: "{0} changes pending" },
   shell_recent_revision: { ko: "수정본 {0}", en: "Revision {0}" },
   shell_recent_original: { ko: "원본", en: "Original" },

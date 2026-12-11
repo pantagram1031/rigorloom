@@ -467,6 +467,18 @@ export const ERROR_CODE_VOCAB = {
     ko: "되돌리기 제안을 만들지 않았습니다. 이후 수정본에서 같은 자리를 다시 고쳐서, 되돌리면 그 변경이 지워집니다.",
     en: "No undo proposal was created. A later revision changed the same place, and undoing would erase that change.",
   },
+  root_unusable: {
+    ko: "작업 폴더를 준비할 수 없습니다. 폴더 권한과 경로를 확인한 뒤 다시 시도해 주세요.",
+    en: "Could not prepare the working folder. Check folder permissions and path, then try again.",
+  },
+  sidecar_missing: {
+    ko: "문서 엔진을 찾을 수 없습니다. 엔진을 설치한 뒤 다시 시도해 주세요.",
+    en: "Could not find the document engine. Install the engine and try again.",
+  },
+  sidecar_spawn_failed: {
+    ko: "문서 엔진을 시작하지 못했습니다. 자세히에서 원인을 확인한 뒤 다시 시도해 주세요.",
+    en: "Could not start the document engine. See details for the cause, then try again.",
+  },
 } as const satisfies Record<string, VocabEntry>;
 
 export const VOCABULARY = {
