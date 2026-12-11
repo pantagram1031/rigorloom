@@ -23,7 +23,7 @@ sys.path.insert(0, str(HERE))
 from cli_io import utf8_stdio  # noqa: E402
 from build_report import parse_build_yaml  # noqa: E402
 from form_inspect import (  # noqa: E402
-    _charpr_defs, _fontfaces, _paraprops, _paragraphs, font_face, NS,
+    _charpr_defs, _fontfaces, _paraprops, _paragraphs, font_face,
     P_TAG_RE, RUN_TAG_RE, T_RE, _attr, _align_map, analyze as form_analyze,
 )
 

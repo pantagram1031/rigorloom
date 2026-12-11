@@ -22,7 +22,6 @@ from __future__ import annotations
 import queue
 import sys
 import threading
-import time
 import traceback
 import uuid
 from pathlib import Path

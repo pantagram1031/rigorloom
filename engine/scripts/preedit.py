@@ -122,7 +122,7 @@ CHARPROPERTIES_RE = re.compile(r'<' + NS + r':charProperties\b[^>]*>')
 # 문단 파서·개체 태그 집합은 tidy_hwpx의 검증된 구현을 재사용한다
 # (스택 기반 top-level 판정 — 표 셀 안 문단은 top-level이 아니므로
 # 삭제 후보에서 구조적으로 제외된다 = sim의 in_tbl 배제와 동등).
-from tidy_hwpx import OBJECT_TAG_RE, _find_paragraphs, _para_text  # noqa: E402
+from tidy_hwpx import OBJECT_TAG_RE, _find_paragraphs  # noqa: E402
 from hwpx_tables import find_cell, scan_tables  # noqa: E402
 # T30 어휘(script/scale/offset 프로파일·본문 baseline·차이 판정)는
 # form_inspect(사전 점검)·visual_verify(사후 검출)와 **같은 모듈**을 쓴다.

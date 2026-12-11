@@ -36,7 +36,6 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rt_codes import (  # noqa: E402
-    MAX_EVENTS_PER_POLL as MAX_EVENTS_PER_POLL_DEFAULT,
     MAX_REGION_BYTES,
     MAX_SOURCE_BYTES,
     MAX_ZIP_COMPRESSION_RATIO,
