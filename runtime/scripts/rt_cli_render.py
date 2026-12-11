@@ -92,10 +92,46 @@ _DOC_ERRORS = {
                         "아무것도 바꾸지 않았으니 read로 해당 주소의 내용을 확인한 뒤 편집 요청을 다시 보내세요."),
     "page_out_of_range": ("문서에 없는 쪽입니다.", "open 결과에서 쪽 수를 확인하세요."),
     "locked": ("다른 프로그램에서 이 파일을 열어 두었습니다.", "파일을 열어 둔 프로그램에서 닫은 뒤 다시 실행하세요."),
+    "draft_busy": ("다른 작업이 이 문서를 저장하고 있습니다.", "잠시 뒤 다시 실행하세요."),
     "source_rejected": ("이 파일은 문서로 열 수 없습니다.", "hwpx 또는 docx 파일을 지정하세요."),
     "invalid_params": ("입력이 맞지 않습니다.", None),
     "engine_refused": ("문서를 처리하지 못했습니다.", None),
     "conflict": ("한 번에 보낸 작업 중 둘 이상이 같은 위치를 지정했습니다.", "작업을 나눠서 차례로 보내세요."),
+}
+_ENGINE_CODE_ERRORS: dict[str, tuple[str, str]] = {
+    "busy": ("다른 작업이 이 문서를 저장하고 있습니다.", "잠시 뒤 다시 실행하세요."),
+    "hancom_fonts_missing": (
+        "한글 기본 글꼴(함초롬바탕·함초롬돋움)이 설치되어 있지 않습니다.",
+        "한글 글꼴을 설치하거나 엔진 상태를 확인하세요: rigorloom doctor",
+    ),
+    "pdftoppm_not_found": (
+        "쪽 미리보기에 필요한 pdftoppm 도구를 찾을 수 없습니다.",
+        "poppler(pdftoppm)를 설치하거나 상태를 확인하세요: rigorloom doctor",
+    ),
+    "missing_dependency": (
+        "이 작업에 필요한 외부 도구나 패키지가 설치되어 있지 않습니다.",
+        "필수 패키지를 설치하고 상태를 확인하세요: rigorloom doctor",
+    ),
+    "eqn_not_found": (
+        "수식 렌더링에 필요한 도구나 글꼴(HancomEQN)이 없습니다.",
+        "수식 글꼴·도구를 설치하고 상태를 확인하세요: rigorloom doctor",
+    ),
+    "node_rhwp_unavailable": (
+        "렌더링에 필요한 Node.js(rhwp) 환경을 사용할 수 없습니다.",
+        "Node.js 환경을 확인하세요: rigorloom doctor",
+    ),
+    "unavailable": (
+        "이 기능을 실행할 수 있는 환경이나 엔진이 준비되지 않았습니다.",
+        "엔진 상태 확인: rigorloom doctor",
+    ),
+    "engine_protocol": (
+        "한글 엔진과의 통신 형식이 맞지 않습니다.",
+        "설치된 엔진 버전을 확인하세요: rigorloom doctor",
+    ),
+    "engine_timeout": (
+        "한글 엔진이 제한 시간 안에 응답하지 않았습니다.",
+        "잠시 뒤 다시 실행하세요.",
+    ),
 }
 _HANGUL = re.compile(r"[\uac00-\ud7a3]")
 #: rt_doc's conflict: "ops 0 (insert_after) and 1 (delete) both change p6; ..."
@@ -112,6 +148,68 @@ _NAMES = re.compile(_QUOTED.pattern + r"|\([^()]*\)|\S*[/\\]\S*"
 def korean_sentence(message: str) -> bool:
     """Is the message itself Korean, apart from the names it quotes?"""
     return bool(_HANGUL.search(_NAMES.sub(" ", message)))
+
+
+def _sanitize_detail(message: str, limit: int = 200) -> str:
+    """A single-line sanitized diagnostic snippet for fallback errors."""
+    cleaned = " ".join(safe_text(message).split())
+    return truncate(cleaned, limit) if cleaned else ""
+
+
+def _archive_error(low: str) -> tuple[str, str] | None:
+    """Localize rt_doc._Zip archive failure messages into Korean with recovery hints."""
+    if "truncated" in low:
+        return (
+            "문서 파일이 중간에 잘려 있어 열 수 없습니다.",
+            "원본 파일을 다시 내려받거나 한컴오피스에서 다시 저장한 뒤 시도하세요.",
+        )
+    if ("size or crc" in low or "does not decompress" in low
+            or "damaged zip directory" in low or "damaged member header" in low):
+        return (
+            "문서 파일 내부 데이터가 손상되어 열 수 없습니다(CRC 또는 압축 오류).",
+            "원본 파일을 확인하거나 한컴오피스에서 복구·다시 저장한 뒤 시도하세요.",
+        )
+    if "encrypted" in low:
+        return (
+            "암호로 보호된 문서는 열 수 없습니다.",
+            "한컴오피스에서 문서 암호를 해제하고 다시 저장한 뒤 시도하세요.",
+        )
+    if "zip64" in low or "multi-part" in low:
+        return (
+            "분할 압축 또는 Zip64 형식의 .hwpx 파일은 지원하지 않습니다.",
+            "한컴오피스에서 일반 .hwpx 형식으로 다시 저장해 주세요.",
+        )
+    if "no hwp mimetype" in low or "no contents/section" in low:
+        return (
+            "ZIP 파일이지만 올바른 .hwpx 문서 형식이 아닙니다(mimetype 또는 본문 누락).",
+            "파일 형식을 확인하고 한컴오피스에서 .hwpx로 다시 저장해 주세요.",
+        )
+    if "no zip directory" in low:
+        return (
+            "올바른 .hwpx(ZIP) 파일이 아니거나 파일 끝이 손상되었습니다.",
+            "파일 형식을 확인하거나 원본 문서를 다시 저장해 주세요.",
+        )
+    if "too large when unpacked" in low:
+        return (
+            "압축을 풀었을 때 문서 크기가 허용 한도를 초과합니다.",
+            "큰 그림을 줄이거나 문서를 나눠서 다시 저장해 주세요.",
+        )
+    if "too many zip members" in low:
+        return (
+            "문서 파일 내부 항목 수가 허용 한도를 초과합니다.",
+            "불필요한 첨부 요소를 줄여 다시 저장해 주세요.",
+        )
+    if "two members named" in low:
+        return (
+            "문서 파일 안에 같은 이름의 내부 항목이 중복되어 있어 열 수 없습니다.",
+            "한컴오피스에서 문서를 열어 다시 저장해 주세요.",
+        )
+    if "uses compression method" in low:
+        return (
+            "지원하지 않는 ZIP 압축 방식으로 저장된 문서입니다.",
+            "한컴오피스에서 표준 .hwpx 형식으로 다시 저장해 주세요.",
+        )
+    return None
 
 
 def person_error(err: dict, path: str | None = None) -> tuple[str, str | None]:
@@ -140,20 +238,37 @@ def person_error(err: dict, path: str | None = None) -> tuple[str, str | None]:
         return (f"이 문서의 문단 주소는 p0부터 p{span.group(2)}까지입니다"
                 f"{' (' + err['at'] + ' 없음)' if err.get('at') else ''}.",
                 f"마지막 문단: rigorloom read {name} --at p{span.group(2)}")
-    base, default_hint = _DOC_ERRORS.get(err.get("code", ""), ("문서를 처리하지 못했습니다.", None))
+    code = err.get("code", "")
+    data = err.get("data") if isinstance(err.get("data"), dict) else {}
+    engine_code = data.get("engine_code") or err.get("engine_code")
+    matched_specific = False
+    archive = _archive_error(low)
+    if archive is not None:
+        base, default_hint = archive
+        matched_specific = True
+    elif isinstance(engine_code, str) and engine_code in _ENGINE_CODE_ERRORS:
+        base, default_hint = _ENGINE_CODE_ERRORS[engine_code]
+        matched_specific = True
+    else:
+        base, default_hint = _DOC_ERRORS.get(code, ("문서를 처리하지 못했습니다.", None))
     span = err.get("range")
-    if err.get("code") == "bad_address" and isinstance(span, list) and len(span) == 2:
+    if code == "bad_address" and isinstance(span, list) and len(span) == 2:
         # A page or offset past the end (doc-core-api ruling 2026-11-19): say the range.
         if str(err.get("at") or "").startswith("page:"):
             base, default_hint = "문서에 없는 쪽입니다.", f"{span[0]}쪽부터 {span[1]}쪽까지 있습니다."
         else:
             base, default_hint = "범위를 벗어난 위치입니다.", f"위치는 {span[0]}부터 {span[1]}까지 지정할 수 있습니다."
         hint = None
-    if err.get("at") and err.get("code") in ("bad_address", "not_found", "expect_mismatch"):
+        matched_specific = True
+    if err.get("at") and code in ("bad_address", "not_found", "expect_mismatch"):
         base = f"{err['at']}: {base}"
-    if err.get("code") == "expect_mismatch" and err.get("found_at"):
+    if code == "expect_mismatch" and err.get("found_at"):
         # The document did not change since it was read (that is `stale`): the address was off.
         hint, default_hint = None, f"예상한 문구는 {err['found_at']}에 있습니다. 그 칸을 바꾸려면 주소를 고쳐 다시 보내세요."
+    if not matched_specific and (code in ("engine_refused", "invalid_params") or code not in _DOC_ERRORS):
+        detail = _sanitize_detail(message)
+        if detail:
+            base = f"{base} ({detail})"
     if hint and not _HANGUL.search(_QUOTED.sub("", hint)):
         hint = None
     return base, hint or default_hint
