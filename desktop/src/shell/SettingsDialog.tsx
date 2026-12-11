@@ -12,7 +12,7 @@ import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
 import { hasUnsavedWorkForReload, useWorkspace } from "../store";
 import { openV1 } from "./bindings";
-import { Btn } from "./parts";
+import { Btn, Segmented } from "./parts";
 import { setShell, useShell, type SettingsSection } from "./shellState";
 import { Slot, useSlotsVersion } from "./Slot";
 import { slotEntries, slotNames, type SlotName } from "./slots";
@@ -23,6 +23,7 @@ function sectionLabel(name: SlotName, lang: "ko" | "en"): string {
   const title = slotEntries(name)[0]?.title?.(lang);
   if (title) return title;
   if (name === "settings:agent") return S.t("shell_settings_agent", lang);
+  if (name === "settings:developer") return S.t("shell_settings_dev", lang);
   return S.t("shell_settings_title", lang);
 }
 
@@ -105,38 +106,6 @@ function SettingsBody() {
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-function Segmented<T extends string>({
-  value,
-  options,
-  onChange,
-  label,
-  testId,
-}: {
-  value: T;
-  options: Array<{ value: T; label: string }>;
-  onChange: (v: T) => void;
-  label: string;
-  testId: string;
-}) {
-  return (
-    <div className="sh-seg" role="radiogroup" aria-label={label} data-testid={testId}>
-      {options.map((o) => (
-        <button
-          type="button"
-          key={o.value}
-          role="radio"
-          aria-checked={value === o.value}
-          className="sh-seg-item"
-          data-testid={`${testId}-${o.value}`}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
     </div>
   );
 }

@@ -2,7 +2,6 @@ import "./panel.css";
 
 import { createElement } from "react";
 
-import { AgentConnectionSettings } from "../components/OperatorAgentModal";
 import { S } from "../i18n/v2/shell";
 import { canDecide } from "../model/changes";
 import { showRightTab } from "../shell/bindings";
@@ -11,6 +10,8 @@ import { bindKey } from "../shell/keymap";
 import { defineContext, overlayOpen } from "../shell/keys";
 import { activeTabSessionId, getShell } from "../shell/shellState";
 import { registerSlot, type SlotProps } from "../shell/slots";
+import { AgentSettingsSection } from "./AgentSettingsSection";
+import { DeveloperSettingsSection } from "./DeveloperSettingsSection";
 import {
   acceptAll,
   decide,
@@ -62,7 +63,18 @@ const RightPanelSlot = ({ sessionId }: SlotProps) =>
 
 registerSlot("rightPanel", RightPanelSlot, { owner: "panel" });
 registerSlot("narrowSheet", RightPanelSlot, { owner: "panel" });
-registerSlot("settings:agent", AgentConnectionSettings, { owner: "panel", title: (lang) => S.t("shell_settings_agent", lang) });
+registerSlot("settings:agent", AgentSettingsSection, {
+  owner: "panel",
+  order: 10,
+  title: (lang) => S.t("shell_settings_agent", lang),
+});
+if (import.meta.env.DEV) {
+  registerSlot("settings:developer", DeveloperSettingsSection, {
+    owner: "panel",
+    order: 200,
+    title: (lang) => S.t("shell_settings_dev", lang),
+  });
+}
 defineContext("review", reviewing);
 defineContext("sheet", inPanelOverlay);
 

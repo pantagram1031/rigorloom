@@ -314,16 +314,23 @@ def test_narrow_settings_dialog_is_touch_sized_and_keeps_its_buttons(tmp_path: P
                     box = el.bounding_box()
                     assert box is not None and box["height"] >= 43.5, (sel, box)
 
-            # The agent section's select is touch-sized and styled like the
-            # fields, not a bare native box in another font (T286).
+            # The native v2 agent section's inputs and segmented controls are
+            # touch-sized, font-matched, and omit dev/mock internals in prod.
             page.get_by_test_id("settings-nav-settings-agent").click()
-            scenario = page.get_by_test_id("mock-scenario")
-            scenario_box = scenario.bounding_box()
-            assert scenario_box is not None and scenario_box["height"] >= 43.5, scenario_box
-            fonts = scenario.evaluate(
-                "el => [getComputedStyle(el).fontFamily, getComputedStyle(el.closest('.field')).fontFamily]"
+            assert dialog.get_by_test_id("settings-nav-settings-developer").count() == 0
+            assert dialog.get_by_test_id("provider-mock").count() == 0
+            assert dialog.get_by_test_id("mock-scenario").count() == 0
+            assert dialog.get_by_test_id("capability-table").count() == 0
+            assert dialog.get_by_test_id("settings-config").count() == 0
+            model_input = page.get_by_test_id("agent-model")
+            model_box = model_input.bounding_box()
+            assert model_box is not None and model_box["height"] >= 43.5, model_box
+            fonts = model_input.evaluate(
+                "el => [getComputedStyle(el).fontFamily, getComputedStyle(el.closest('.sh-dialog')).fontFamily]"
             )
             assert fonts[0] == fonts[1], fonts
+            agent_content = dialog.locator(".sh-settings-content")
+            assert agent_content.evaluate("el => el.scrollWidth <= el.clientWidth"), "agent settings scrolls sideways"
 
             # A long work folder path shortens; 폴더 바꾸기 stays inside the dialog.
             page.get_by_test_id("settings-nav-folders").click()

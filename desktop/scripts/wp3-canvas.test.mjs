@@ -31,7 +31,8 @@ function loadTsModule(relPath, stubs = {}) {
     if (/(^|\/)runColors(?:\.ts)?$/.test(id)) return loadTsModule("src/model/runColors.ts");
     return require(id);
   };
-  vm.runInThisContext(`(function(exports, require, module) {\n${outputText}\n})`)(
+  const cjsText = outputText.replace(/\bimport\.meta\.env\.DEV\b/g, "false");
+  vm.runInThisContext(`(function(exports, require, module) {\n${cjsText}\n})`)(
     module.exports,
     req,
     module,
@@ -966,7 +967,8 @@ test("canvas and the mounted panel never own the same review key", () => {
     loadTsModule("src/panel/register.ts", {
       "./panel.css": {},
       react: React,
-      "../components/OperatorAgentModal": {},
+      "./AgentSettingsSection": { AgentSettingsSection: () => null },
+      "./DeveloperSettingsSection": { DeveloperSettingsSection: () => null },
       "../i18n/v2/shell": {},
       "../model/changes": changeModel,
       "../shell/bindings": bindings,
