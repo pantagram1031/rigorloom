@@ -78,6 +78,7 @@ export default function App() {
   const phase = useWorkspace((s) => s.phase);
   const phaseNote = useWorkspace((s) => s.phaseNote);
   const fatal = useWorkspace((s) => s.fatal);
+  const engine = useWorkspace((s) => engineState(s));
   const entranceDone = useWorkspace((s) => s.entranceDone);
   const holdEntrance = useWorkspace((s) => s.holdEntrance);
   const lastCommit = useWorkspace((s) => s.lastCommit);
@@ -175,7 +176,7 @@ export default function App() {
     };
   }, []);
 
-  if (phase === "failed" && fatal && engineState(getState()) !== "missing") {
+  if (phase === "failed" && fatal && engine !== "missing") {
     return <Fatal code={fatal.code} message={fatal.message} onRetry={() => void boot()} />;
   }
 

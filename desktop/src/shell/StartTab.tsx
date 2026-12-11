@@ -6,7 +6,9 @@
 import { useMemo, useState } from "react";
 
 import { useKeyHint } from "./keys";
+import { boot } from "../actions";
 import { Mark } from "../brand";
+import { DetailDisclosure } from "../components/DetailDisclosure";
 import { S } from "../i18n/v2/shell";
 import { useWorkspace } from "../store";
 import type { CorpusFileEntry, Recent } from "../types";
@@ -23,6 +25,7 @@ export function StartTab() {
   const corpus = useWorkspace((s) => s.corpusFiles);
   const capabilities = useWorkspace((s) => s.capabilities);
   const engine = useWorkspace((s) => engineState(s));
+  const fatal = useWorkspace((s) => s.fatal);
   const missing = engine === "missing";
   const [query, setQuery] = useState("");
   const openFileKey = useKeyHint("shell.openFile")?.join("+");
@@ -54,7 +57,24 @@ export function StartTab() {
             <button type="button" className="sh-link" aria-expanded={help} onClick={() => setHelp((v) => !v)}>
               {S.t("shell_start_engine_help", lang)}
             </button>
-            {help ? <code className="sh-mono sh-start-cmd">rigorloom install</code> : null}
+            <button type="button" className="sh-link" data-testid="start-engine-retry" onClick={() => void boot()}>
+              {S.t("shell_start_engine_retry", lang)}
+            </button>
+            {help ? (
+              <code className="sh-mono sh-start-cmd">
+                rigorloom install --engine-root &lt;dir&gt; --bundles-dir &lt;dir&gt;
+              </code>
+            ) : null}
+            {fatal ? (
+              <div className="sh-start-detail">
+                <DetailDisclosure>
+                  <div>
+                    {fatal.code}
+                    {fatal.message ? ` · ${fatal.message}` : ""}
+                  </div>
+                </DetailDisclosure>
+              </div>
+            ) : null}
           </div>
         ) : null}
 

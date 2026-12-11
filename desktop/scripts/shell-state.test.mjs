@@ -274,4 +274,85 @@ test("narrowSheetExpanded defaults to false and resets on sheet close or tab swi
   sh._resetShellForTest();
 });
 
+test("engineState classifies missing-engine vs non-missing failed and healthy states", async () => {
+  const { readFileSync } = await import("node:fs");
+  const vm = await import("node:vm");
+  const ts = (await import("typescript")).default;
+  const { S } = await import("../src/i18n/v2/shell.ts");
+  const names = await import("../src/shell/names.ts");
+  const counts = await import("../src/shell/counts.ts");
+  const { errorCodeMessage, t } = await import("../src/i18n/vocabulary.ts");
+
+  const source = readFileSync(new URL("../src/shell/docInfo.ts", import.meta.url), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+  });
+  const mod = { exports: {} };
+  const stubs = {
+    "../workspace/openHelpers.ts": { getSessionDisplayTitle: () => "", pathParentFolder: () => "" },
+    "../i18n/v2/shell.ts": { S },
+    "./names.ts": names,
+    "./counts.ts": counts,
+  };
+  const req = (id) => {
+    if (id in stubs) return stubs[id];
+    throw new Error(`Unexpected import ${id} in docInfo.ts`);
+  };
+  vm.runInThisContext(`(function(exports, require, module) {\n${outputText}\n})`)(mod.exports, req, mod);
+  const { engineState } = mod.exports;
+  const s = store.getState();
+
+  assert.equal(
+    engineState({ ...s, phase: "failed", fatal: { code: "sidecar_missing", message: "missing" } }),
+    "missing",
+  );
+  assert.equal(
+    engineState({ ...s, phase: "failed", fatal: { code: "root_unusable", message: "cannot create root" } }),
+    "stopped",
+  );
+  assert.equal(
+    engineState({ ...s, phase: "failed", fatal: { code: "sidecar_spawn_failed", message: "spawn error" } }),
+    "stopped",
+  );
+  assert.equal(
+    engineState({ ...s, phase: "failed", fatal: { code: "spawn_failed", message: "spawn error" } }),
+    "stopped",
+  );
+  assert.equal(
+    engineState({ ...s, phase: "failed", fatal: { code: "not_initialized", message: "handshake failed" } }),
+    "stopped",
+  );
+  assert.equal(
+    engineState({ ...s, phase: "failed", fatal: null }),
+    "stopped",
+  );
+  assert.equal(
+    engineState({ ...s, phase: "starting", fatal: null }),
+    "checking",
+  );
+  assert.equal(
+    engineState({ ...s, phase: "idle", fatal: null }),
+    "checking",
+  );
+  assert.equal(
+    engineState({ ...s, phase: "ready", fatal: null, status: { running: true, pid: 1, root: "/tmp" } }),
+    "ready",
+  );
+  assert.equal(
+    engineState({ ...s, phase: "ready", fatal: null, status: { running: false, pid: null, root: "/tmp" } }),
+    "stopped",
+  );
+
+  for (const code of ["root_unusable", "sidecar_missing", "sidecar_spawn_failed"]) {
+    for (const lang of ["ko", "en"]) {
+      assert.notEqual(errorCodeMessage(code, lang), t("fallback_unknown_error", lang), `${code} (${lang})`);
+    }
+  }
+});
+
+
 

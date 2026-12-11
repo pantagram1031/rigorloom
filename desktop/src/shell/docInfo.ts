@@ -34,16 +34,15 @@ const MISSING_CODES = new Set([
   "runtime_missing",
   "engine_missing",
   "engine_not_found",
+  "sidecar_missing",
   "sidecar_not_found",
-  "spawn_failed",
   "python_not_found",
-  "sidecar_spawn_failed",
 ]);
 
 export function engineState(s: WorkspaceState): EngineState {
   if (s.fatal && MISSING_CODES.has(s.fatal.code)) return "missing";
   if (s.phase === "starting" || s.phase === "idle") return "checking";
-  if (s.phase === "failed") return "missing";
+  if (s.phase === "failed") return "stopped";
   if (s.status && !s.status.running) return "stopped";
   return "ready";
 }
