@@ -168,7 +168,12 @@ class TestDeclaration:
         assert row["wants"] == ["baseline"]
         source = (_MODULE_ROOT / "scripts" / "check_grant.py").read_text(
             encoding="utf-8")
-        assert '"--baseline"' in source
+        shared = (
+            _MODULE_ROOT.parents[1] / "pipeline" / "scripts" / "checker_base.py"
+        ).read_text(encoding="utf-8")
+        assert '"--baseline"' in source or (
+            "add_common_form_args" in source and '"--baseline"' in shared
+        )
 
     def test_the_declaration_matches_what_a_baseline_actually_changes(
             self, tmp_path):
@@ -283,14 +288,17 @@ class TestDeclaration:
         can neither grow past the code nor fall behind it."""
         source = (_MODULE_ROOT / "scripts" / "check_grant.py").read_text(
             encoding="utf-8")
-        body = source.split("_WS_RE = re.compile", 1)[1]
+        shared = (
+            _MODULE_ROOT.parents[1] / "pipeline" / "scripts" / "checker_base.py"
+        ).read_text(encoding="utf-8")
+        body = source.split("class GrantError", 1)[1]
         emitted = set(re.findall(r'_finding\(\s*\n?\s*"([a-z_]+)"', body))
         emitted |= set(re.findall(r'"rule": "([a-z_]+)"', body))
         emitted |= set(re.findall(r'\("([a-z_]+)",\s*"[a-z_]+_re"', body))
         assert emitted, "no rule literals found — the scan proves nothing"
         assert emitted <= set(cg.RULES), sorted(emitted - set(cg.RULES))
         for code in cg.RULES:
-            assert code in body, code
+            assert code in body or code in shared, code
 
     def test_every_declared_rule_is_reachable_from_a_shipped_fixture(self,
                                                                     tmp_path):

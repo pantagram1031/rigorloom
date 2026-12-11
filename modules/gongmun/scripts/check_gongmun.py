@@ -66,16 +66,23 @@ for _dir in (CORE_SCRIPTS_DIR, ENGINE_SCRIPTS_DIR, SCRIPTS_DIR):
         sys.path.insert(0, str(_dir))
 
 from checker_base import (  # noqa: E402
-    _utf8_stdio,
+    add_common_form_args,
+    build_form_verdict,
     cli_main,
+    contains_term as _contains,
+    dedupe_items as _dedupe,
     exit_code,
+    extract_terms as _terms,
+    iter_hwpx_sections,
+    load_json_object,
+    make_finding as _finding,
+    normalize_ws as _normalize,
+    preflight_hwpx_artifact,
     resolve_state,
+    squeeze_ws as _squeeze,
     usage_error,
-    verdict_skeleton,
 )
-import check_residue  # noqa: E402  (core: render-critical XML validation)
-import form_inspect  # noqa: E402  (core engine: paragraph/cell scanners)
-from hwpx_tables import attr as tbl_attr, scan_tables  # noqa: E402
+import form_inspect  # noqa: E402  (core engine: borderFill/attr scanners)
 
 CHECKER = "check_gongmun"
 VOCABULARY_SCHEMA = "rigorloom-gongmun-vocabulary/v1"
@@ -87,10 +94,6 @@ DEFAULT_PACK = (MODULE_ROOT / "references" / "preference_packs" / "defaults"
 MODES = ("auto", "blank", "draft", "final")
 STATE_BLANK, STATE_DRAFT, STATE_FINAL = "blank", "draft", "final"
 
-_WS_RE = re.compile(r"\s+")
-_SECTION_MEMBER_RE = re.compile(r"^Contents/section\d*\.xml$", re.IGNORECASE)
-_HEADER_MEMBER = "Contents/header.xml"
-
 
 class GongmunError(Exception):
     """Usage-level refusal (exit 2)."""
@@ -100,15 +103,7 @@ class GongmunError(Exception):
 # vocabulary + pack
 # --------------------------------------------------------------------------- #
 def _load_json(path: Path, label: str) -> dict:
-    try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise GongmunError(f"{label} not found: {path}")
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise GongmunError(f"{label} unreadable: {exc}")
-    if not isinstance(payload, dict):
-        raise GongmunError(f"{label} must be a JSON object: {path}")
-    return payload
+    return load_json_object(path, label, error_cls=GongmunError)
 
 
 def load_vocabulary(path: Path | str | None = None) -> dict:
@@ -153,18 +148,6 @@ def load_pack(path: Path | str | None) -> dict | None:
     return pack
 
 
-def _terms(vocabulary: dict, section: str, key: str) -> list[str]:
-    spec = vocabulary["sections"].get(section) or {}
-    value = spec.get(key) or []
-    if isinstance(value, str):
-        value = [value]
-    return [item for item in value if isinstance(item, str) and item.strip()]
-
-
-def _dedupe(items) -> list[str]:
-    return list(dict.fromkeys(item for item in items if item))
-
-
 def all_placeholders(vocabulary: dict) -> list[str]:
     """Every guide term the regulation says must be replaced by its content."""
     return _dedupe(term for section in vocabulary["sections"]
@@ -181,27 +164,6 @@ def keep_labels(vocabulary: dict) -> list[str]:
     return _dedupe(term for section in vocabulary["sections"]
                    for key in ("labels", "required_labels", "issue_labels")
                    for term in _terms(vocabulary, section, key))
-
-
-# --------------------------------------------------------------------------- #
-# whitespace-insensitive term matching
-# --------------------------------------------------------------------------- #
-def _normalize(text: str) -> str:
-    return _WS_RE.sub(" ", text or "").strip()
-
-
-def _squeeze(text: str) -> str:
-    """Drop every whitespace character.
-
-    The 별지서식 letter-spaces its own labels ("행 정 기 관 명", "( 제    목 )"),
-    so a plain substring test misses them. Every term comparison in this module
-    runs on squeezed text.
-    """
-    return _WS_RE.sub("", text or "")
-
-
-def _contains(text: str, term: str) -> bool:
-    return bool(term) and _squeeze(term) in _squeeze(text)
 
 
 # --------------------------------------------------------------------------- #
@@ -246,78 +208,35 @@ def document_model(path: Path) -> dict:
     """
     tables: list[dict] = []
     paragraphs: list[str] = []
-    with zipfile.ZipFile(path) as archive:
-        names = sorted(archive.namelist())
-        header_xml = ""
-        if _HEADER_MEMBER in names:
-            header_xml = archive.read(_HEADER_MEMBER).decode(
-                "utf-8", errors="replace")
-        borderfills = _borderfill_colors(header_xml)
-        index = 0
-        for name in names:
-            if not _SECTION_MEMBER_RE.match(name.replace("\\", "/")):
-                continue
-            xml = archive.read(name).decode("utf-8", errors="replace")
-            scanned = scan_tables(xml)
-            for table in scanned:
-                cells = []
-                for cell in table["cells"]:
-                    body = form_inspect._own_cell_body(xml, cell, scanned)
-                    texts = [para["text"]
-                             for para in form_inspect._paragraphs(body, {})]
-                    bfid = form_inspect._attr(cell["attrs"], "borderFillIDRef")
-                    cells.append({
-                        "addr": list(cell["addr"]) if cell["addr"] else None,
-                        "span": list(cell["span"]),
-                        "borderFillIDRef": bfid,
-                        "border_colors": borderfills.get(bfid or "", []),
-                        "paragraphs": texts,
-                        "text": _normalize(" ".join(texts)),
-                    })
-                tables.append({
-                    "index": index,
-                    "section": name,
-                    "depth": table["depth"],
-                    "rowCnt": _int_or_none(tbl_attr(table["attrs"], "rowCnt")),
-                    "colCnt": _int_or_none(tbl_attr(table["attrs"], "colCnt")),
-                    "cells": cells,
+    borderfills: dict[str, list[str]] | None = None
+    index = 0
+    for section in iter_hwpx_sections(path, unescape=False):
+        if borderfills is None:
+            borderfills = _borderfill_colors(section["header_xml"])
+        for table in section["tables"]:
+            cells = []
+            for cell in table["cells"]:
+                bfid = form_inspect._attr(cell["attrs"], "borderFillIDRef")
+                texts = cell["paragraphs"]
+                cells.append({
+                    "addr": cell["addr"],
+                    "span": cell["span"],
+                    "borderFillIDRef": bfid,
+                    "border_colors": borderfills.get(bfid or "", []),
+                    "paragraphs": texts,
+                    "text": _normalize(" ".join(texts)),
                 })
-                index += 1
-            paragraphs.extend(_own_top_level_texts(xml, scanned))
+            tables.append({
+                "index": index,
+                "section": table["section"],
+                "depth": table["depth"],
+                "rowCnt": table["rowCnt"],
+                "colCnt": table["colCnt"],
+                "cells": cells,
+            })
+            index += 1
+        paragraphs.extend(section["paragraphs"])
     return {"tables": tables, "paragraphs": paragraphs}
-
-
-def _own_top_level_texts(xml: str, scanned: list[dict]) -> list[str]:
-    """Top-level paragraph text with nested-table spans removed.
-
-    ``form_inspect._find_top_level_paragraphs`` returns the paragraph's WHOLE
-    span, so the paragraph that merely *holds* the 기안문 frame table reports
-    every cell's text as its own. Cutting the depth-0 table spans out first is
-    what keeps 두문 seats from being counted twice (once per cell paragraph and
-    once inside the holder paragraph).
-    """
-    spans = sorted((table["start"], table["end"]) for table in scanned
-                   if table["depth"] == 0)
-    texts = []
-    for start, end, _text in form_inspect._find_top_level_paragraphs(xml):
-        pieces, cursor = [], start
-        for table_start, table_end in spans:
-            if table_end <= start or table_start >= end:
-                continue
-            pieces.append(xml[cursor:max(cursor, table_start)])
-            cursor = max(cursor, table_end)
-        pieces.append(xml[min(cursor, end):end])
-        own = "".join(pieces)
-        texts.append("".join(re.sub(r"<[^>]+>", "", found)
-                             for found in form_inspect.T_RE.findall(own)))
-    return texts
-
-
-def _int_or_none(value):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _iter_all(model: dict):
@@ -529,12 +448,6 @@ def classify_state(model: dict, vocabulary: dict) -> dict:
 # --------------------------------------------------------------------------- #
 # rules
 # --------------------------------------------------------------------------- #
-def _finding(code: str, msg: str, at, **extra) -> dict:
-    row = {"code": code, "msg": msg, "at": at}
-    row.update(extra)
-    return row
-
-
 def rule_families(model: dict, vocabulary: dict) -> list[str]:
     """Which of the five 공문 seat families the document actually carries."""
     text = haystack(model, vocabulary)
@@ -1020,9 +933,6 @@ def check(
     baseline: str | Path | None = None,
 ) -> tuple[dict, int]:
     artifact_path = Path(artifact)
-    if mode not in MODES:
-        return usage_error(str(artifact_path), CHECKER,
-                           f"--mode must be one of {list(MODES)} (got {mode!r})")
     try:
         vocab = load_vocabulary(vocabulary)
         pack_instance = load_pack(pack)
@@ -1034,38 +944,18 @@ def check(
     info: list[dict] = []
     skipped: list[dict] = []
 
-    # Loud-failure contract (shared with check_residue): a missing pinned
-    # target is a HARD finding, never a silent pass.
-    if not artifact_path.is_file():
-        hard.append(_finding(
-            "artifact_missing",
-            "pinned artifact path does not exist — refusing to pass a 공문 "
-            "gate against a missing target",
-            str(artifact_path)))
-        return (_verdict(artifact_path, None, hard, warn, info, skipped),
-                exit_code(hard=hard))
-    if not zipfile.is_zipfile(artifact_path):
-        return usage_error(
-            str(artifact_path), CHECKER,
-            "artifact is not an hwpx (zip) document — 공문 checks read "
-            "Contents/section*.xml")
-
-    # Validity precedes structure: a malformed section renders BLANK in
-    # Hancom, so judging its text would certify an unopenable document.
-    try:
-        broken = check_residue.malformed_members(artifact_path)
-    except (OSError, zipfile.BadZipFile) as exc:
-        return usage_error(str(artifact_path), CHECKER,
-                           f"artifact unreadable: {exc}")
-    if broken:
-        for row in broken:
-            hard.append(_finding(
-                "artifact_malformed",
-                f"render-critical member {row['member']} is not well-formed "
-                f"XML ({row['error']}) — 공문 structure checks skipped",
-                row["member"]))
-        return (_verdict(artifact_path, None, hard, warn, info, skipped),
-                exit_code(hard=hard))
+    preflight = preflight_hwpx_artifact(
+        artifact_path,
+        CHECKER,
+        mode=mode,
+        modes=MODES,
+        family_label="공문",
+        verdict_builder=lambda rows: _verdict(
+            artifact_path, None, rows, warn, info, skipped
+        ),
+    )
+    if preflight is not None:
+        return preflight
 
     try:
         model = document_model(artifact_path)
@@ -1121,46 +1011,38 @@ def check(
 
 def _verdict(artifact_path, classification, hard, warn, info, skipped,
              guide_terms=()) -> dict:
-    return verdict_skeleton(
-        str(artifact_path), CHECKER,
-        hard=hard, warn=warn,
-        extra={
-            "artifact": str(artifact_path),
-            "document": classification,
-            "guide_terms": list(guide_terms),
-            "seats": info,
-            "skipped": skipped,
-        },
-        counts={
-            "hard": len(hard),
-            "warn": len(warn),
-            "seats": len(info),
-            "skipped": len(skipped),
-            "guide_terms": len(guide_terms),
-        },
+    return build_form_verdict(
+        artifact_path,
+        CHECKER,
+        classification,
+        hard,
+        warn,
+        info,
+        skipped,
+        extra={"guide_terms": list(guide_terms)},
+        extra_counts={"guide_terms": len(guide_terms)},
     )
 
 
 def main(argv=None) -> int:
-    _utf8_stdio()
     parser = argparse.ArgumentParser(
         description="deterministic 공문/기안문 structure gate for a filled "
                     "artifact (행정업무 운영·혁신 규정 시행규칙 별지서식)")
-    parser.add_argument("artifact", help="hwpx document to check")
-    parser.add_argument(
-        "--mode", default="auto", choices=MODES,
-        help="document state; 'auto' reads it from the document (default)")
-    parser.add_argument(
-        "--vocabulary", default=None,
-        help=f"gongmun vocabulary JSON (default: {DEFAULT_VOCABULARY.name} "
-             "shipped with this module)")
+    add_common_form_args(
+        parser,
+        modes=MODES,
+        vocabulary_help=(
+            f"gongmun vocabulary JSON (default: {DEFAULT_VOCABULARY.name} "
+            "shipped with this module)"
+        ),
+        baseline_help=(
+            "the BLANK form this artifact was filled from; enables the "
+            "seat_emptied and seal_slot_removed rules"
+        ),
+    )
     parser.add_argument(
         "--pack", default=None,
         help=f"{PACK_TYPE} pack instance (issuing 기관명/부서/직위 vocabulary)")
-    parser.add_argument(
-        "--baseline", default=None,
-        help="the BLANK form this artifact was filled from; enables the "
-             "seat_emptied and seal_slot_removed rules")
     return cli_main(
         parser,
         lambda args: check(
