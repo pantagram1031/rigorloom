@@ -1715,3 +1715,17 @@ def test_installed_wheel_serves_guide_instructions_and_preview_without_pymupdf(
         proc.kill()
         raise
     assert proc.finish() == 0
+
+
+def test_cli_mcp_list_tools_outputs_valid_json_and_exits_cleanly():
+    completed = subprocess.run(
+        [sys.executable, str(SCRIPTS / "cli.py"), "mcp", "--list-tools"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr.decode("utf-8", errors="replace")
+    payload = json.loads(completed.stdout.decode("utf-8"))
+    expected = [rt_mcp.tool_entry(t) for t in rt_tools.surface("mcp")]
+    assert payload == {"tools": expected}
+    assert [t["name"] for t in payload["tools"]] == [t.name for t in rt_tools.surface("mcp")]

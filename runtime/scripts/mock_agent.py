@@ -6,15 +6,16 @@
                                          [--scenario propose-one]
                                          [--door protocol|mcp] [--redact]
 
-WHICH DOOR, AND WHY. The default is ``protocol``: the mock spawns
-``serve.py --entry agent`` and speaks JSONL over its stdio. That is the door
-docs/desktop-architecture.md §1 puts the Agent Host on — "an Agent Host
+WHICH DOOR, AND WHY. The default is ``protocol`` (``ProtocolDoor``): the mock
+spawns ``serve.py --entry agent`` and speaks JSONL over its stdio. That is the
+door docs/desktop-architecture.md §1 puts the Agent Host on — "an Agent Host
 connects to the Runtime the same way the Desktop shell does, but on an
 agent-authority connection" — so a Desktop test that embeds this mock is
-exercising the transport Desktop will actually embed. ``--door mcp`` drives the
-same scenarios through ``mcp_server.py`` instead, because the two surfaces are
-supposed to be interchangeable for an agent and a fixture that can prove it is
-worth more than one that assumes it.
+exercising the transport Desktop will actually embed. ``--door mcp``
+(``McpDoor``) drives the same scenarios through the deprecated
+``mcp_server.py`` compatibility shim and will be removed in 0.20 alongside that
+shim; use ``--door protocol`` (``ProtocolDoor``) for Runtime session tests, or
+``rigorloom mcp`` (``rt_mcp.py``) for the document MCP surface.
 
 WHAT IT DOES. Inspect the document, pick one target region deterministically,
 propose a typed plan carrying a fixed marker, validate it, request approval,
@@ -209,12 +210,19 @@ class ProtocolDoor(_ChildDoor):
 
 
 class McpDoor(_ChildDoor):
-    """``mcp_server.py`` — the same agent surface, as MCP tools."""
+    """DEPRECATED (removed in 0.20): ``mcp_server.py`` compatibility shim door.
+
+    Use ``ProtocolDoor`` (``--door protocol``) for Runtime session tests;
+    new MCP clients should use ``rigorloom mcp`` (``rt_mcp.py``).
+    """
 
     name = "mcp"
 
     def __init__(self, root: Path, engine_root: Path | None, stderr_path=None,
                  identity: str | None = None):
+        log("DEPRECATION: mock_agent.py --door mcp (McpDoor) targets the "
+            "deprecated mcp_server.py shim and will be removed in 0.20; use "
+            "--door protocol (ProtocolDoor) or `rigorloom mcp`.")
         argv = [sys.executable, str(MCP), "--root", str(root)]
         if engine_root is not None:
             argv += ["--engine-root", str(engine_root)]
@@ -490,8 +498,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="session id (default: first of the sorted list)")
     parser.add_argument("--scenario", default=SCENARIOS[0], choices=list(SCENARIOS))
     parser.add_argument("--door", default=DOORS[0], choices=list(DOORS),
-                        help="protocol = serve.py --entry agent (what a Desktop "
-                             "Agent Host embeds); mcp = the MCP adapter")
+                        help="protocol = serve.py --entry agent (ProtocolDoor, "
+                             "what a Desktop Agent Host embeds); mcp = legacy "
+                             "mcp_server.py shim (deprecated, removed in 0.20)")
     parser.add_argument("--marker", default=DEFAULT_MARKER,
                         help="fixed value the proposed op writes")
     parser.add_argument("--engine-root", default=None)

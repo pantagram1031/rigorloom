@@ -463,12 +463,12 @@ def test_geometry_travels_over_the_wire(tmp_path):
 
 
 def test_it_is_an_agent_safe_method_and_an_mcp_tool():
-    import mcp_server
+    import rt_agent_tools
     import rt_core
 
     assert "document/pageGeometry" in rt_core.AGENT_METHODS
     assert "document/pageGeometry" not in rt_core.HOST_ONLY_METHODS
-    assert "document_pageGeometry" in mcp_server.TOOL_TO_METHOD
+    assert "document_pageGeometry" in rt_agent_tools.TOOL_TO_METHOD
 
 
 @needs_rasterizer

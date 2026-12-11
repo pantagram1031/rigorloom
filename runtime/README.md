@@ -11,7 +11,7 @@ python runtime/scripts/serve.py --entry agent --root <dir>
 # the same operations, driven by arguments
 python runtime/scripts/cli.py --root <dir> <command> [options]
 
-# the agent-safe subset, as MCP tools
+# the agent-safe subset, as MCP tools (DEPRECATED: removed in 0.20; use `rigorloom mcp` instead)
 python runtime/scripts/mcp_server.py --root <dir>
 ```
 
@@ -44,7 +44,9 @@ candidate with a hash-bound receipt and an offline verification report.
 | `scripts/rt_core.py` | **the domain layer** — every operation, once |
 | `scripts/rt_server.py` | JSONL transport and the two method registries |
 | `scripts/cli.py` | argument parsing and exit codes |
-| `scripts/mcp_server.py` | JSON-RPC 2.0 / MCP tool envelope |
+| `scripts/rt_agent_tools.py` | shared Runtime agent tool schemas derived from `rt_core.AGENT_METHODS` |
+| `scripts/rt_mcp.py` | `rigorloom mcp` document-tools MCP server (see `docs/mcp.md`) |
+| `scripts/mcp_server.py` | **deprecated (removed in 0.20)** — legacy Runtime-session JSON-RPC 2.0 / MCP compatibility shim |
 | `scripts/serve.py` | server CLI entrypoint |
 
 Stdlib only. Scripts are invoked by path and import their siblings through
@@ -137,41 +139,45 @@ reporting the candidate that exists. `verify` is fail-closed by construction.
 
 ## MCP
 
+> **Deprecated (`0.20` removal):** `runtime/scripts/mcp_server.py` is a legacy
+> Runtime-session compatibility shim and will be removed in version `0.20`.
+> New MCP clients should use **`rigorloom mcp --allow <DIR>`**
+> (`runtime/scripts/rt_mcp.py`). See [`docs/mcp.md`](../docs/mcp.md) for the
+> current MCP server, tool surface, roots, and elicitation contract.
+
 Newline-delimited JSON-RPC 2.0 over stdio, which is what the MCP stdio
 transport specifies — messages are newline-delimited and must not contain
 embedded newlines. (`Content-Length` header framing is the Language Server
-Protocol's, not MCP's.) `initialize`, `notifications/initialized`, `ping`,
-`tools/list` and `tools/call` are implemented; nothing else is claimed.
+Protocol's, not MCP's.) For the legacy shim, `initialize`,
+`notifications/initialized`, `ping`, `tools/list` and `tools/call` are
+implemented; nothing else is claimed.
 
-Sixteen tools, derived from the agent registry: `capabilities_list`,
-`session_list`, `document_inspect`, `document_readRegion`, `plan_propose`,
-`plan_validate`, `plan_get`, `approval_request`, `approval_get`,
-`candidate_list`, `receipt_read`, `document_render`, `document_pageGeometry`,
-`event_poll`, `module_list`, `module_check`.
+The legacy Runtime-session tool surface is derived from `rt_core.AGENT_METHODS`
+via `runtime/scripts/rt_agent_tools.py`. There is no `workspace_openPath`, no
+`approval_resolve` and no `plan_apply`, and there cannot be: a schema for a
+host-only method fails at import.
 
-There is no `workspace_openPath`, no `approval_resolve` and no `plan_apply`,
-and there cannot be: the tool list is computed from `rt_core.AGENT_METHODS`,
-and a schema for a host-only method fails at import. An MCP client inspects,
-proposes, validates and asks for approval; a human on the host CLI does the
-rest.
-
-`python runtime/scripts/mcp_server.py --root <dir> --list-tools` prints the
-surface, including what is deliberately not exposed.
+- Current MCP server tool list: `rigorloom mcp --list-tools` (or
+  `python runtime/scripts/cli.py mcp --list-tools`).
+- Legacy shim tool list (deprecated, removed in `0.20`):
+  `python runtime/scripts/mcp_server.py --root <dir> --list-tools`.
 
 ### Claude Code
 
-`.mcp.json` in the project, or `~/.claude.json` for a user-level server:
+See [`docs/mcp.md`](../docs/mcp.md) for full instructions. Register `rigorloom mcp` with `--allow`:
+
+```sh
+claude mcp add rigorloom -- rigorloom mcp --allow "$HOME/문서"
+```
+
+Or in `.mcp.json` / `~/.claude.json`:
 
 ```json
 {
   "mcpServers": {
-    "rigorloom-runtime": {
-      "command": "python",
-      "args": [
-        "/abs/path/to/rigorloom/runtime/scripts/mcp_server.py",
-        "--root", "/abs/path/to/your/runtime-root"
-      ],
-      "env": { "PYTHONIOENCODING": "utf-8" }
+    "rigorloom": {
+      "command": "rigorloom",
+      "args": ["mcp", "--allow", "/abs/path/to/your/docs"]
     }
   }
 }
@@ -179,23 +185,17 @@ surface, including what is deliberately not exposed.
 
 ### Codex CLI
 
-`~/.codex/config.toml`:
+See [`docs/mcp.md`](../docs/mcp.md) for full instructions. In `~/.codex/config.toml`:
 
 ```toml
-[mcp_servers.rigorloom-runtime]
-command = "python"
-args = [
-  "/abs/path/to/rigorloom/runtime/scripts/mcp_server.py",
-  "--root", "/abs/path/to/your/runtime-root",
-]
-
-[mcp_servers.rigorloom-runtime.env]
-PYTHONIOENCODING = "utf-8"
+[mcp_servers.rigorloom]
+command = "rigorloom"
+args = ["mcp", "--allow", "/abs/path/to/your/docs"]
 ```
 
-Both need absolute paths — the adapter has no ambient working directory and
-refuses to start without `--root`. Open documents with the host CLI first;
-`session_list` is how the agent finds them.
+Existing desktop review clients still using the deprecated
+`runtime/scripts/mcp_server.py --root <dir>` shim remain supported through
+version `0.19` and should migrate to `rigorloom mcp` before `0.20`.
 
 ## Page rendering
 

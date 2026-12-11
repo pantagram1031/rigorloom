@@ -21,8 +21,8 @@ agenthost_scripts_on_path()
 
 import ah_compile  # noqa: E402
 import ah_mock  # noqa: E402
-import mcp_server  # noqa: E402
 import mock_agent  # noqa: E402
+import rt_agent_tools  # noqa: E402
 import rt_core  # noqa: E402
 from ah_codes import AgentHostError  # noqa: E402
 from ah_events import EventLog  # noqa: E402
@@ -35,7 +35,7 @@ AGENTHOST_SCRIPTS = REPO_ROOT / "agenthost" / "scripts"
 
 def test_allowed_tools_matches_agent_methods_minus_initialize():
     expected = {
-        mcp_server.tool_name(method): method
+        rt_agent_tools.tool_name(method): method
         for method in rt_core.AGENT_METHODS
         if method != "initialize"
     }
@@ -43,13 +43,13 @@ def test_allowed_tools_matches_agent_methods_minus_initialize():
     assert "initialize" not in ah_compile.ALLOWED_TOOLS
     assert set(ah_compile.ALLOWED_TOOLS).isdisjoint(rt_core.HOST_ONLY_METHODS)
     assert set(ah_compile.ALLOWED_TOOLS).isdisjoint(
-        {mcp_server.tool_name(m) for m in rt_core.HOST_ONLY_METHODS}
+        {rt_agent_tools.tool_name(m) for m in rt_core.HOST_ONLY_METHODS}
     )
 
 
 @pytest.mark.parametrize("host_method", sorted(rt_core.HOST_ONLY_METHODS))
 def test_every_host_only_method_is_refused_in_both_spellings(host_method: str):
-    underscored = mcp_server.tool_name(host_method)
+    underscored = rt_agent_tools.tool_name(host_method)
     for spelling in (host_method, underscored):
         with pytest.raises(AgentHostError) as exc_info:
             ah_compile.compile_tool_call(
@@ -63,6 +63,7 @@ def test_agenthost_keeps_no_local_plan_store_and_escalate_leaves_runtime_untouch
     # Static check: agenthost/scripts imports no runtime host write/apply modules or raw engine workers
     # and references no local plan-store directory names.
     forbidden_modules = {
+        "mcp_server",
         "rt_apply",
         "rt_session",
         "preedit",

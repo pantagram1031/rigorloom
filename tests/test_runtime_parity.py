@@ -38,7 +38,7 @@ from _runtime_client import (
 
 runtime_scripts_on_path()
 
-import mcp_server  # noqa: E402
+import rt_agent_tools  # noqa: E402
 import rt_core  # noqa: E402
 import rt_plan  # noqa: E402
 import rt_server  # noqa: E402
@@ -338,12 +338,12 @@ def test_the_mcp_surface_equals_the_live_agent_registry(tmp_path):
     """
     agent = rt_server.RuntimeServer(entry="agent", root=tmp_path / "probe")
     excluded = {"initialize", *rt_core.PROTOCOL_ONLY_METHODS}
-    expected = {mcp_server.tool_name(name) for name in agent._methods
+    expected = {rt_agent_tools.tool_name(name) for name in agent._methods
                 if name not in excluded}
-    assert set(mcp_server.TOOL_TO_METHOD) == expected
-    assert "event_poll" in mcp_server.TOOL_TO_METHOD
+    assert set(rt_agent_tools.TOOL_TO_METHOD) == expected
+    assert "event_poll" in rt_agent_tools.TOOL_TO_METHOD
     for name in rt_core.PROTOCOL_ONLY_METHODS:
-        assert mcp_server.tool_name(name) not in mcp_server.TOOL_TO_METHOD
+        assert rt_agent_tools.tool_name(name) not in rt_agent_tools.TOOL_TO_METHOD
 
 
 def test_no_front_end_exposes_a_method_outside_the_roster(tmp_path):
@@ -372,4 +372,4 @@ def test_candidate_verify_is_deliberately_not_a_protocol_method():
     """The CLI composes it; the wire does not grow a tool for it."""
     assert hasattr(rt_core.RuntimeCore, "candidate_verify")
     assert "candidate/verify" not in rt_core.METHODS
-    assert "candidate_verify" not in mcp_server.TOOL_TO_METHOD
+    assert "candidate_verify" not in rt_agent_tools.TOOL_TO_METHOD

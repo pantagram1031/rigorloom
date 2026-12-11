@@ -10,7 +10,7 @@ agenthost_scripts_on_path()
 
 import ah_codes  # noqa: E402
 import ah_compile  # noqa: E402
-import mcp_server  # noqa: E402
+import rt_agent_tools  # noqa: E402
 import rt_core  # noqa: E402
 from ah_provider import ToolCall  # noqa: E402
 
@@ -22,20 +22,20 @@ def call(name, arguments=None, call_id="c1"):
 # --- the allowed set is derived ---------------------------------------------
 
 def test_the_allowed_tools_are_the_agent_surface_minus_the_handshake():
-    expected = {mcp_server.tool_name(method)
+    expected = {rt_agent_tools.tool_name(method)
                 for method in rt_core.AGENT_METHODS if method != "initialize"}
     assert set(ah_compile.ALLOWED_TOOLS) == expected
 
 
 def test_the_gate_and_the_mcp_adapter_expose_the_same_surface():
     """Two doors, one surface. If they drift, a model learns two dialects."""
-    assert set(ah_compile.ALLOWED_TOOLS) == set(mcp_server.TOOL_TO_METHOD)
+    assert set(ah_compile.ALLOWED_TOOLS) == set(rt_agent_tools.TOOL_TO_METHOD)
 
 
 def test_no_host_method_is_in_the_allowed_set():
     for method in rt_core.HOST_ONLY_METHODS:
         assert method not in ah_compile.ALLOWED_TOOLS
-        assert mcp_server.tool_name(method) not in ah_compile.ALLOWED_TOOLS
+        assert rt_agent_tools.tool_name(method) not in ah_compile.ALLOWED_TOOLS
 
 
 def test_the_tool_definitions_handed_to_a_provider_match_the_allowed_set():
@@ -124,5 +124,5 @@ def test_adding_a_host_method_to_the_allowed_set_would_break_the_module():
 def test_the_forbidden_map_covers_every_host_method_both_ways():
     for method in rt_core.HOST_ONLY_METHODS:
         assert ah_compile.FORBIDDEN_TOOLS[method] == method
-        assert ah_compile.FORBIDDEN_TOOLS[mcp_server.tool_name(method)] == method
+        assert ah_compile.FORBIDDEN_TOOLS[rt_agent_tools.tool_name(method)] == method
     assert len(ah_compile.FORBIDDEN_TOOLS) >= len(rt_core.HOST_ONLY_METHODS)

@@ -1,7 +1,9 @@
 # Runtime Protocol v0 — specification and historical design record
 
 Status: implemented under `runtime/` (`RuntimeCore`, `rt_server.py` JSONL stdio
-server, `cli.py`, `mcp_server.py`, `agenthost/`, and `rt_ui.py`); see §§9–15
+server, `cli.py`, `rt_agent_tools.py`, deprecated `mcp_server.py` compatibility
+shim scheduled for removal in `0.20` in favor of `rigorloom mcp` / `rt_mcp.py`,
+`agenthost/`, and `rt_ui.py`); see §§9–15
 for implemented slices. Sections 1–8 below are kept verbatim as the historical
 Phase 1 design record (including original baseline line citations and `GAP`
 notes written before `runtime/` landed). Every engine/pipeline citation in those
@@ -600,8 +602,9 @@ approval is revoked in the same locked step with the same reason code and
 `replaced: {planId, state, revokedApprovals}`.
 
 `provenance: "mock"` is set from the identity of the connection, never from
-`proposer`: `serve.py --entry agent --provider-identity mock` (and
-`mcp_server.py --provider-identity mock`) are how the bundled test agents are
+`proposer`: `serve.py --entry agent --provider-identity mock` (and the
+deprecated `mcp_server.py --provider-identity mock`, removed in `0.20`) are how
+the bundled test agents are
 launched. A plan that repeats a test agent's op (same target and value) in the
 same session inherits `mock`, so a client that rebuilds the queue cannot drop
 it. Such a plan also carries `mockOps: [opId, ...]`, the ops that repeat a
@@ -837,7 +840,7 @@ own only their own concerns:
 | --- | --- |
 | `rt_server.py` | JSONL framing, the initialize handshake, the unknown-field policy, cancellation, and which methods a connection can reach |
 | `cli.py` | argument parsing and process exit codes |
-| `mcp_server.py` | JSON-RPC 2.0 over stdio and the MCP tool envelope |
+| `mcp_server.py` | **deprecated (removed in 0.20)** — legacy Runtime-session JSON-RPC 2.0 over stdio shim; new MCP clients use `rigorloom mcp` (`rt_mcp.py`, see `docs/mcp.md`) |
 
 A plan proposed through the CLI and a plan proposed over the server differ in
 exactly two things: the `proposer` string the caller supplies, and the identity
@@ -901,8 +904,9 @@ hatch the engine put in it.
 ### Method roster
 
 `rt_core.AGENT_METHODS` and `rt_core.HOST_ONLY_METHODS` are the one roster.
-`rt_server` asserts its handler maps match them at construction; `mcp_server`
-derives its tool surface from `AGENT_METHODS` and fails at import if a method
+`rt_server` asserts its handler maps match them at construction; `rt_agent_tools`
+(re-exported by the deprecated `mcp_server` shim until `0.20`) derives its tool
+surface from `AGENT_METHODS` and fails at import if a method
 has no schema or a schema names a host-only method. Adding an agent method
 therefore surfaces it on the CLI and in MCP, or breaks loudly.
 

@@ -41,7 +41,7 @@ from _runtime_client import (
 
 runtime_scripts_on_path()
 
-import mcp_server  # noqa: E402
+import rt_agent_tools  # noqa: E402
 import rt_core  # noqa: E402
 import rt_module  # noqa: E402
 import rt_session  # noqa: E402
@@ -199,15 +199,15 @@ def test_the_new_methods_are_agent_methods_and_the_surfaces_follow():
     """The gate is not edited; it extends itself. That property is the point.
 
     ``rt_server`` asserts its handler map equals ``AGENT_METHODS`` at
-    construction and ``mcp_server`` derives its whole tool table from the same
-    tuple with a hard assert at import, so this only has to state the
+    construction and ``rt_agent_tools`` derives its whole tool table from the
+    same tuple with a hard assert at import, so this only has to state the
     membership those two then enforce everywhere.
     """
     for method in ("module/list", "module/check"):
         assert method in rt_core.AGENT_METHODS
         assert method not in rt_core.HOST_ONLY_METHODS
-        assert mcp_server.tool_name(method) in mcp_server.TOOL_TO_METHOD
-        assert mcp_server.TOOL_SCHEMAS[method]["description"].strip()
+        assert rt_agent_tools.tool_name(method) in rt_agent_tools.TOOL_TO_METHOD
+        assert rt_agent_tools.TOOL_SCHEMAS[method]["description"].strip()
     assert "module.checked" in rt_session.EVENT_KINDS
 
 

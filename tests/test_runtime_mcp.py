@@ -243,3 +243,31 @@ def test_the_host_runtime_still_has_what_mcp_does_not(root, source):
         host.initialize()
         session = host.ok("workspace/openPath", {"path": str(source)})["sessionId"]
         assert session
+
+
+def test_deprecation_warning_goes_to_stderr_without_corrupting_stdout(root):
+    init_req = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "deprecation-check", "version": "1"},
+        },
+    }) + "\n"
+    completed = subprocess.run(
+        [sys.executable, str(mcp_server.__file__), "--root", str(root)],
+        input=init_req.encode("utf-8"),
+        capture_output=True,
+        timeout=SPAWN_TIMEOUT,
+    )
+    assert completed.returncode == 0
+    stderr_text = completed.stderr.decode("utf-8")
+    assert "0.20" in stderr_text
+    assert "rigorloom mcp" in stderr_text
+    lines = completed.stdout.splitlines()
+    assert len(lines) == 1
+    frame = json.loads(lines[0].decode("utf-8"))
+    assert frame["id"] == 1
+    assert frame["result"]["serverInfo"]["name"] == "rigorloom-runtime"

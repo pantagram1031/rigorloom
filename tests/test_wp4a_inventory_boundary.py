@@ -262,7 +262,7 @@ def test_inventory_runtime_session_pipeline_and_agenthost_flow(tmp_path: Path) -
     ])
     assert gongmun_res.returncode == 0, gongmun_res.stderr
 
-    # Rows 38, 40b: agenthost mock run and mcp_server --list-tools against shared runtime root
+    # Rows 38, 40b: agenthost mock run and rigorloom mcp --list-tools
     ah_res = _run_py([
         "agenthost/scripts/host.py",
         "--root", str(runtime_root),
@@ -275,13 +275,13 @@ def test_inventory_runtime_session_pipeline_and_agenthost_flow(tmp_path: Path) -
     assert _json_stdout(ah_res, "38-agenthost-mock")["ok"] is True
 
     mcp_res = _run_py([
-        "runtime/scripts/mcp_server.py",
-        "--root", str(runtime_root),
-        "--engine-root", str(REPO),
+        "runtime/scripts/cli.py",
+        "mcp",
         "--list-tools",
     ])
     assert mcp_res.returncode == 0, mcp_res.stderr
-    _json_stdout(mcp_res, "40b-mcp-list-tools")
+    mcp_payload = _json_stdout(mcp_res, "40b-mcp-list-tools")
+    assert isinstance(mcp_payload.get("tools"), list) and mcp_payload["tools"]
 
     # Rows 30-33: pipeline_ctl init, resume, advance, gate (unapproved -> exit 1)
     init_res = _pipeline_cli(
