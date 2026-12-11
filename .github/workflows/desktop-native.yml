@@ -2,8 +2,8 @@ name: Desktop native
 
 # The Tauri shell compiles the icon set, the CSP and the window config into
 # the Windows binary, so a change there is checked on Windows itself. The
-# Python sidecar is not built here: an empty placeholder stands in for
-# resources/rigorloomd, which only the packaging step fills.
+# Python sidecar is only declared in the release overlay
+# (`src-tauri/tauri.bundle.conf.json`), so cargo check/test need no placeholder.
 on:
   push:
     branches: [main]
@@ -27,11 +27,6 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - name: Frontend the shell embeds
         run: npm ci --prefix desktop && npm --prefix desktop run build
-      - name: Sidecar placeholder
-        shell: bash
-        run: |
-          mkdir -p desktop/src-tauri/resources/rigorloomd
-          echo "placeholder for cargo check" > desktop/src-tauri/resources/rigorloomd/README.txt
       - name: cargo check
         working-directory: desktop/src-tauri
         run: cargo check --locked

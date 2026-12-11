@@ -14,7 +14,8 @@
     "test:review-freshness": "node --experimental-strip-types --test scripts/review-apply-freshness.test.mjs",
     "test:view-state": "node --experimental-strip-types --test scripts/view-state.test.mjs",
     "test:headless": "npm test",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "tauri:build:release": "tauri build --config src-tauri/tauri.bundle.conf.json"
   },
   "dependencies": {
     "@tauri-apps/api": "2.11.1",

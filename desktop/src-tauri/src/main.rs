@@ -13,6 +13,7 @@ mod export;
 mod font_source;
 mod jobkill;
 mod prefs;
+mod python;
 mod sidecar;
 mod taskpacks;
 
@@ -340,7 +341,7 @@ fn mock_agent_script() -> Option<PathBuf> {
 }
 
 fn agent_python() -> String {
-    std::env::var("RIGORLOOM_PYTHON").unwrap_or_else(|_| "python".into())
+    python::resolve_python()
 }
 
 #[tauri::command]

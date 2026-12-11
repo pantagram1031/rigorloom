@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
 use crate::jobkill;
+use crate::python;
 
 /// Batch window for outbound notifications. Spike finding 2.
 const EMIT_INTERVAL: Duration = Duration::from_millis(100);
@@ -159,7 +160,7 @@ impl CancelHandle {
 }
 
 pub struct Sidecar {
-    child: Option<Child>,
+    child: Arc<Mutex<Option<Child>>>,
     /// Behind its own mutex so `call` can take `&self` and still serialise
     /// writes: Tauri dispatches commands from a pool, and two interleaved
     /// half-written frames would corrupt the stream.
@@ -181,7 +182,7 @@ pub struct Sidecar {
 impl Default for Sidecar {
     fn default() -> Self {
         Sidecar {
-            child: None,
+            child: Arc::new(Mutex::new(None)),
             stdin: Arc::new(Mutex::new(None)),
             pending: Arc::new(Mutex::new(HashMap::new())),
             tags: Arc::new(Mutex::new(HashMap::new())),
@@ -240,7 +241,7 @@ pub fn resolve_launch(resource_dir: Option<&Path>, repo_root: &Path, root: &Path
             serve.display()
         ));
     }
-    let python = std::env::var("RIGORLOOM_PYTHON").unwrap_or_else(|_| "python".into());
+    let python = python::resolve_python();
     Ok(Launch {
         program: PathBuf::from(python),
         args: vec![
@@ -289,6 +290,7 @@ impl Sidecar {
             // process tree (spike obligation 4).
             command.creation_flags(0x0800_0000);
         }
+        jobkill::prepare_command(&mut command);
 
         let mut child = command
             .spawn()
@@ -440,40 +442,61 @@ impl Sidecar {
         }
 
         *self.stdin.lock().unwrap() = Some(stdin);
-        self.child = Some(child);
+        *self.child.lock().unwrap() = Some(child);
         Ok(self.status())
     }
 
     /// Watch for the sidecar exiting and surface it. Spike gate M12: a dead
     /// sidecar must be visible and recoverable, never a silent zombie.
     pub fn watch_exit(&mut self, app: &AppHandle) {
-        let Some(child) = self.child.as_mut() else { return };
-        let pid = child.id();
         let app = app.clone();
+        self.watch_exit_with_callback(Duration::from_millis(250), move |snapshot| {
+            let _ = app.emit(EVENT_STATUS, snapshot);
+        });
+    }
+
+    fn watch_exit_with_callback(
+        &self,
+        poll_interval: Duration,
+        on_status: impl Fn(SidecarStatus) + Send + 'static,
+    ) {
+        let Some(pid) = self.child.lock().unwrap().as_ref().map(Child::id) else {
+            return;
+        };
+        let child = Arc::clone(&self.child);
         let status = Arc::clone(&self.status);
         let pending = Arc::clone(&self.pending);
         let out_buf = Arc::clone(&self.out_buf);
         let seq = Arc::clone(&self.seq);
         let started = self.started;
         std::thread::spawn(move || {
-            // The Child is owned by the manager; poll the OS instead of taking
-            // it, so `runtime_call` can still write while this thread waits.
             loop {
-                std::thread::sleep(Duration::from_millis(250));
-                let alive = process_alive(pid);
-                if alive {
+                std::thread::sleep(poll_interval);
+                let exit_outcome = {
+                    let mut child_guard = child.lock().unwrap_or_else(|e| e.into_inner());
+                    match child_guard.as_mut() {
+                        Some(c) if c.id() == pid => match c.try_wait() {
+                            Ok(Some(exit_status)) => Some(exit_status.code()),
+                            Ok(None) => (!process_alive(pid)).then_some(None),
+                            Err(_) => (!process_alive(pid)).then_some(None),
+                        },
+                        _ => return, // taken by shutdown or restart
+                    }
+                };
+                let Some(exit_code) = exit_outcome else {
                     let still_ours = status.lock().unwrap().pid == Some(pid);
                     if !still_ours {
                         return;
                     }
                     continue;
-                }
+                };
                 let mut guard = status.lock().unwrap();
                 if guard.pid != Some(pid) {
                     return; // replaced by a restart; this watcher is stale
                 }
                 guard.running = false;
                 guard.initialized = false;
+                guard.exit_code = exit_code;
                 guard.failure = Some(
                     "사이드카가 종료되었습니다. 문서 상태는 남아 있습니다. 다시 시작할 수 있습니다."
                         .into(),
@@ -490,7 +513,7 @@ impl Sidecar {
                     text: Some(format!("사이드카 종료 pid={pid}")),
                     frame: None,
                 });
-                let _ = app.emit(EVENT_STATUS, snapshot);
+                on_status(snapshot);
                 return;
             }
         });
@@ -617,11 +640,13 @@ impl Sidecar {
     }
 
     /// Graceful shutdown: EOF on stdin is what `serve.py` documents as a clean
-    /// stop (exit 0). The job object is the guarantee, not this.
+    /// stop (exit 0). The job object (Windows) or process-group teardown (Unix)
+    /// is the guarantee that no grandchildren leak.
     pub fn shutdown(&mut self) {
         self.stop_flag.store(true, Ordering::Relaxed);
-        self.stdin.lock().unwrap().take();
-        if let Some(mut child) = self.child.take() {
+        self.stdin.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(mut child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let pid = child.id();
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 match child.try_wait() {
@@ -630,19 +655,35 @@ impl Sidecar {
                         std::thread::sleep(Duration::from_millis(50));
                     }
                     _ => {
+                        jobkill::terminate_group(pid);
                         let _ = child.kill();
                         let _ = child.wait();
                         break;
                     }
                 }
             }
+            // Tear down any lingering grandchild processes in the group on Unix.
+            jobkill::terminate_group(pid);
         }
-        self.pending.lock().unwrap().clear();
-        self.tags.lock().unwrap().clear();
-        let mut status = self.status.lock().unwrap();
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.tags.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let mut status = self.status.lock().unwrap_or_else(|e| e.into_inner());
         status.running = false;
         status.initialized = false;
         status.pid = None;
+    }
+}
+
+impl Drop for Sidecar {
+    fn drop(&mut self) {
+        if self
+            .child
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+        {
+            self.shutdown();
+        }
     }
 }
 
@@ -664,7 +705,112 @@ fn process_alive(pid: u32) -> bool {
     }
 }
 
-#[cfg(not(windows))]
-fn process_alive(_pid: u32) -> bool {
+#[cfg(unix)]
+fn process_alive(pid: u32) -> bool {
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
+    let exists = unsafe { kill(pid as i32, 0) } == 0
+        || std::io::Error::last_os_error().kind() == std::io::ErrorKind::PermissionDenied;
+    if !exists {
+        return false;
+    }
+    // On Linux, an exited but unreaped child remains in /proc as a zombie ('Z')
+    // or dead ('X') process and still answers `kill(pid, 0) == 0`.
+    #[cfg(target_os = "linux")]
+    if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        if let Some(after_comm) = stat.rsplit_once(") ").map(|(_, rest)| rest) {
+            if let Some(state) = after_comm.chars().next() {
+                if state == 'Z' || state == 'X' {
+                    return false;
+                }
+            }
+        }
+    }
     true
+}
+
+#[cfg(not(any(windows, unix)))]
+fn process_alive(_pid: u32) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_launch_honors_python_override_and_os_default() {
+        let repo = std::env::temp_dir().join(format!(
+            "rigorloom-sidecar-py-test-{}",
+            std::process::id()
+        ));
+        let serve = repo.join("runtime").join("scripts").join("serve.py");
+        let root = repo.join("root");
+        std::fs::create_dir_all(serve.parent().unwrap()).unwrap();
+        std::fs::write(&serve, "# test stub\n").unwrap();
+
+        {
+            let _env = python::test_support::PythonEnvGuard::set(None);
+            let launch = resolve_launch(None, &repo, &root).unwrap();
+            assert_eq!(launch.mode, SidecarMode::Interpreter);
+            assert_eq!(launch.program, PathBuf::from(python::default_python()));
+        }
+        {
+            let _env = python::test_support::PythonEnvGuard::set(Some("/custom/sidecar-py"));
+            let launch = resolve_launch(None, &repo, &root).unwrap();
+            assert_eq!(launch.mode, SidecarMode::Interpreter);
+            assert_eq!(launch.program, PathBuf::from("/custom/sidecar-py"));
+        }
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn process_alive_and_watch_exit_detect_child_termination_on_unix() {
+        // 1. Direct `process_alive` check on a short-lived child.
+        let mut short_child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("sleep 0.1")
+            .spawn()
+            .expect("spawn short child");
+        let short_pid = short_child.id();
+        assert!(process_alive(short_pid));
+        let _ = short_child.wait();
+        assert!(!process_alive(short_pid));
+
+        // 2. `watch_exit_with_callback` transitions SidecarStatus to stopped when child exits.
+        let mut command = Command::new("/bin/sh");
+        command.arg("-c").arg("sleep 0.15; exit 7");
+        jobkill::prepare_command(&mut command);
+        let child = command.spawn().expect("spawn watched child");
+        let pid = child.id();
+
+        let sidecar = Sidecar::default();
+        {
+            let mut st = sidecar.status.lock().unwrap();
+            st.running = true;
+            st.initialized = true;
+            st.pid = Some(pid);
+        }
+        *sidecar.child.lock().unwrap() = Some(child);
+
+        let (tx, rx) = channel();
+        sidecar.watch_exit_with_callback(Duration::from_millis(25), move |snapshot| {
+            let _ = tx.send(snapshot);
+        });
+
+        let snapshot = rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("watch_exit should emit stopped status after child exits");
+        assert!(!snapshot.running);
+        assert!(!snapshot.initialized);
+        assert_eq!(snapshot.exit_code, Some(7));
+        assert!(snapshot.failure.is_some());
+        assert!(!sidecar.status().running);
+    }
 }

@@ -1,4 +1,4 @@
-﻿<#
+<#
   From-clean build, with every exit code recorded.
 
   Four steps, in the only order that works:
@@ -6,9 +6,9 @@
     1. npm install          — project-local, no global installs
     2. sidecar/build.ps1    — PyInstaller one-dir into src-tauri/resources
     3. npm run build        — tsc --noEmit && vite build
-    4. npx tauri build      — cargo release + NSIS
+    4. npx tauri build --config src-tauri/tauri.bundle.conf.json — cargo release + NSIS
 
-  Step 2 must precede step 4: tauri.conf.json declares
+  Step 2 must precede step 4: tauri.bundle.conf.json declares
   `bundle.resources: ["resources/rigorloomd/**/*"]`, and the Tauri build script
   fails outright when a resource glob matches nothing. That is the desired
   behaviour — a bundle with no sidecar would install and then never start — but
@@ -77,7 +77,7 @@ try {
     Step 'npm run build (tsc + vite)' { & npm run build }
     if ($script:lastStepExit -ne 0) { throw "frontend build failed" }
 
-    Step 'npx tauri build' { & npx tauri build }
+    Step 'npx tauri build' { & npx tauri build --config src-tauri/tauri.bundle.conf.json }
     if ($script:lastStepExit -ne 0) { throw "tauri build failed" }
 }
 catch {

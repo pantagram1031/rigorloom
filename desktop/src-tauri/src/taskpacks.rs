@@ -33,6 +33,8 @@ use std::process::{Command, Stdio};
 
 use serde_json::{json, Value};
 
+use crate::python;
+
 struct RegistryLaunch {
     program: PathBuf,
     script: PathBuf,
@@ -86,7 +88,7 @@ fn resolve(resource_dir: Option<&Path>, repo_root: &Path) -> Result<RegistryLaun
     if !script.is_file() {
         return Err("이 설치본에는 작업 팩 선언을 읽을 등록기가 없습니다.".into());
     }
-    let python = std::env::var("RIGORLOOM_PYTHON").unwrap_or_else(|_| "python".into());
+    let python = python::resolve_python();
     Ok(RegistryLaunch {
         program: PathBuf::from(python),
         script,
@@ -335,5 +337,34 @@ mod tests {
         assert_eq!(launch.enabled_file.as_deref(), Some(Path::new("/tmp/enabled.yaml")));
         let none = RegistryLaunch { enabled_file: None, ..launch };
         assert!(none.enabled_file.is_none());
+    }
+
+    #[test]
+    fn resolve_honors_python_override_and_os_default() {
+        let repo = std::env::temp_dir().join(format!(
+            "rigorloom-taskpacks-py-test-{}",
+            std::process::id()
+        ));
+        let script = repo
+            .join("pipeline")
+            .join("scripts")
+            .join("module_registry.py");
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(&script, "# test stub\n").unwrap();
+
+        {
+            let _env = python::test_support::PythonEnvGuard::set(None);
+            let launch = resolve(None, &repo).unwrap();
+            assert_eq!(launch.mode, "interpreter");
+            assert_eq!(launch.program, PathBuf::from(python::default_python()));
+        }
+        {
+            let _env = python::test_support::PythonEnvGuard::set(Some("/custom/taskpacks-py"));
+            let launch = resolve(None, &repo).unwrap();
+            assert_eq!(launch.mode, "interpreter");
+            assert_eq!(launch.program, PathBuf::from("/custom/taskpacks-py"));
+        }
+
+        let _ = std::fs::remove_dir_all(&repo);
     }
 }
