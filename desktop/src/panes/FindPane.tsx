@@ -36,6 +36,7 @@ import {
   useCanvasSlice,
   usePublishedPageSource,
 } from "../canvas/controller";
+import { FormField } from "../ui/FormField";
 import "./panes.css";
 
 export function FindPane() {
@@ -256,25 +257,29 @@ export function FindPane() {
     >
       <div className="rl-find-form">
         <div className="rl-find-input-row">
-          <input
-            ref={findInputRef}
-            type="text"
-            className="rl-find-input"
-            data-testid="find-query-input"
-            value={slice.findQuery}
-            placeholder={wp3t("find_input_placeholder", language)}
-            aria-label={wp3t("find_input_placeholder", language)}
-            onCompositionStart={() => {
-              composingRef.current = true;
-            }}
-            onCompositionEnd={() => {
-              composingRef.current = false;
-            }}
-            onChange={(e) =>
-              setCanvasSlice({ findQuery: e.target.value, activeFindIndex: 0 })
-            }
-            onKeyDown={handleFindKeyDown}
-          />
+          <FormField
+            label={wp3t("find_input_placeholder", language)}
+            layout="compact"
+          >
+            <input
+              ref={findInputRef}
+              type="text"
+              className="rl-find-input"
+              data-testid="find-query-input"
+              value={slice.findQuery}
+              placeholder={wp3t("find_input_placeholder", language)}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={() => {
+                composingRef.current = false;
+              }}
+              onChange={(e) =>
+                setCanvasSlice({ findQuery: e.target.value, activeFindIndex: 0 })
+              }
+              onKeyDown={handleFindKeyDown}
+            />
+          </FormField>
         </div>
 
         <div className="rl-find-nav-row">
@@ -308,23 +313,27 @@ export function FindPane() {
         </div>
 
         <div className="rl-find-replace-box">
-          <input
-            ref={replaceInputRef}
-            type="text"
-            className="rl-find-input"
-            data-testid="find-replace-input"
-            value={slice.replaceQuery}
-            placeholder={wp3t("replace_input_placeholder", language)}
-            aria-label={wp3t("replace_input_placeholder", language)}
-            onCompositionStart={() => {
-              composingRef.current = true;
-            }}
-            onCompositionEnd={() => {
-              composingRef.current = false;
-            }}
-            onChange={(e) => setCanvasSlice({ replaceQuery: e.target.value })}
-            onKeyDown={handleReplaceKeyDown}
-          />
+          <FormField
+            label={wp3t("replace_input_placeholder", language)}
+            layout="compact"
+          >
+            <input
+              ref={replaceInputRef}
+              type="text"
+              className="rl-find-input"
+              data-testid="find-replace-input"
+              value={slice.replaceQuery}
+              placeholder={wp3t("replace_input_placeholder", language)}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={() => {
+                composingRef.current = false;
+              }}
+              onChange={(e) => setCanvasSlice({ replaceQuery: e.target.value })}
+              onKeyDown={handleReplaceKeyDown}
+            />
+          </FormField>
           <div className="rl-find-replace-btns">
             <button
               type="button"

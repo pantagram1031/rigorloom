@@ -22,10 +22,11 @@
   display: block;
 }
 
-.sh-root :where(button, a, [role="tab"], [tabindex="0"]):focus-visible,
-.sh-scrim :where(button, a, input, [role="tab"]):focus-visible {
+.sh-root :where(button, a, input, select, textarea, [role="tab"], [tabindex="0"]):focus-visible,
+.sh-scrim :where(button, a, input, select, textarea, [role="tab"], [tabindex="0"]):focus-visible {
   outline: var(--focus-width, 2px) solid var(--focus);
   outline-offset: var(--focus-offset, 1px);
+  box-shadow: 0 0 0 var(--focus-offset, 1px) var(--field);
 }
 
 .sh-mono {
@@ -787,12 +788,15 @@
   font-size: 11px;
 }
 
+.sh-start-filter-field {
+  margin-block-start: 9px;
+}
+
 .sh-start-filter {
   display: block;
   width: 100%;
   min-width: 0;
   height: var(--ctl-lg);
-  margin-block-start: 9px;
   padding-inline: 8px;
   border: 1px solid var(--line-control);
   border-inline-start: 2px solid var(--review-accent);

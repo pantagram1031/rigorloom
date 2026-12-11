@@ -6,6 +6,7 @@ import { isComposingEvent } from "../shell/keys";
 import type { UiLanguage } from "../i18n/vocabulary";
 import { composerBlocker, composerDraftAfterSend, composerDraftOf, setComposerDraft, useComposerDraftText, useWorkspace } from "../store";
 import { buttonTitle } from "../ui/Button";
+import { FormField } from "../ui/FormField";
 import { cancelRequest, clearContext, sendRequest } from "./actions";
 import { tp } from "./i18n";
 import { panelSlice } from "./state";
@@ -79,18 +80,19 @@ export function Composer({ lang }: { lang: UiLanguage }) {
           </span>
         ) : null}
       </div>
-      <textarea
-        ref={ref}
-        className="rp-composer-input"
-        rows={2}
-        value={text}
-        placeholder={mode === "test" ? tp("wp4_composer_placeholder_test", lang) : tp("wp4_composer_placeholder", lang)}
-        aria-label={tp("wp4_composer_aria", lang)}
-        onChange={(e) => setComposerDraft(e.target.value)}
-        onKeyDown={onKey}
-        data-testid="composer-input"
-        title={buttonTitle(tp("wp4_composer_aria", lang), keymapChord("composer.focus"))}
-      />
+      <FormField label={tp("wp4_composer_aria", lang)} layout="compact" className="rp-composer-field">
+        <textarea
+          ref={ref}
+          className="rp-composer-input"
+          rows={2}
+          value={text}
+          placeholder={mode === "test" ? tp("wp4_composer_placeholder_test", lang) : tp("wp4_composer_placeholder", lang)}
+          onChange={(e) => setComposerDraft(e.target.value)}
+          onKeyDown={onKey}
+          data-testid="composer-input"
+          title={buttonTitle(tp("wp4_composer_aria", lang), keymapChord("composer.focus"))}
+        />
+      </FormField>
       <div className="rp-composer-actions">
         {mode === "working" ? (
           <button

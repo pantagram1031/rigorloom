@@ -244,6 +244,7 @@ test("ui/index.ts exports all 11 J1 §5 primitives, Icon, Mark, and principle he
   const required = [
     "ApprovalBox",
     "Button",
+    "FormField",
     "Keycap",
     "ListRow",
     "Menu",
@@ -466,11 +467,13 @@ test("ChangeItemRow, MarkToolbar, ApprovalSheet, and Composer render 'Label · C
   assert.match(sheetHtml, /data-testid="approve-confirm"[^>]*title="승인 · Enter"/);
 
   let composerBlockerVal = null;
+  const formFieldMod = await loadTsx("ui/FormField.tsx");
   const { Composer } = await loadTsx("panel/Composer.tsx", {
     "../shell/bindings": { openSettings: () => {} },
     "../shell/keys": keysMod,
     "../shell/keymap": keymapMod,
     "../ui/Button": buttonMod,
+    "../ui/FormField": formFieldMod,
     "../store": {
       composerBlocker: () => composerBlockerVal,
       composerDraftAfterSend: () => "",
@@ -565,4 +568,272 @@ test("MarginMarks.tsx does not exist, is not exported, and its CSS rules are rem
   assert.doesNotMatch(canvasIndex, /MarginMarks/);
   const canvasCss = fs.readFileSync(path.join(SRC_DIR, "canvas/canvas.css"), "utf8");
   assert.doesNotMatch(canvasCss, /\.rl-margin-(?:layer|mark|num|bar)\b/);
+});
+
+test("FormField links htmlFor, aria-describedby (hint/status/error), aria-invalid, and role=alert", async () => {
+  const { FormField } = await loadTsx("ui/FormField.tsx");
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+
+  // 1. Direct child with hint, status, and error (stacked layout)
+  const invalidHtml = renderToStaticMarkup(
+    createElement(
+      FormField,
+      {
+        id: "folder-path",
+        label: "Working folder",
+        hint: "Keeps working copies and history.",
+        status: "Status: Ready",
+        statusTestId: "folder-status",
+        error: "Directory does not exist.",
+        errorTestId: "folder-error",
+      },
+      createElement("input", {
+        type: "text",
+        "data-testid": "folder-input",
+        defaultValue: "/invalid/path",
+      }),
+    ),
+  );
+  assert.match(invalidHtml, /<label[^>]*for="folder-path"[^>]*>Working folder<\/label>/);
+  assert.match(invalidHtml, /<input[^>]*id="folder-path"/);
+  assert.match(
+    invalidHtml,
+    /aria-describedby="folder-path-hint folder-path-status folder-path-error"/,
+  );
+  assert.match(invalidHtml, /aria-invalid="true"/);
+  assert.match(
+    invalidHtml,
+    /<p[^>]*id="folder-path-hint"[^>]*>Keeps working copies and history\.<\/p>/,
+  );
+  assert.match(
+    invalidHtml,
+    /<p[^>]*id="folder-path-status"[^>]*data-testid="folder-status"[^>]*>Status: Ready<\/p>/,
+  );
+  assert.match(
+    invalidHtml,
+    /<p[^>]*id="folder-path-error"[^>]*role="alert"[^>]*aria-atomic="true"[^>]*data-testid="folder-error"[^>]*>Directory does not exist\.<\/p>/,
+  );
+
+  // 2. Render-prop child without error (compact layout, no aria-invalid or role="alert")
+  const validHtml = renderToStaticMarkup(
+    createElement(
+      FormField,
+      {
+        id: "find-query",
+        label: "Find text",
+        layout: "compact",
+      },
+      (controlProps) =>
+        createElement("input", {
+          ...controlProps,
+          type: "text",
+          "data-testid": "find-query-input",
+        }),
+    ),
+  );
+  assert.match(validHtml, /data-layout="compact"/);
+  assert.match(validHtml, /<label[^>]*for="find-query"[^>]*>Find text<\/label>/);
+  assert.match(validHtml, /<input[^>]*id="find-query"/);
+  assert.doesNotMatch(validHtml, /aria-invalid=/);
+  assert.doesNotMatch(validHtml, /aria-describedby=/);
+  assert.doesNotMatch(validHtml, /role="alert"/);
+});
+
+test("FindPane, StartTab, Composer, SettingsDialog, and OperatorAgentModal wire persistent labels and alert errors", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const formFieldMod = await loadTsx("ui/FormField.tsx");
+  const wp3Mod = await import("../src/i18n/v2/wp3.ts");
+  const shellI18nMod = await import("../src/i18n/v2/shell.ts");
+  const vocabMod = await import("../src/i18n/vocabulary.ts");
+  const keysMod = await import("../src/shell/keys.ts");
+  const keymapMod = await import("../src/shell/keymap.ts");
+  const testidsMod = await import("../src/shell/testids.ts");
+  const buttonMod = await loadTsx("ui/Button.tsx", { "./attributes": { principleAttributes } });
+
+  // FindPane: persistent visible <label htmlFor> for both find and replace inputs
+  const { FindPane } = await loadTsx("panes/FindPane.tsx", {
+    "../i18n/v2/wp3": wp3Mod,
+    "../model/page": {
+      formatCellAddress: () => "",
+      formatParaAddress: () => "",
+      formatSeatLocation: () => "",
+      legacyCellKey: () => "",
+    },
+    "../store": {
+      activeInspect: () => null,
+      activeSession: () => null,
+      activeDisplayText: () => ({}),
+      useWorkspace: (sel) => sel({ language: "en" }),
+    },
+    "../workspace/externalPlan": { buildRegionTextMap: () => ({}) },
+    "../workspace/fieldLabels": { deriveBlankCellLabel: () => null },
+    "../canvas/changes": { useCanvasChanges: () => [] },
+    "../canvas/actions": {
+      findTextPattern: () => /a/g,
+      replaceAllFindMatches: async () => {},
+      replaceFindMatch: async () => {},
+    },
+    "../canvas/controller": {
+      usePublishedKnownPages: () => new Map(),
+      scrollCanvasToTarget: () => {},
+      setCanvasSlice: () => {},
+      useCanvasSlice: () => ({
+        findQuery: "workspace_root",
+        replaceQuery: "project_root",
+        activeFindIndex: 0,
+        findRequest: null,
+      }),
+      usePublishedPageSource: () => null,
+    },
+    "../ui/FormField": formFieldMod,
+    "./panes.css": {},
+  });
+  const findHtml = renderToStaticMarkup(createElement(FindPane));
+  const findInputId = findHtml.match(/<input[^>]*data-testid="find-query-input"[^>]*id="([^"]+)"/)?.[1]
+    ?? findHtml.match(/<input[^>]*id="([^"]+)"[^>]*data-testid="find-query-input"/)?.[1];
+  const replaceInputId = findHtml.match(/<input[^>]*data-testid="find-replace-input"[^>]*id="([^"]+)"/)?.[1]
+    ?? findHtml.match(/<input[^>]*id="([^"]+)"[^>]*data-testid="find-replace-input"/)?.[1];
+  assert.ok(findInputId, "find-query-input must have an id");
+  assert.ok(replaceInputId, "find-replace-input must have an id");
+  assert.match(findHtml, new RegExp(`<label[^>]*for="${findInputId}"[^>]*>Find text</label>`));
+  assert.match(findHtml, new RegExp(`<label[^>]*for="${replaceInputId}"[^>]*>Replace with</label>`));
+
+  // StartTab: persistent visible <label htmlFor> for start-filter
+  const { StartTab } = await loadTsx("shell/StartTab.tsx", {
+    "./keys": { useKeyHint: () => null },
+    "../brand": { Mark: () => null },
+    "../i18n/v2/shell": shellI18nMod,
+    "../store": {
+      useWorkspace: (sel) =>
+        sel({
+          language: "en",
+          recents: [],
+          corpusFiles: [],
+          capabilities: null,
+        }),
+    },
+    "../ui/Button": buttonMod,
+    "../ui/FormField": formFieldMod,
+    "../workspace/openHelpers": {
+      corpusFormDisplayInfo: () => ({ title: "", sourceLabel: "", filename: "" }),
+      filterCorpusEntries: () => [],
+      findSessionByPath: () => null,
+      isHwpBackendAvailable: () => true,
+      normalizePathKey: (s) => s,
+      pathParentFolder: (s) => s,
+    },
+    "./docInfo": {
+      engineState: () => "ready",
+      formatShellDate: () => "",
+      pendingCount: () => 0,
+    },
+    "./open": {
+      OPENABLE_EXTENSIONS: ["hwpx"],
+      openRecent: async () => {},
+      openSample: async () => {},
+      pickAndOpenFile: async () => {},
+      pickFolder: async () => {},
+    },
+    "./testids": testidsMod,
+    "./Shell": { shortPath: (s) => s },
+  });
+  const startHtml = renderToStaticMarkup(createElement(StartTab));
+  const filterId = startHtml.match(/<input[^>]*data-testid="start-filter"[^>]*id="([^"]+)"/)?.[1]
+    ?? startHtml.match(/<input[^>]*id="([^"]+)"[^>]*data-testid="start-filter"/)?.[1];
+  assert.ok(filterId, "start-filter must have an id");
+  assert.match(startHtml, new RegExp(`<label[^>]*for="${filterId}"`));
+
+  // OperatorAgentModal: credential-status linked via aria-describedby & probe-error has role="alert"
+  const { AgentConnectionSettings } = await loadTsx("components/OperatorAgentModal.tsx", {
+    "../actions": {
+      closeOperatorModal: () => {},
+      forgetCredential: async () => {},
+      loadProviderSettings: async () => {},
+      probeProvider: async () => {},
+      refreshAgentHost: async () => {},
+      refreshCredential: async () => {},
+      saveProviderSettings: async () => {},
+      sendInstruction: async () => {},
+      stopInstruction: async () => {},
+      storeCredential: async () => {},
+    },
+    "../i18n/vocabulary": vocabMod,
+    "../runtime": {},
+    "../store": {
+      activeCandidates: () => [],
+      activeInspect: () => null,
+      activeSession: () => null,
+      activeStoreKey: () => "anthropic-key",
+      composerBlocker: () => null,
+      composerDraftOf: () => ({ text: "" }),
+      getState: () => ({}),
+      setComposerDraft: () => {},
+      useComposerDraftText: () => "",
+      useWorkspace: (sel) =>
+        sel({
+          language: "en",
+          provider: {
+            provider: "anthropic",
+            claudeCli: { bin: "" },
+            codexCli: { bin: "", model: "" },
+            router: { bin: "", storeKey: "" },
+            anthropic: { model: "", storeKey: "anthropic-key" },
+          },
+          credential: { state: "absent", key: "anthropic-key" },
+          providerProfile: null,
+          probePhase: "failed",
+          probeError: { code: "ERR_CONNECTION_REFUSED", message: "Unable to reach provider endpoint" },
+          providerPhase: "ready",
+          providerError: null,
+          agentHost: null,
+          agentHostPhase: "idle",
+          agentHostError: null,
+        }),
+      writeComposerDraft: () => {},
+    },
+    "../ui/FormField": formFieldMod,
+    "../workspace/composerDraft": { submitComposerDraft: async () => {} },
+    "./DetailDisclosure": { DetailDisclosure: () => null },
+  });
+  const agentHtml = renderToStaticMarkup(createElement(AgentConnectionSettings));
+  const credInputId = agentHtml.match(/<input[^>]*data-testid="credential-input"[^>]*id="([^"]+)"/)?.[1]
+    ?? agentHtml.match(/<input[^>]*id="([^"]+)"[^>]*data-testid="credential-input"/)?.[1];
+  assert.ok(credInputId, "credential-input must have an id");
+  assert.match(agentHtml, new RegExp(`<label[^>]*for="${credInputId}"`));
+  assert.match(agentHtml, new RegExp(`aria-describedby="${credInputId}-status"`));
+  assert.match(agentHtml, new RegExp(`id="${credInputId}-status"[^>]*data-testid="credential-status"`));
+  assert.match(agentHtml, /role="alert"[^>]*aria-atomic="true"[^>]*data-testid="probe-error"/);
+
+  // SettingsDialog FolderSection source uses FormField with error/hint/label linkage
+  const settingsSrc = fs.readFileSync(path.join(SRC_DIR, "shell/SettingsDialog.tsx"), "utf8");
+  assert.match(settingsSrc, /<FormField[\s\S]*error=\{error\}[\s\S]*data-testid="settings-folder-input"/);
+  assert.match(settingsSrc, /button, input, select, textarea/);
+});
+
+test("unified :focus-visible rules cover inputs, selects, textareas, and read-only SeatEditor controls", () => {
+  const uiCss = fs.readFileSync(path.join(SRC_DIR, "ui/ui.css"), "utf8");
+  const shellCss = fs.readFileSync(path.join(SRC_DIR, "shell/shell.css"), "utf8");
+  const stylesCss = fs.readFileSync(path.join(SRC_DIR, "styles.css"), "utf8");
+  const canvasCss = fs.readFileSync(path.join(SRC_DIR, "canvas/canvas.css"), "utf8");
+
+  assert.match(uiCss, /\.rl-field input:focus-visible/);
+  assert.match(uiCss, /\.rl-field select:focus-visible/);
+  assert.match(uiCss, /\.rl-field textarea:focus-visible/);
+  assert.match(uiCss, /box-shadow:\s*0 0 0 var\(--focus-offset\) var\(--field\)/);
+
+  assert.match(shellCss, /\.sh-root :where\([^)]*input[^)]*select[^)]*textarea[^)]*\):focus-visible/);
+  assert.match(shellCss, /\.sh-scrim :where\([^)]*input[^)]*select[^)]*textarea[^)]*\):focus-visible/);
+
+  const fieldFocusMatch = stylesCss.match(/\.field input:focus-visible,\s*\.field select:focus-visible,\s*\.field textarea:focus-visible\s*\{([^}]+)\}/);
+  assert.ok(fieldFocusMatch, "Expected unified .field :focus-visible rule in styles.css");
+  assert.match(fieldFocusMatch[1], /outline:\s*var\(--focus-width,\s*2px\)\s+solid\s+var\(--focus\)/);
+  assert.doesNotMatch(fieldFocusMatch[1], /outline:\s*none/);
+
+  const readonlyFocusMatch = canvasCss.match(/\.rl-seat-input--readonly:focus-visible\s*\{([^}]+)\}/);
+  assert.ok(readonlyFocusMatch, "Expected .rl-seat-input--readonly:focus-visible rule in canvas.css");
+  assert.match(readonlyFocusMatch[1], /outline:\s*var\(--focus-width\)\s+solid\s+var\(--focus-paper\)/);
+  assert.match(readonlyFocusMatch[1], /outline-offset:\s*var\(--focus-offset\)/);
+  assert.doesNotMatch(canvasCss, /\.rl-seat-input--readonly:focus[^{]*\{[^}]*outline:\s*none/);
 });
