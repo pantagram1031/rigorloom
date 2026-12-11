@@ -35,11 +35,13 @@
 /// The namespace every target name gets. A generic credential's target is a
 /// flat global string; without a prefix, "ANTHROPIC_API_KEY" would collide with
 /// whatever else on the machine picked the same obvious name.
+#[cfg(windows)]
 const PREFIX: &str = "rigorloom-desktop:";
 
 /// Windows caps a generic credential blob at 5 × 512 bytes. Refuse above it
 /// here, with the limit named, rather than letting `CredWriteW` fail with a
 /// bare error code.
+#[cfg(windows)]
 const MAX_BLOB: usize = 2560;
 
 /// What a store key may be spelled with.
@@ -55,6 +57,7 @@ pub fn valid_key(key: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
 }
 
+#[cfg(windows)]
 fn target(key: &str) -> String {
     format!("{PREFIX}{key}")
 }
@@ -177,22 +180,60 @@ pub fn delete(key: &str) -> Result<bool, String> {
 }
 
 // --- everywhere else ---------------------------------------------------------
-// Not a stub that succeeds. A key the app claimed to have saved and did not
-// would be worse than an honest refusal.
+// Explicit dev-mode environment-variable fallback. Secrets are read from the
+// process environment only and are NEVER written to disk, logged, or returned
+// over IPC. Mutations (`set`/`delete`) remain honest refusals rather than
+// pretending to persist credentials.
 
 #[cfg(not(windows))]
-pub fn set(_key: &str, _secret: &str) -> Result<usize, String> {
-    Err("이 운영체제에는 아직 자격 증명 저장소를 붙이지 않았습니다.".into())
+fn dev_env_var_name(key: &str) -> String {
+    key.chars()
+        .map(|c| if c == '-' || c == '.' { '_' } else { c })
+        .collect()
 }
 
 #[cfg(not(windows))]
-pub fn get(_key: &str) -> Result<String, String> {
-    Err("이 운영체제에는 아직 자격 증명 저장소를 붙이지 않았습니다.".into())
+pub fn set(key: &str, _secret: &str) -> Result<usize, String> {
+    if !valid_key(key) {
+        return Err("자격 증명 이름은 영문·숫자·_-. 로만 쓸 수 있습니다.".into());
+    }
+    let env_name = dev_env_var_name(key);
+    Err(format!(
+        "Windows 외 환경에서는 자격 증명을 디스크나 OS 저장소에 저장하지 않습니다. 개발 모드에서는 환경 변수 '{env_name}'를 설정하십시오."
+    ))
 }
 
 #[cfg(not(windows))]
-pub fn delete(_key: &str) -> Result<bool, String> {
-    Err("이 운영체제에는 아직 자격 증명 저장소를 붙이지 않았습니다.".into())
+pub fn get(key: &str) -> Result<String, String> {
+    if !valid_key(key) {
+        return Err("자격 증명 이름이 올바르지 않습니다.".into());
+    }
+    let normalized = dev_env_var_name(key);
+    let found = std::env::var(key).ok().or_else(|| {
+        if normalized != key {
+            std::env::var(&normalized).ok()
+        } else {
+            None
+        }
+    });
+    match found {
+        Some(value) if !value.is_empty() => Ok(value),
+        Some(_) => Err(format!("환경 변수 '{normalized}'가 비어 있습니다.")),
+        None => Err(format!(
+            "Windows 외 개발 모드에서는 OS 자격 증명 저장소 대신 환경 변수 '{normalized}'를 읽습니다. 현재 설정되어 있지 않습니다."
+        )),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn delete(key: &str) -> Result<bool, String> {
+    if !valid_key(key) {
+        return Err("자격 증명 이름이 올바르지 않습니다.".into());
+    }
+    let env_name = dev_env_var_name(key);
+    Err(format!(
+        "Windows 외 환경에서는 자격 증명 저장소가 없어 삭제할 수 없습니다. 환경 변수 '{env_name}'를 해제하십시오."
+    ))
 }
 
 /// Present / absent, and how many bytes — never the value.
@@ -200,18 +241,19 @@ pub fn delete(_key: &str) -> Result<bool, String> {
 /// The byte count is deliberate: it is enough for a person to tell "I pasted
 /// the whole key" from "I pasted half of it", and not enough to be a leak.
 pub fn status(key: &str) -> serde_json::Value {
+    let source = if cfg!(windows) { "os_store" } else { "env" };
     if !valid_key(key) {
         return serde_json::json!({
-            "key": key, "state": "invalid",
+            "key": key, "state": "invalid", "source": source,
             "reason": "자격 증명 이름은 영문·숫자·_-. 로만 쓸 수 있습니다.",
         });
     }
     match get(key) {
         Ok(secret) => serde_json::json!({
-            "key": key, "state": "present", "bytes": secret.len(), "reason": null,
+            "key": key, "state": "present", "bytes": secret.len(), "source": source, "reason": null,
         }),
         Err(reason) => serde_json::json!({
-            "key": key, "state": "absent", "bytes": 0, "reason": reason,
+            "key": key, "state": "absent", "bytes": 0, "source": source, "reason": reason,
         }),
     }
 }
@@ -246,6 +288,55 @@ mod tests {
         // The load-bearing line: what crosses IPC never carries the value.
         assert!(!reported.to_string().contains(secret));
         assert!(delete(key).unwrap());
+        assert_eq!(status(key)["state"], "absent");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn non_windows_env_fallback_reads_secret_and_never_exposes_or_persists_it() {
+        let key = "RIGORLOOM_TEST_DEV_CRED_ENV";
+        let secret = "sk-dev-sentinel-9876543210";
+        std::env::remove_var(key);
+
+        let absent = status(key);
+        assert_eq!(absent["state"], "absent");
+        assert_eq!(absent["bytes"], 0);
+        assert_eq!(absent["source"], "env");
+        assert!(absent["reason"].as_str().unwrap_or("").contains(key));
+        assert!(get(key).is_err());
+
+        // Attempting to write refuses honestly and never leaks the secret or writes to disk.
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "rigorloom-credstore-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let set_err = set(key, secret).unwrap_err();
+        assert!(!set_err.contains(secret));
+        assert_eq!(std::fs::read_dir(&tmp_dir).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        // When exported in the environment, lookup succeeds and status reports only byte count.
+        std::env::set_var(key, secret);
+        assert_eq!(get(key).unwrap(), secret);
+        let present = status(key);
+        assert_eq!(present["state"], "present");
+        assert_eq!(present["bytes"], secret.len());
+        assert_eq!(present["source"], "env");
+        assert!(!present.to_string().contains(secret));
+
+        // Normalized hyphen/dot keys resolve through underscore env var names.
+        let dotted = "RIGORLOOM-TEST.DOTTED_CRED";
+        let normalized = "RIGORLOOM_TEST_DOTTED_CRED";
+        std::env::set_var(normalized, secret);
+        assert_eq!(get(dotted).unwrap(), secret);
+        let dotted_status = status(dotted);
+        assert_eq!(dotted_status["state"], "present");
+        assert!(!dotted_status.to_string().contains(secret));
+
+        std::env::remove_var(key);
+        std::env::remove_var(normalized);
         assert_eq!(status(key)["state"], "absent");
     }
 }

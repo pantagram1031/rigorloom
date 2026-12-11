@@ -54,6 +54,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
 use crate::credstore;
+use crate::python;
 
 /// Batched Agent Host events. One channel, arrays, same rule as the sidecar's.
 pub const EVENT_AGENT: &str = "agenthost://events";
@@ -93,7 +94,7 @@ pub struct HostLaunch {
 /// None of the three: the composer says so and stays honest rather than
 /// offering a send button that cannot send.
 pub fn resolve_host(resource_dir: Option<&Path>, repo_root: &Path) -> Result<HostLaunch, String> {
-    let python = std::env::var("RIGORLOOM_PYTHON").unwrap_or_else(|_| "python".into());
+    let python = python::resolve_python();
 
     if let Some(explicit) = std::env::var_os("RIGORLOOM_AGENT_HOST") {
         let script = PathBuf::from(explicit);
@@ -695,5 +696,37 @@ mod tests {
     fn no_credential_means_no_credential_member() {
         let document = compose_config("anthropic", &json!({ "model": "m" }), false).unwrap();
         assert!(document.get("credential").is_none());
+    }
+
+    #[test]
+    fn resolve_host_honors_python_override_and_os_default() {
+        let repo = std::env::temp_dir().join(format!(
+            "rigorloom-agenthost-py-test-{}",
+            std::process::id()
+        ));
+        let script = repo.join("agenthost").join("scripts").join("host.py");
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(&script, "# test stub\n").unwrap();
+
+        let prev_explicit = std::env::var_os("RIGORLOOM_AGENT_HOST");
+        std::env::remove_var("RIGORLOOM_AGENT_HOST");
+
+        {
+            let _env = python::test_support::PythonEnvGuard::set(None);
+            let launch = resolve_host(None, &repo).unwrap();
+            assert_eq!(launch.mode, "interpreter");
+            assert_eq!(launch.program, PathBuf::from(python::default_python()));
+        }
+        {
+            let _env = python::test_support::PythonEnvGuard::set(Some("/custom/py3"));
+            let launch = resolve_host(None, &repo).unwrap();
+            assert_eq!(launch.mode, "interpreter");
+            assert_eq!(launch.program, PathBuf::from("/custom/py3"));
+        }
+
+        if let Some(prev) = prev_explicit {
+            std::env::set_var("RIGORLOOM_AGENT_HOST", prev);
+        }
+        let _ = std::fs::remove_dir_all(&repo);
     }
 }

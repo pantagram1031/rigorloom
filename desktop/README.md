@@ -110,17 +110,40 @@ powershell -ExecutionPolicy Bypass -File desktop/scripts/screenshots.ps1
 # console in front and do not touch the mouse while it types.
 powershell -ExecutionPolicy Bypass -File desktop/scripts/ime.ps1
 
-# development (runs the interpreter directly; no freeze needed)
+# development (runs the interpreter directly; no freeze or placeholder needed)
 cd desktop && npm run tauri dev
+
+# packaged Windows release (requires frozen sidecar under src-tauri/resources/rigorloomd)
+cd desktop && npm run tauri:build:release
 ```
 
-`npm run tauri build`, not `cargo build --release`. `tauri-build` emits
-`cargo:rustc-cfg=dev` for a bare cargo invocation, so the binary points at the
-Vite dev server and shows `ERR_CONNECTION_REFUSED` when launched standalone.
+`npm run tauri:build:release` (or `npx tauri build --config src-tauri/tauri.bundle.conf.json`),
+not `cargo build --release`. `tauri-build` emits `cargo:rustc-cfg=dev` for a bare
+cargo invocation, so the binary points at the Vite dev server and shows
+`ERR_CONNECTION_REFUSED` when launched standalone.
 
-Dev mode spawns `python runtime/scripts/serve.py`; set `RIGORLOOM_PYTHON` to
-choose the interpreter. The UI reports which mode is live (`패키지` / `개발`) in
-the verification bar, because "works on my machine" is usually this.
+**Dev vs. release Tauri config split.** `src-tauri/tauri.conf.json` intentionally
+omits `bundle.resources`, so `npm run tauri dev`, `cargo check --locked`, and
+`cargo test --locked` work on a fresh clone without running `sidecar/build.ps1`
+or creating placeholder files. Packaged release builds pass the release overlay
+`--config src-tauri/tauri.bundle.conf.json` (wired into `desktop/scripts/build-clean.ps1`
+and `npm run tauri:build:release`), which declares `resources/rigorloomd/**/*`
+and still fails fast if the frozen sidecar is missing.
+
+**Interpreter defaults and non-Windows dev mode.** Dev mode spawns
+`runtime/scripts/serve.py` (as well as `agenthost/scripts/host.py` and
+`pipeline/scripts/module_registry.py`) using `RIGORLOOM_PYTHON` when set,
+defaulting to `python` on Windows and `python3` on macOS/Linux. The UI reports
+which mode is live (`패키지` / `개발`) in the verification bar, because "works
+on my machine" is usually this. On macOS and Linux dev hosts:
+
+- `sidecar.rs` uses POSIX liveness checks (`process_alive` + `watch_exit`) so
+  unexpected sidecar exits update shell status immediately;
+- `jobkill.rs` + `sidecar.rs` isolate the sidecar in its own POSIX process group
+  and tear down the group on shutdown so child processes do not leak;
+- `credstore.rs` provides an explicit read-only dev environment-variable
+  fallback (matching the credential key name, e.g. `RIGORLOOM_ANTHROPIC` or
+  `RIGORLOOM_ROUTER`) while preserving the zero-disk-secret guarantee.
 
 ### Testing
 
@@ -175,7 +198,7 @@ PyInstaller cannot freeze from. Override with `RIGORLOOM_SIDECAR_PYTHON`.
 | Obligation | Where |
 | --- | --- |
 | Job-object-confine every child | `jobkill.rs`, called in `Sidecar::spawn` before anything else can fail; the outcome is reported in the verification bar, never assumed |
-| One-dir under `bundle.resources` | `sidecar/build.ps1`, `tauri.conf.json` |
+| One-dir under `bundle.resources` | `sidecar/build.ps1`, `tauri.bundle.conf.json` |
 | Batch before crossing IPC | `sidecar.rs` — notifications and stderr go into `pending_out` and leave on a 100 ms timer as arrays |
 | `--noconsole`, no conhost | `build.ps1`, plus `CREATE_NO_WINDOW` on the spawn |
 | A designed loading state | `App.tsx` `<Boot>`; ~1.5 s to first usable paint is measured, so it has words in it |
