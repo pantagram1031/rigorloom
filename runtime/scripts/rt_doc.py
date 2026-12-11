@@ -1382,9 +1382,10 @@ class Doc:
     """A parsed .hwpx (or the engine's .hwpx of a .hwp), immutable once built: sections, paragraphs, tables,
     headings. `raw` are the exact .hwpx bytes it was parsed from; `sha` is the sha256 of the file's own bytes."""
 
-    def __init__(self, path, raw: bytes, fmt="hwpx", src_raw=None):
+    def __init__(self, path, raw: bytes, fmt="hwpx", src_raw=None, protected=False):
         src_raw = raw if src_raw is None else src_raw
         self.path, self.format, self.raw = Path(path), fmt, raw
+        self.protected = bool(protected)
         self.sha = _sha(src_raw)
         self.rev = self.sha[:12]
         self.zip = _Zip(raw, Path(path).name)
@@ -1513,6 +1514,156 @@ _DOCS = {}
 _DOCS_LOCK = threading.Lock()
 _DOCS_MAX = 8
 _HWP_LOCK = threading.Lock()
+_PW_SALT = os.urandom(32)
+
+
+def _validate_password(password):
+    if password is None:
+        return None
+    if not isinstance(password, str):
+        raise DocError("bad_input", "password must be a string")
+    if len(password) > 255:
+        raise DocError("bad_input", "password must be at most 255 characters")
+    return password
+
+
+def _pw_token(password) -> str:
+    if password is None:
+        return ""
+    return hashlib.blake2b(_PW_SALT + password.encode("utf-8"), digest_size=16).hexdigest()
+
+
+def _load_engine_mod(name: str):
+    """Import an hwp-engine module (e.g. hnc_crypto, hnc_guard, hwp5, docx_in) from the configured engine dir."""
+    d, _why = _engine_dir()
+    if d is not None and str(d) not in sys.path:
+        sys.path.insert(0, str(d))
+    try:
+        return __import__(name)
+    except ImportError:
+        try:
+            return importlib.import_module("hwp_engine." + name)
+        except ImportError:
+            return None
+
+
+def _is_encrypted_hwpx_bytes(data: bytes) -> bool:
+    if not data.startswith(b"PK"):
+        return False
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            if "META-INF/manifest.xml" in z.namelist():
+                raw = z.read("META-INF/manifest.xml")
+                return b"encryption-data" in raw
+    except (zipfile.BadZipFile, OSError, ValueError):
+        pass
+    return False
+
+
+def _is_encrypted_docx_cfb(data: bytes) -> bool:
+    if not data.startswith(b"\xd0\xcf\x11\xe0"):
+        return False
+    hc = _load_engine_mod("hnc_crypto")
+    if hc is not None:
+        return bool(hc.is_encrypted_docx(data))
+    return (b"E\x00n\x00c\x00r\x00y\x00p\x00t\x00i\x00o\x00n\x00I\x00n\x00f\x00o\x00" in data
+            and b"E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d\x00P\x00a\x00c\x00k\x00a\x00g\x00e\x00" in data)
+
+
+def _is_encrypted_hwp_cfb(data: bytes) -> bool:
+    if not data.startswith(b"\xd0\xcf\x11\xe0"):
+        return False
+    hc = _load_engine_mod("hnc_crypto")
+    if hc is not None:
+        return bool(hc.is_encrypted_hwp(data))
+    return False
+
+
+def _detect_doc_format(data: bytes, path) -> str:
+    if data.startswith(b"PK"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                names = set(z.namelist())
+                if "word/document.xml" in names or (
+                    "[Content_Types].xml" in names and "Contents/header.xml" not in names
+                ):
+                    return "docx"
+        except (zipfile.BadZipFile, OSError, ValueError):
+            pass
+        return "hwpx"
+    if data.startswith(b"\xd0\xcf\x11\xe0"):
+        if _is_encrypted_docx_cfb(data):
+            return "docx"
+        return "hwp"
+    suf = Path(path).suffix.lower().lstrip(".")
+    if suf in ("md", "markdown", "txt"):
+        return "md"
+    raise DocError("bad_input", "not a .hwpx, .hwp, or .docx document: %s" % Path(path).name)
+
+
+def _map_guard_error(exc):
+    code = getattr(exc, "code", None) or "bad_input"
+    msg = getattr(exc, "message", None) or str(exc)
+    return DocError(code, msg)
+
+
+def _decrypt_hwpx_in_memory(data: bytes, password, name: str) -> bytes:
+    if not password:
+        raise DocError("password_required", "%s is password-protected; supply password to open it" % name)
+    hc = _load_engine_mod("hnc_crypto")
+    hg = _load_engine_mod("hnc_guard")
+    if hc is None or hg is None:
+        raise _unavailable("opening password-protected .hwpx files needs the HWP engine", "crypto_engine_missing")
+    try:
+        dec = hc.decrypt_hwpx(data, password, name)
+        hg.hwpx_validate(dec, name)
+        return dec
+    except Exception as exc:
+        if isinstance(exc, DocError):
+            raise
+        if hasattr(exc, "code") and hasattr(exc, "message"):
+            raise _map_guard_error(exc) from exc
+        raise DocError("bad_input", "could not decrypt %s: %s" % (name, exc)) from exc
+
+
+def _hwp_to_hwpx_in_memory(data: bytes, password, name: str) -> bytes:
+    hg = _load_engine_mod("hnc_guard")
+    h5 = _load_engine_mod("hwp5")
+    if hg is None or h5 is None:
+        raise _unavailable(".hwp files need the HWP engine; only .hwpx is supported without it",
+                           "hwp_binary_unsupported")
+    try:
+        hg.hwp_validate(data, name, password=password)
+        hwpx_bytes, _h = h5.hwp_to_hwpx_bytes(data, password=password)
+        return hwpx_bytes
+    except Exception as exc:
+        if isinstance(exc, DocError):
+            raise
+        if hasattr(exc, "code") and hasattr(exc, "message"):
+            raise _map_guard_error(exc) from exc
+        raise DocError("bad_input", "could not open %s: %s" % (name, exc)) from exc
+
+
+def _docx_to_hwpx_in_memory(data: bytes, password, name: str) -> bytes:
+    di = _load_engine_mod("docx_in")
+    hk = _load_engine_mod("hwpx_kit")
+    hs = _load_engine_mod("hnc_save")
+    if di is None or hk is None or hs is None:
+        raise _unavailable(".docx files need the HWP engine; only .hwpx is supported without it", "docx_unsupported")
+    try:
+        spec, _lossy = di.docx_to_spec(data, media_dir=None, password=password)
+        blank = Path(di.BLANK_FORM)
+        doc = hk.Hwpx(str(blank))
+        b = hk.Builder(doc, hk.heuristic_eq_size)
+        b.apply(json.loads(json.dumps(spec["ops"])))
+        pk = hs.Package.load(doc)
+        return hs.zip_bytes(pk.items())
+    except Exception as exc:
+        if isinstance(exc, DocError):
+            raise
+        if hasattr(exc, "code") and hasattr(exc, "message"):
+            raise _map_guard_error(exc) from exc
+        raise DocError("bad_input", "could not open %s: %s" % (name, exc)) from exc
 
 
 def _hwp_to_hwpx(e, data: bytes, sha: str) -> bytes:
@@ -1537,19 +1688,20 @@ def _hwp_to_hwpx(e, data: bytes, sha: str) -> bytes:
     return conv.read_bytes()
 
 
-def _load(path, *, meta=True):
-    """The Doc of a file's current bytes (cached by path, content and engine). The rev it carries is the rev of
-    exactly the bytes it parsed. With meta, the engine's layout and form analysis are loaded once per Doc, so
-    every function resolves addresses against the same metadata whatever ran before. meta="layout" loads only
-    the layout (render and geometry take page numbers, not addresses: no outline/analyze for a preview copy)."""
+def _load(path, *, meta=True, password=None):
+    """The Doc of a file's current bytes (cached by path, content, engine, and salted password token). The rev it
+    carries is the rev of exactly the bytes it parsed. With meta, the engine's layout and form analysis are loaded
+    once per Doc, so every function resolves addresses against the same metadata whatever ran before. meta="layout"
+    loads only the layout (render and geometry take page numbers, not addresses: no outline/analyze for a preview copy)."""
+    password = _validate_password(password)
     p = _need_file(path)
     data = _read_bytes(p)
-    fmt = _format_of_bytes(data[:8], p)
+    fmt = _detect_doc_format(data, p)
     if fmt == "md":
         raise DocError("bad_input", "a markdown file is not a document here; use new() or convert()")
     sha = _sha(data)
     e = _engine()
-    key = (str(p), sha, id(e) if e is not None else None)
+    key = (str(p), sha, id(e) if e is not None else None, _pw_token(password))
     with _DOCS_LOCK:
         d = _DOCS.get(key)
     if d is None:
@@ -1557,15 +1709,36 @@ def _load(path, *, meta=True):
             if e is None:
                 raise _unavailable(".hwp files need the HWP engine; only .hwpx is supported without it",
                                    "hwp_binary_unsupported")
-            d = Doc(p, _hwp_to_hwpx(e, data, sha), "hwp", src_raw=data)
+            if _is_encrypted_hwp_cfb(data):
+                if not password:
+                    raise DocError("password_required",
+                                   "%s is password-protected; supply password to open it" % p.name)
+                hwpx_bytes = _hwp_to_hwpx_in_memory(data, password, p.name)
+                d = Doc(p, hwpx_bytes, "hwp", src_raw=data, protected=True)
+            else:
+                d = Doc(p, _hwp_to_hwpx(e, data, sha), "hwp", src_raw=data)
+        elif fmt == "docx":
+            is_enc = _is_encrypted_docx_cfb(data)
+            if is_enc and not password:
+                raise DocError("password_required",
+                               "%s is password-protected; supply password to open it" % p.name)
+            if e is None:
+                raise _unavailable(".docx files need the HWP engine; only .hwpx is supported without it",
+                                   "docx_unsupported")
+            hwpx_bytes = _docx_to_hwpx_in_memory(data, password, p.name)
+            d = Doc(p, hwpx_bytes, "docx", src_raw=data, protected=is_enc)
         else:
-            d = Doc(p, data, "hwpx")
+            if _is_encrypted_hwpx_bytes(data):
+                dec = _decrypt_hwpx_in_memory(data, password, p.name)
+                d = Doc(p, dec, "hwpx", src_raw=data, protected=True)
+            else:
+                d = Doc(p, data, "hwpx")
         with _DOCS_LOCK:
             d = _DOCS.setdefault(key, d)
             while len(_DOCS) > _DOCS_MAX:
                 _DOCS.pop(next(iter(_DOCS)))
     if meta and e is not None:
-        _ensure_meta(d, e, places=meta != "layout")
+        _ensure_meta(d, e, places=meta != "layout", password=password)
     return d
 
 
@@ -1575,7 +1748,7 @@ def _set_layout(doc, layout):
                        if isinstance(s, dict) and isinstance(s.get("para"), int) and s["para"] >= 0] or [0]
 
 
-def _ensure_meta(d, e, places=True):
+def _ensure_meta(d, e, places=True, password=None):
     """Layout (pages) and form analysis (headings, places) from the engine, once per Doc. A transient failure
     (timeout, worker gone) is retried by the next call; any other failure is kept, and the Doc then uses the
     built-in analysis, the same for every caller. places=False: the layout only (the rest waits for a caller
@@ -1585,10 +1758,20 @@ def _ensure_meta(d, e, places=True):
     with d.meta_lock:
         if d.meta_done or (not places and d.layout is not None):
             return
-        f = str(d.engine_file())
+        if d.protected and d.format == "docx":
+            # Never write an unencrypted temporary copy of a protected .docx to disk;
+            # built-in XML analysis on the in-memory converted .hwpx provides outline/headings/tables.
+            d.meta_done = True
+            return
+        if d.protected:
+            f = str(d.path)
+            pw_kw = {"password": password} if password is not None else {}
+        else:
+            f = str(d.engine_file())
+            pw_kw = {}
         transient = False
         if d.layout is None:
-            r = e.call("pages", f)
+            r = e.call("pages", f, **pw_kw)
             if r.get("ok"):
                 _set_layout(d, r)
             else:
@@ -1600,10 +1783,10 @@ def _ensure_meta(d, e, places=True):
         if d.engine_places is None:
             # an engine whose outline takes known=[ids] (doc-core-api.md, amendment 2026-11-19 05:50Z) lists the
             # seats this module filled; one without it (or without outline) is asked for analyze() as before
-            o = e.call("outline", f, known=sorted(_known_ids(d)))
+            o = e.call("outline", f, known=sorted(_known_ids(d)), **pw_kw)
             if o.get("ok") and isinstance(o.get("places"), list):
                 d.engine_outline = [x for x in o["places"] if isinstance(x, dict) and isinstance(x.get("at"), str)]
-            a = e.call("analyze", f)
+            a = e.call("analyze", f, **pw_kw)
             if a.get("ok") and isinstance(a.get("places", []), list):
                 d.engine_places = [x for x in a.get("places") or [] if isinstance(x, dict)]
                 d.engine_headings = [x for x in a.get("headings") or [] if isinstance(x, dict)]
@@ -2287,9 +2470,9 @@ def _fonts(doc, approx=None):
 
 
 @_api
-def open(path):  # noqa: A001 - the doc_core verb
+def open(path, password=None):  # noqa: A001 - the doc_core verb
     """{rev, format, pages?, sections, fonts: {used, substituted}, engine}"""
-    doc = _load(path)
+    doc = _load(path, password=password)
     out = {"rev": doc.rev, "format": doc.format, "sections": len(doc.secs), "paragraphs": len(doc.top),
            "tables": len(doc.tables), "engine": _engine_info()}
     lay = getattr(doc, "layout", None)
@@ -2300,11 +2483,11 @@ def open(path):  # noqa: A001 - the doc_core verb
 
 
 @_api
-def outline(path):
+def outline(path, password=None):
     """{rev, paragraphs, paragraph_range, headings: [{at, level, text, page?}],
     tables: [{at, rows, cols, title?, caption?, in?, page?}],
     places: [{id, at, label, kind, value, filled, page?}], places_complete, places_reason?}"""
-    doc = _load(path)
+    doc = _load(path, password=password)
     heads = [{"at": h["at"], "level": h["level"], "text": h["text"],
               **({"page": doc.page_of(h["para"])} if doc.page_starts else {})} for h in _headings(doc)]
     tables = []
