@@ -56,32 +56,66 @@ LEGACY_ALWAYS = ("install", "doctor", "guard", "style", "engine", "ui", "demo")
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED, EXIT_INTERNAL = 0, 2, 3, 4
 
+def _guide_help_parts() -> tuple[str, str, tuple[str, ...], str]:
+    """Build guide summary, description, examples, and topic arg help from installed topics."""
+    topics = rt_toolset.guide_topics()
+    writing = [t for t in topics if t != rt_toolset.OPS_TOPIC]
+    topics_csv = ", ".join(topics)
+    if not writing:
+        summary = "편집 작업(ops) 안내 (한국어 작성 안내 미설치)"
+        description = (
+            "편집 작업(ops) 안내를 봅니다. 주제 없이 실행하면 사용 가능한 주제 목록이 나옵니다. "
+            "현재 설치에는 한국어 작성 안내가 없습니다."
+        )
+        examples = ("rigorloom guide", f"rigorloom guide {rt_toolset.OPS_TOPIC}")
+        arg_help = f"사용 가능한 주제: {topics_csv} (한국어 작성 안내 미설치)"
+    else:
+        summary = f"작성·편집 작업 안내 ({topics_csv})"
+        description = (
+            f"문서 작성 안내와 편집 작업({rt_toolset.OPS_TOPIC}) 안내를 봅니다. "
+            f"주제 없이 실행하면 주제 목록이 나옵니다. 사용 가능한 주제: {topics_csv}."
+        )
+        examples = ("rigorloom guide", f"rigorloom guide {writing[0]}")
+        arg_help = f"사용 가능한 주제: {topics_csv}"
+    return summary, description, examples, arg_help
+
+
+def _guide_verb_help() -> tuple[str, tuple[str, ...]]:
+    _, description, examples, _ = _guide_help_parts()
+    return description, examples
+
+
+def _help_sections() -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...]:
+    guide_summary = _guide_help_parts()[0]
+    return (
+        ("읽기", (
+            ("open FILE", "문서 구조: 쪽, 글꼴, 제목, 표, 채울 칸과 주소"),
+            ("read FILE [--at 주소]", "본문 읽기 (긴 글은 --cursor로 이어 읽기)"),
+            ("find FILE 찾을말", "찾은 곳의 주소 표시"),
+            ("preview FILE", "쪽 미리보기(PNG)"),
+        )),
+        ("쓰기 (원본은 save 전까지 그대로)", (
+            ("edit FILE --op JSON", "고치기: set, replace, insert_after, delete, table.*"),
+            ("fill FILE --set 칸=값", "양식 채우기 (서명·날인 칸은 건너뜀)"),
+            ("new 내용.md", "마크다운으로 새 문서 만들기"),
+            ("save FILE [--to 경로]", "초안을 파일로 저장 (덮어쓰기 전 확인, undo로 되돌리기)"),
+            ("convert FILE -o OUT", "다른 형식으로 내보내기 (pdf, docx, md, png)"),
+        )),
+        ("점검과 기록", (
+            ("check FILE", "문체·쪽 배치·글꼴 점검, 숫자 변경 확인"),
+            ("changes [FILE]", "초안과 저장 기록"),
+            ("undo FILE", "마지막 저장 되돌리기"),
+            ("guide [주제]", guide_summary),
+        )),
+        ("에이전트", (
+            ("mcp [--allow 폴더]", "에이전트가 이 명령들을 도구로 쓸 수 있도록 MCP 서버(stdio) 실행"),
+        )),
+    )
+
+
 #: The top-level help, one (usage, what it does) row per verb. Usage columns
 #: are padded by terminal width, so Korean in a usage still lines up.
-HELP_SECTIONS = (
-    ("읽기", (
-        ("open FILE", "문서 구조: 쪽, 글꼴, 제목, 표, 채울 칸과 주소"),
-        ("read FILE [--at 주소]", "본문 읽기 (긴 글은 --cursor로 이어 읽기)"),
-        ("find FILE 찾을말", "찾은 곳의 주소 표시"),
-        ("preview FILE", "쪽 미리보기(PNG)"),
-    )),
-    ("쓰기 (원본은 save 전까지 그대로)", (
-        ("edit FILE --op JSON", "고치기: set, replace, insert_after, delete, table.*"),
-        ("fill FILE --set 칸=값", "양식 채우기 (서명·날인 칸은 건너뜀)"),
-        ("new 내용.md", "마크다운으로 새 문서 만들기"),
-        ("save FILE [--to 경로]", "초안을 파일로 저장 (덮어쓰기 전 확인, undo로 되돌리기)"),
-        ("convert FILE -o OUT", "다른 형식으로 내보내기 (pdf, docx, md, png)"),
-    )),
-    ("점검과 기록", (
-        ("check FILE", "문체·쪽 배치·글꼴 점검, 숫자 변경 확인"),
-        ("changes [FILE]", "초안과 저장 기록"),
-        ("undo FILE", "마지막 저장 되돌리기"),
-        ("guide [주제]", "공문·보고서·양식 작성 안내"),
-    )),
-    ("에이전트", (
-        ("mcp [--allow 폴더]", "에이전트가 이 명령들을 도구로 쓸 수 있도록 MCP 서버(stdio) 실행"),
-    )),
-)
+HELP_SECTIONS = _help_sections()
 HELP_TAIL = """\
 공통 옵션: --json (JSON으로 출력)  --color auto|always|never
 명령마다 자세히: rigorloom <명령> --help
@@ -97,7 +131,7 @@ HELP_USAGE_COLUMNS = 22
 
 def help_text() -> str:
     lines = ["rigorloom — 에이전트와 함께 한글·워드·마크다운 문서를 편집하는 도구", ""]
-    for title, rows in HELP_SECTIONS:
+    for title, rows in _help_sections():
         lines.append(title)
         for usage, what in rows:
             lines.append(f"  {pad(usage, HELP_USAGE_COLUMNS)}  {what}".rstrip())
@@ -157,8 +191,7 @@ VERB_HELP = {
     "convert": ("다른 형식으로 내보냅니다. -o로 지정한 파일의 확장자는 --to로 지정한 형식과 일치해야 합니다.",
                 ("rigorloom convert 보고서.hwpx --to pdf -o 보고서.pdf",
                  "rigorloom convert 보고서.hwpx --to docx -o 보고서.docx")),
-    "guide": ("공문·보고서·양식 작성 안내를 봅니다. 주제 없이 실행하면 주제 목록이 나옵니다.",
-              ("rigorloom guide", "rigorloom guide gongmun")),
+    "guide": _guide_verb_help(),
 }
 
 
@@ -190,7 +223,7 @@ class _Help(argparse.RawDescriptionHelpFormatter):
 
 
 def _verb(sub, name: str, summary: str) -> argparse.ArgumentParser:
-    what, examples = VERB_HELP[name]
+    what, examples = _guide_verb_help() if name == "guide" else VERB_HELP[name]
     epilog = "예:\n" + "\n".join(f"  {line}" for line in examples)
     return sub.add_parser(name, help=summary, description=what, epilog=epilog,
                           formatter_class=_Help, add_help=False)
@@ -359,8 +392,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
     _common(p)
 
-    p = _verb(sub, "guide", "작성 안내")
-    p.add_argument("topic", nargs="?", metavar="주제", help="gongmun, report, forms, layout, writing, workflow")
+    guide_summary, _, _, guide_arg_help = _guide_help_parts()
+    p = _verb(sub, "guide", guide_summary)
+    p.add_argument("topic", nargs="?", metavar="주제", help=guide_arg_help)
     _common(p)
     return root
 
