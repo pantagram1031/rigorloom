@@ -1,6 +1,11 @@
 import { wp3t } from "../i18n/v2/wp3";
 import type { CanvasChangeRef } from "../model/page";
 import type { UiLanguage } from "../types";
+import {
+  ReviewIndicator,
+  formatReviewChangeAria,
+  type ReviewIndicatorState,
+} from "../ui";
 
 export interface ScrollMapTick {
   item: CanvasChangeRef;
@@ -42,13 +47,15 @@ export function ScrollMap({
       />
       {ticks.map(({ item, topPct }) => {
         const isSelected = item.id === selectedChangeId;
-        const kind = item.isFactChanged
-          ? "fact"
-          : item.isStale || item.source === "test"
-            ? "attn"
-            : item.decision === "pending"
-              ? "pending"
-              : "decided";
+        const kind: Extract<ReviewIndicatorState, "fact" | "attn" | "pending" | "decided"> =
+          item.isFactChanged
+            ? "fact"
+            : item.isStale || item.source === "test"
+              ? "attn"
+              : item.decision === "pending"
+                ? "pending"
+                : "decided";
+        const tickAria = formatReviewChangeAria(item.n, kind, language);
 
         return (
           <button
@@ -61,12 +68,21 @@ export function ScrollMap({
             data-testid={`scrollmap-tick-${item.n}`}
             data-fact={kind === "fact" ? "true" : undefined}
             data-source={kind === "pending" ? "agent" : undefined}
-            aria-label={wp3t("margin_mark_aria", language, [item.n])}
+            data-review-state={kind}
+            title={tickAria}
+            aria-label={tickAria}
             onClick={(e) => {
               e.stopPropagation();
               onSelect(item.id);
             }}
-          />
+          >
+            <ReviewIndicator
+              state={kind}
+              variant="scrollmap"
+              language={language}
+              decorative
+            />
+          </button>
         );
       })}
     </div>

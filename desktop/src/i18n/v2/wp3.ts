@@ -48,6 +48,14 @@ export const WP3_VOCABULARY = {
     ko: "본문 글자 모양에 맞춤",
     en: "Matched to body style",
   },
+  review_state_attn: { ko: "확인 필요", en: "Needs review" },
+  review_state_stale: { ko: "지난 제안", en: "Outdated" },
+  review_state_pending: { ko: "검토 대기", en: "Pending" },
+  review_state_accepted: { ko: "받아들임", en: "Accepted" },
+  review_state_rejected: { ko: "제외됨", en: "Excluded" },
+  review_state_decided: { ko: "검토 완료", en: "Decided" },
+  review_change_state_aria: { ko: "변경 {0}, {1}", en: "Change {0}, {1}" },
+  outline_range_state_aria: { ko: "변경 {0}, {1}", en: "Changes {0}, {1}" },
 
   // Seat editing & status bar & zoom
   seat_editor_label: { ko: "칸 편집", en: "Edit cell" },

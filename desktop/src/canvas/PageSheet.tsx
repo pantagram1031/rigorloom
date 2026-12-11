@@ -51,6 +51,11 @@ import type { MarkToolbarAnchor } from "./MarkToolbar";
 import type { ScrollMapTick } from "./ScrollMap";
 import { useEngineEditOverlay } from "./EngineEditOverlay";
 import { SeatEditor } from "./SeatEditor";
+import {
+  ReviewIndicator,
+  formatReviewChangeAria,
+  resolveReviewIndicatorState,
+} from "../ui";
 
 export function groupCellRunsIntoParagraphs<R extends { text: string }>(
   runs: readonly R[],
@@ -255,12 +260,9 @@ export type MarkVisualState =
   | "rejected";
 
 export function resolveMarkVisualState(ch: CanvasChangeRef): MarkVisualState {
-  if (ch.isFactChanged) return "fact";
-  if (ch.isStale) return "stale";
-  if (ch.source === "test") return "test";
-  if (ch.decision === "rejected") return "rejected";
-  if (ch.decision === "accepted") return "accepted";
-  return "pending";
+  const resolved = resolveReviewIndicatorState(ch);
+  if (resolved === "attn" || resolved === "decided") return "pending";
+  return resolved;
 }
 
 function renderInlineMarkDiff(
@@ -270,6 +272,7 @@ function renderInlineMarkDiff(
   onClickMark: (e: MouseEvent, item: CanvasChangeRef) => void,
   findQuery: string,
   activeFindMatch = false,
+  language: UiLanguage = "ko",
 ): ReactNode {
   const state = resolveMarkVisualState(ch);
   const sourceAttr = ch.source;
@@ -283,6 +286,17 @@ function renderInlineMarkDiff(
     return text ? renderTextWithNowrapTokens(text, findQuery, activeFindMatch) : null;
   }
 
+  const ariaSummary = formatReviewChangeAria(ch.n, state, language);
+  const indicator = (
+    <ReviewIndicator
+      state={state}
+      variant="inline"
+      language={language}
+      label={ariaSummary}
+      source={sourceAttr}
+    />
+  );
+
   // `marks` view: rejected reverts visually to base text cleanly (margin bar keeps dotted mark)
   if (ch.decision === "rejected") {
     return (
@@ -295,9 +309,11 @@ function renderInlineMarkDiff(
         data-source={sourceAttr}
         data-selected={isSelected ? "true" : undefined}
         data-selected-anchor={isSelected ? "true" : undefined}
+        title={ariaSummary}
         onClick={(e) => onClickMark(e, ch)}
       >
         {renderTextWithNowrapTokens(ch.before, findQuery, activeFindMatch)}
+        {indicator}
       </span>
     );
   }
@@ -312,6 +328,7 @@ function renderInlineMarkDiff(
     "data-fact": ch.isFactChanged ? "true" : undefined,
     "data-selected": isSelected ? "true" : undefined,
     "data-selected-anchor": isSelected ? "true" : undefined,
+    title: ariaSummary,
     onClick: (e: MouseEvent) => onClickMark(e, ch),
   };
 
@@ -323,6 +340,7 @@ function renderInlineMarkDiff(
     return (
       <span {...wrapperProps}>
         <del className="rl-del">{renderTextWithNowrapTokens(before, findQuery, activeFindMatch)}</del>
+        {indicator}
       </span>
     );
   }
@@ -349,6 +367,7 @@ function renderInlineMarkDiff(
             {renderTextWithNowrapTokens(after, findQuery, activeFindMatch)}
           </ins>
         )}
+        {indicator}
       </span>
     );
   }
@@ -361,6 +380,7 @@ function renderInlineMarkDiff(
         <ins className="rl-ins">
           {renderTextWithNowrapTokens(suffix, findQuery, activeFindMatch)}
         </ins>
+        {indicator}
       </span>
     );
   }
@@ -369,6 +389,7 @@ function renderInlineMarkDiff(
     <span {...wrapperProps}>
       <del className="rl-del">{renderTextWithNowrapTokens(before, findQuery, activeFindMatch)}</del>{" "}
       <ins className="rl-ins">{renderTextWithNowrapTokens(after, findQuery, activeFindMatch)}</ins>
+      {indicator}
     </span>
   );
 }
@@ -1011,6 +1032,7 @@ export function PageSheet({
               handleMarkClick,
               findQuery,
               activeFindCellKey === key,
+              language,
             )}
           </div>
         </div>
@@ -1061,6 +1083,7 @@ export function PageSheet({
                       handleMarkClick,
                       findQuery,
                       activeFindCellKey === key,
+                      language,
                     )}
                   </span>
                 );
@@ -1187,6 +1210,11 @@ export function PageSheet({
                     const reviewChange = view === "marks" && !isEditing
                       ? cellChanges.find((change) => change.id === selectedChangeId) ?? cellChanges[0]
                       : undefined;
+                    const cellReviewState = reviewChange ? resolveMarkVisualState(reviewChange) : undefined;
+                    const cellReviewAria =
+                      reviewChange && cellReviewState
+                        ? formatReviewChangeAria(reviewChange.n, cellReviewState, language)
+                        : undefined;
                     const fontInfo = regionFaceByCell.get(key);
                     const cellFontFamily = fontInfo
                       ? `${fontInfo.face ? `"${fontInfo.face.replace(/"/g, "")}", ` : ""}${
@@ -1226,6 +1254,9 @@ export function PageSheet({
                         data-cell-key={key}
                         data-address={address}
                         data-testid={`page-cell-${table.index}-${cell.addr.row}-${cell.addr.col}`}
+                        data-review-state={cellReviewState}
+                        aria-label={rasterUrl ? cellReviewAria : undefined}
+                        aria-description={cellReviewAria}
                         onMouseEnter={() => {
                           if (!isSpacerCell) {
                             const label = deriveBlankCellLabel(
@@ -1262,7 +1293,7 @@ export function PageSheet({
                         }}
                       >
                         {renderCellContent(cell, key, cellChanges, region)}
-                        {reviewChange ? <ReviewMark change={reviewChange} zoom={effectiveZoom} selected={hasSelectedMark} /> : null}
+                        {reviewChange ? <ReviewMark change={reviewChange} zoom={effectiveZoom} selected={hasSelectedMark} language={language} /> : null}
                       </td>
                     );
                   })}
@@ -1279,6 +1310,11 @@ export function PageSheet({
           const reviewChange = rasterUrl && view === "marks"
             ? paraChanges.find((change) => change.id === selectedChangeId) ?? paraChanges[0]
             : undefined;
+          const paraReviewState = reviewChange ? resolveMarkVisualState(reviewChange) : undefined;
+          const paraReviewAria =
+            reviewChange && paraReviewState
+              ? formatReviewChangeAria(reviewChange.n, paraReviewState, language)
+              : undefined;
           const region = textMap[`p:${para.at_para}`];
           const runMap = new Map<number, CanvasChangeRef>();
           for (const ch of paraChanges) {
@@ -1292,6 +1328,9 @@ export function PageSheet({
               style={rect ? rectStyle(rect) : undefined}
               data-para-key={`p:${para.at_para}`}
               data-testid={`page-para-${para.at_para}`}
+              data-review-state={paraReviewState}
+              aria-label={paraReviewAria}
+              aria-description={paraReviewAria}
               onClick={(event) => {
                 if (paraChanges.length > 0) {
                   onSelectChange(paraChanges[0].id, { fromCanvas: true });
@@ -1328,6 +1367,7 @@ export function PageSheet({
                           handleMarkClick,
                           findQuery,
                           activeFindCellKey === `p:${para.at_para}`,
+                          language,
                         )}
                       </span>
                     );
@@ -1341,7 +1381,7 @@ export function PageSheet({
                 )}
               </p>
               {reviewChange ? <ReviewMark change={reviewChange} zoom={effectiveZoom}
-                selected={reviewChange.id === selectedChangeId} /> : null}
+                selected={reviewChange.id === selectedChangeId} language={language} /> : null}
             </div>
           );
         })}
@@ -1356,6 +1396,8 @@ export function PageSheet({
                   ch.id === selectedChangeId,
                   handleMarkClick,
                   findQuery,
+                  false,
+                  language,
                 )}
               </div>
             ))}

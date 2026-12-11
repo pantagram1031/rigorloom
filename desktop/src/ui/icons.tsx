@@ -29,6 +29,13 @@ export const ICON_NAMES = [
   "zoomIn",
   "zoomOut",
   "dot",
+  "reviewFact",
+  "reviewAttn",
+  "reviewStale",
+  "reviewTest",
+  "reviewPending",
+  "reviewRejected",
+  "reviewDecided",
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -161,6 +168,55 @@ function renderGlyph(name: IconName): JSX.Element {
       );
     case "dot":
       return <circle cx={8} cy={8} r={3} fill="currentColor" stroke="none" />;
+    case "reviewFact":
+      return (
+        <>
+          <path d="M8 1.5L14.5 8L8 14.5L1.5 8Z" />
+          <path d="M8 5V8.5M8 10.75V11.25" />
+        </>
+      );
+    case "reviewAttn":
+      return (
+        <>
+          <path d="M8 2L14 13.5H2Z" />
+          <path d="M8 6.25V9.5M8 11.25V11.75" />
+        </>
+      );
+    case "reviewStale":
+      return (
+        <>
+          <circle cx={8} cy={8} r={5.5} strokeDasharray="2.5 2" />
+          <path d="M8 5V8.5L10.5 10" />
+        </>
+      );
+    case "reviewTest":
+      return (
+        <>
+          <rect x={2.5} y={2.5} width={11} height={11} />
+          <path d="M3 10L10 3M6 13L13 6" />
+        </>
+      );
+    case "reviewPending":
+      return (
+        <>
+          <circle cx={8} cy={8} r={5.5} />
+          <circle cx={8} cy={8} r={1.5} />
+        </>
+      );
+    case "reviewRejected":
+      return (
+        <>
+          <circle cx={8} cy={8} r={5.5} />
+          <path d="M4.5 11.5L11.5 4.5" />
+        </>
+      );
+    case "reviewDecided":
+      return (
+        <>
+          <rect x={2.5} y={2.5} width={11} height={11} />
+          <path d="M5 8.2L7 10.2L11 5.8" />
+        </>
+      );
   }
 }
 

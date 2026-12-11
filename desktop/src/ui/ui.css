@@ -234,6 +234,160 @@
   font-weight: var(--weight-semibold);
 }
 
+/* ── Visually hidden accessible text helper ────────────────────────────── */
+.rl-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── ReviewIndicator (unified geometric + stroke + text cues, WCAG 1.4.1) ─ */
+.rl-review-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
+  color: var(--text-2);
+}
+
+.rl-review-indicator[data-fact] {
+  color: var(--fact);
+}
+
+.rl-review-indicator--attn,
+.rl-review-indicator--stale,
+.rl-review-indicator--test {
+  color: var(--attn);
+}
+
+.rl-review-indicator--pending[data-accent],
+.rl-review-indicator--pending[data-source="agent"] {
+  color: var(--accent);
+}
+
+.rl-review-indicator--accepted,
+.rl-review-indicator--decided {
+  color: var(--text-3);
+}
+
+.rl-review-indicator--rejected {
+  color: var(--text-3);
+}
+
+.rl-review-indicator--inline {
+  vertical-align: super;
+  margin-inline-start: 2px;
+  color: var(--mark-insert);
+}
+
+.rl-review-indicator--inline[data-fact] {
+  color: var(--mark-fact);
+}
+
+.rl-review-indicator--inline.rl-review-indicator--stale,
+.rl-review-indicator--inline.rl-review-indicator--attn {
+  color: var(--mark-stale);
+}
+
+.rl-review-indicator--inline.rl-review-indicator--test {
+  color: var(--mark-test);
+}
+
+.rl-review-indicator--inline.rl-review-indicator--accepted {
+  color: var(--mark-accepted);
+}
+
+.rl-review-indicator--inline.rl-review-indicator--rejected {
+  color: var(--text-3);
+}
+
+.rl-review-indicator--raster {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 1px;
+  background: var(--paper);
+  border-inline-start: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  color: inherit;
+}
+
+.rl-review-indicator--scrollmap {
+  width: 100%;
+  height: 100%;
+  color: inherit;
+}
+
+.rl-review-indicator-silhouette {
+  display: block;
+  width: 10px;
+  height: 14px;
+}
+
+.rl-review-indicator-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.rl-review-indicator-bar--pending {
+  background: currentColor;
+}
+
+.rl-review-indicator-bar--decided {
+  background: var(--field);
+  border: 1px solid currentColor;
+}
+
+.rl-review-indicator-bar--attn {
+  border: 1px solid currentColor;
+  background: repeating-linear-gradient(
+    -45deg,
+    currentColor,
+    currentColor 2px,
+    var(--attn-tint) 2px,
+    var(--attn-tint) 4px
+  );
+}
+
+@media (forced-colors: active) {
+  .rl-review-indicator {
+    forced-color-adjust: auto;
+  }
+
+  .rl-review-indicator-icon,
+  .rl-review-indicator-silhouette {
+    color: CanvasText;
+  }
+
+  .rl-review-indicator--raster {
+    background: Canvas;
+    border-color: CanvasText;
+  }
+
+  .rl-review-indicator-bar--pending {
+    background: CanvasText;
+  }
+
+  .rl-review-indicator-bar--decided {
+    background: Canvas;
+    border-color: CanvasText;
+  }
+
+  .rl-review-indicator-bar--attn {
+    border-color: CanvasText;
+  }
+}
+
 /* ── Tabs (32 px text row, 2 px ink underline, no track, no shadow) ────── */
 .rl-tabs {
   display: flex;
