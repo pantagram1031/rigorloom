@@ -966,7 +966,7 @@ test("canvas and the mounted panel never own the same review key", () => {
     loadTsModule("src/panel/register.ts", {
       "./panel.css": {},
       react: React,
-      "../components/OperatorAgentModal": {},
+      "./AgentConnectionSettings": {},
       "../i18n/v2/shell": {},
       "../model/changes": changeModel,
       "../shell/bindings": bindings,

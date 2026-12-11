@@ -2,23 +2,23 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 
 import {
   closeOperatorModal,
-  forgetCredential,
-  loadProviderSettings,
-  probeProvider,
   refreshAgentHost,
   refreshCredential,
-  saveProviderSettings,
   sendInstruction,
   stopInstruction,
-  storeCredential,
 } from "../actions";
-import { errorCodeMessage, t, type VocabularyKey } from "../i18n/vocabulary";
-import * as rt from "../runtime";
+import { errorCodeMessage, t } from "../i18n/vocabulary";
+import {
+  CAPABILITY_ROWS,
+  MOCK_SCENARIOS,
+  PROVIDERS,
+  capStateText,
+  useAgentConnection,
+} from "../model/useAgentConnection";
 import {
   activeCandidates,
   activeInspect,
   activeSession,
-  activeStoreKey,
   composerBlocker,
   composerDraftOf,
   getState,
@@ -30,9 +30,6 @@ import {
 import type {
   Activity,
   HostRunPayload,
-  ProviderId,
-  ProviderProfile,
-  ProviderSettings,
   RuntimeEvent,
   Turn,
   UiLanguage,
@@ -41,70 +38,6 @@ import { submitComposerDraft } from "../workspace/composerDraft";
 import { DetailDisclosure } from "./DetailDisclosure";
 
 type OperatorTab = "agent" | "events" | "credentials";
-
-const PROVIDERS: ReadonlyArray<{
-  id: ProviderId;
-  labelKey: VocabularyKey;
-  blurbKey: VocabularyKey;
-}> = [
-  {
-    id: "mock",
-    labelKey: "operator_provider_mock_label",
-    blurbKey: "operator_provider_mock_blurb",
-  },
-  {
-    id: "router",
-    labelKey: "operator_provider_router_label",
-    blurbKey: "operator_provider_router_blurb",
-  },
-  {
-    id: "anthropic",
-    labelKey: "operator_provider_anthropic_label",
-    blurbKey: "operator_provider_anthropic_blurb",
-  },
-];
-
-const MOCK_SCENARIOS: ReadonlyArray<{ id: string; labelKey: VocabularyKey }> = [
-  { id: "propose-one", labelKey: "operator_scenario_propose_one" },
-  { id: "propose-invalid", labelKey: "operator_scenario_propose_invalid" },
-  { id: "propose-then-wait", labelKey: "operator_scenario_propose_wait" },
-  { id: "escalate", labelKey: "operator_scenario_escalate" },
-];
-
-const CAPABILITY_ROWS: ReadonlyArray<[string, VocabularyKey]> = [
-  ["text", "operator_cap_text"],
-  ["structuredToolUse", "operator_cap_tools"],
-  ["streaming", "operator_cap_streaming"],
-  ["structuredOutput", "operator_cap_structured"],
-  ["modelDiscovery", "operator_cap_models"],
-  ["resumableThread", "operator_cap_thread"],
-  ["vision", "operator_cap_vision"],
-];
-
-const OWNERSHIP_KEYS: Record<string, VocabularyKey> = {
-  none: "operator_own_none",
-  env_reference: "operator_own_env",
-  os_store_reference: "operator_own_os",
-  provider_managed: "operator_own_managed",
-};
-
-const CRED_VERDICT_KEYS: Record<string, VocabularyKey> = {
-  configured: "operator_cred_configured",
-  missing: "operator_cred_missing",
-  not_required: "operator_cred_not_required",
-  unsupported: "operator_cred_unsupported",
-};
-
-function capStateText(state: string, language: UiLanguage): string {
-  if (state === "yes") return t("operator_state_yes", language);
-  if (state === "no") return t("operator_state_no", language);
-  return t("operator_state_unknown", language);
-}
-
-function credentialVerdict(profile: ProviderProfile): string {
-  const row = profile.notes?.credential as { state?: string } | undefined;
-  return row?.state ?? "missing";
-}
 
 function describeEvent(event: RuntimeEvent, language: UiLanguage): string {
   const d = (event.detail ?? event) as Record<string, unknown>;
@@ -443,58 +376,25 @@ function OperatorCredentialsTab({
   open: boolean;
   language: UiLanguage;
 }) {
-  const saved = useWorkspace((s) => s.provider);
-  const profile = useWorkspace((s) => s.providerProfile);
-  const probePhase = useWorkspace((s) => s.probePhase);
-  const probeError = useWorkspace((s) => s.probeError);
-  const credential = useWorkspace((s) => s.credential);
-
-  const [draft, setDraft] = useState<ProviderSettings>(saved);
-  const [secret, setSecret] = useState("");
-  const [config, setConfig] = useState<{ path: string; body: unknown } | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    void loadProviderSettings();
-    setSecret("");
-  }, [open]);
-
-  useEffect(() => {
-    setDraft(saved);
-  }, [saved]);
-
-  useEffect(() => {
-    if (!open || draft.provider === "mock") {
-      setConfig(null);
-      return;
-    }
-    void rt
-      .agentHostReadConfig(draft.provider)
-      .then((row) => setConfig(row.exists ? { path: row.path, body: row.config } : null))
-      .catch(() => setConfig(null));
-  }, [open, draft.provider, credential?.state, saved]);
-
-  const key = activeStoreKey(draft);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
-
-  async function applySettings(next: ProviderSettings) {
-    setDraft(next);
-    await saveProviderSettings(next);
-  }
-
-  async function handleStoreCredential() {
-    const trimmed = secret.trim();
-    if (!trimmed) return;
-    await saveProviderSettings(draft);
-    const ok = await storeCredential(trimmed);
-    if (ok) setSecret("");
-  }
-
-  const verdictKey = profile ? credentialVerdict(profile) : "missing";
-  const verdictVocab = CRED_VERDICT_KEYS[verdictKey] ?? "operator_cred_missing";
-  const ownershipVocab = profile
-    ? OWNERSHIP_KEYS[profile.authOwnership]
-    : undefined;
+  const {
+    profile,
+    probePhase,
+    probeError,
+    credential,
+    draft,
+    setDraft,
+    secret,
+    setSecret,
+    config,
+    storeKey: key,
+    dirty,
+    verdictVocab,
+    ownershipVocab,
+    applySettings,
+    handleStoreCredential,
+    handleForgetCredential,
+    handleProbeProvider,
+  } = useAgentConnection({ open });
 
   return (
     <div className="settings settings-embedded" data-testid="settings">
@@ -688,7 +588,7 @@ function OperatorCredentialsTab({
             className="action"
             data-testid="credential-forget"
             disabled={!key || credential?.state !== "present"}
-            onClick={() => void forgetCredential()}
+            onClick={() => void handleForgetCredential()}
           >
             {t("operator_credential_forget_btn", language)}
           </button>
@@ -703,7 +603,7 @@ function OperatorCredentialsTab({
             className="action"
             data-testid="probe-provider"
             disabled={probePhase === "starting"}
-            onClick={() => void probeProvider()}
+            onClick={() => void handleProbeProvider()}
           >
             {probePhase === "starting"
               ? t("operator_probe_busy", language)
@@ -855,17 +755,4 @@ export function OperatorAgentModal() {
       </div>
     </div>
   );
-}
-
-/**
- * The agent connection, as content for the v2 settings dialog's `에이전트`
- * section (`settings:agent` slot). The thread and the request box now live in
- * the right panel; only the provider, key and probe remain here.
- */
-export function AgentConnectionSettings() {
-  const language = useWorkspace((s) => s.language);
-  useEffect(() => {
-    void refreshCredential();
-  }, []);
-  return <OperatorCredentialsTab open language={language} />;
 }

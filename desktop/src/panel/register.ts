@@ -2,7 +2,7 @@ import "./panel.css";
 
 import { createElement } from "react";
 
-import { AgentConnectionSettings } from "../components/OperatorAgentModal";
+import { AgentConnectionSettings } from "./AgentConnectionSettings";
 import { S } from "../i18n/v2/shell";
 import { canDecide } from "../model/changes";
 import { showRightTab } from "../shell/bindings";

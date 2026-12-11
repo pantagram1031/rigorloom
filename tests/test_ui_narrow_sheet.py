@@ -321,7 +321,7 @@ def test_narrow_settings_dialog_is_touch_sized_and_keeps_its_buttons(tmp_path: P
             scenario_box = scenario.bounding_box()
             assert scenario_box is not None and scenario_box["height"] >= 43.5, scenario_box
             fonts = scenario.evaluate(
-                "el => [getComputedStyle(el).fontFamily, getComputedStyle(el.closest('.field')).fontFamily]"
+                "el => [getComputedStyle(el).fontFamily, getComputedStyle(el.closest('label')).fontFamily]"
             )
             assert fonts[0] == fonts[1], fonts
 
