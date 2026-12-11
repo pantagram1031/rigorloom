@@ -20,10 +20,10 @@
 .hist-error {
   margin: var(--s-4) var(--s-8);
   padding: var(--s-4) var(--s-8);
-  border: 1px solid var(--fact);
+  border: 1px solid var(--attn-line);
   border-radius: var(--radius-sm);
-  background: var(--fact-tint);
-  color: var(--fact);
+  background: var(--attn-tint);
+  color: var(--attn);
   font-size: var(--text-sm);
   line-height: var(--lh-sm, 16px);
 }
@@ -391,8 +391,8 @@
 .hist-diff-before {
   padding: 1px 5px;
   border-radius: var(--radius-sm);
-  background: var(--fact-tint);
-  color: var(--fact);
+  background: var(--selected);
+  color: var(--text-3);
   text-decoration: line-through;
   word-break: break-word;
 }
