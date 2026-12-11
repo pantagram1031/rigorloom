@@ -2448,6 +2448,11 @@ def _topics() -> dict[str, Path]:
             if not p.stem.startswith("_")}
 
 
+def guide_topics() -> list[str]:
+    """Return the sorted list of available guide topics (installed writing guides plus ``ops``)."""
+    return sorted([*_topics(), OPS_TOPIC])
+
+
 def _run_guide(ctx: Context, args: dict) -> dict:
     topics = _topics()
     topic = args.get("topic")
