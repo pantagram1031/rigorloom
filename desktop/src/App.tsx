@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 import { boot } from "./actions";
-import { ApprovalDialog } from "./components/ApprovalDialog";
 import { DetailDisclosure } from "./components/DetailDisclosure";
 import { Logo } from "./components/Logo";
 import { Splash } from "./components/Splash";
@@ -206,7 +205,6 @@ export default function App() {
       data-last-commit={lastCommit ? lastCommit.value : ""}
     >
       <Shell />
-      <ApprovalDialog />
       <Toast />
     </div>
   );
