@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 from pathlib import Path
+import re
 import sys
-from typing import Any, Callable, Mapping, MutableMapping, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, MutableMapping, Sequence
+import zipfile
 
 
 EXIT_PASS = 0
@@ -215,3 +218,348 @@ def cli_main(
         getattr(args, "out", None) if add_out else None,
         create_parent=create_out_parent,
     )
+
+
+# --------------------------------------------------------------------------- #
+# Shared form-checker helpers (pure stdlib at import time; lazy engine imports)
+# --------------------------------------------------------------------------- #
+_WS_RE = re.compile(r"\s+")
+_SECTION_MEMBER_RE = re.compile(r"^Contents/section\d*\.xml$", re.IGNORECASE)
+_HEADER_MEMBER = "Contents/header.xml"
+
+
+def _import_check_residue():
+    """Lazily import sibling ``check_residue`` without requiring sys.path setup."""
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import check_residue  # noqa: PLC0415
+
+    return check_residue
+
+
+def load_json_object(
+    path: Path | str,
+    label: str,
+    *,
+    error_cls: type[Exception] = ValueError,
+) -> dict[str, Any]:
+    """Load a UTF-8 JSON file and require a top-level JSON object."""
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise error_cls(f"{label} not found: {path}")
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise error_cls(f"{label} unreadable: {exc}")
+    if not isinstance(payload, dict):
+        raise error_cls(f"{label} must be a JSON object: {path}")
+    return payload
+
+
+def load_scalar_fill_map(
+    path: Path | str | None,
+    *,
+    error_cls: type[Exception] = ValueError,
+) -> dict[str, Any] | None:
+    """Load an operator-declared fill map and require string -> scalar entries."""
+    if path is None:
+        return None
+    check_residue = _import_check_residue()
+    payload, error = check_residue.load_fill_map(Path(path))
+    if error:
+        raise error_cls(error)
+    for key, value in payload.items():
+        if not isinstance(key, str) or not isinstance(value, (str, int, float)):
+            raise error_cls(
+                "fill map must map strings to scalar values "
+                f"(offending key {key!r})"
+            )
+    return payload
+
+
+def declared_values(fill_map: Mapping[str, Any] | None) -> list[str]:
+    """Return non-blank stringified values from an operator fill map."""
+    if not fill_map:
+        return []
+    return [str(value) for value in fill_map.values() if str(value).strip()]
+
+
+def extract_terms(
+    vocabulary: Mapping[str, Any],
+    section: str,
+    key: str,
+) -> list[str]:
+    """Read a non-blank string list (or single string) from vocabulary.sections."""
+    spec = (vocabulary.get("sections") or {}).get(section) or {}
+    value = spec.get(key) or []
+    if isinstance(value, str):
+        value = [value]
+    return [item for item in value if isinstance(item, str) and item.strip()]
+
+
+def dedupe_items(items: Iterable[Any]) -> list[Any]:
+    """Return truthy items in first-seen order without duplicates in O(n)."""
+    return list(dict.fromkeys(item for item in items if item))
+
+
+def normalize_ws(text: str | None) -> str:
+    """Collapse internal whitespace runs to single spaces and strip ends."""
+    return _WS_RE.sub(" ", text or "").strip()
+
+
+def squeeze_ws(text: str | None) -> str:
+    """Drop every whitespace character for letter-spaced term matching."""
+    return _WS_RE.sub("", text or "")
+
+
+def contains_term(text: str | None, term: str | None) -> bool:
+    """Return True when non-empty ``term`` appears in ``text`` ignoring whitespace."""
+    return bool(term) and squeeze_ws(term) in squeeze_ws(text)
+
+
+def int_or_none(value: Any) -> int | None:
+    """Parse an integer attribute value or return None when absent/invalid."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def make_finding(code: str, msg: str, at: Any, **extra: Any) -> dict[str, Any]:
+    """Build a standard finding row with ``code``, ``msg``, ``at``, and extras."""
+    row: dict[str, Any] = {"code": code, "msg": msg, "at": at}
+    row.update(extra)
+    return row
+
+
+def own_top_level_texts(
+    xml: str,
+    scanned: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    unescape: bool = True,
+) -> list[str]:
+    """Top-level paragraph text with depth-0 table spans removed."""
+    import form_inspect  # noqa: PLC0415
+
+    if scanned is None:
+        from hwpx_tables import scan_tables  # noqa: PLC0415
+
+        scanned = scan_tables(xml)
+    spans = sorted(
+        (table["start"], table["end"])
+        for table in scanned
+        if table["depth"] == 0
+    )
+    texts: list[str] = []
+    for start, end, _text in form_inspect._find_top_level_paragraphs(xml):
+        pieces: list[str] = []
+        cursor = start
+        for table_start, table_end in spans:
+            if table_end <= start or table_start >= end:
+                continue
+            pieces.append(xml[cursor : max(cursor, table_start)])
+            cursor = max(cursor, table_end)
+        pieces.append(xml[min(cursor, end) : end])
+        own = "".join(pieces)
+        raw = "".join(
+            re.sub(r"<[^>]+>", "", found)
+            for found in form_inspect.T_RE.findall(own)
+        )
+        texts.append(html.unescape(raw) if unescape else raw)
+    return texts
+
+
+def iter_hwpx_sections(
+    path: Path | str,
+    *,
+    unescape: bool = True,
+) -> Iterator[dict[str, Any]]:
+    """Yield parsed section records for every ``Contents/section*.xml`` in an HWPX."""
+    import form_inspect  # noqa: PLC0415
+    from hwpx_tables import attr as tbl_attr, scan_tables  # noqa: PLC0415
+
+    with zipfile.ZipFile(path) as archive:
+        names = sorted(archive.namelist())
+        header_xml = ""
+        if _HEADER_MEMBER in names:
+            header_xml = archive.read(_HEADER_MEMBER).decode(
+                "utf-8", errors="replace"
+            )
+        for name in names:
+            if not _SECTION_MEMBER_RE.match(name.replace("\\", "/")):
+                continue
+            xml = archive.read(name).decode("utf-8", errors="replace")
+            scanned = scan_tables(xml)
+            tables: list[dict[str, Any]] = []
+            for table in scanned:
+                cells: list[dict[str, Any]] = []
+                for cell in table["cells"]:
+                    body = form_inspect._own_cell_body(xml, cell, scanned)
+                    texts = [
+                        html.unescape(para["text"]) if unescape else para["text"]
+                        for para in form_inspect._paragraphs(body, {})
+                    ]
+                    cells.append(
+                        {
+                            "addr": list(cell["addr"]) if cell["addr"] else None,
+                            "span": list(cell["span"]),
+                            "attrs": cell["attrs"],
+                            "paragraphs": texts,
+                        }
+                    )
+                tables.append(
+                    {
+                        "section": name,
+                        "depth": table["depth"],
+                        "attrs": table["attrs"],
+                        "rowCnt": int_or_none(tbl_attr(table["attrs"], "rowCnt")),
+                        "colCnt": int_or_none(tbl_attr(table["attrs"], "colCnt")),
+                        "cells": cells,
+                    }
+                )
+            yield {
+                "section": name,
+                "xml": xml,
+                "header_xml": header_xml,
+                "scanned": scanned,
+                "tables": tables,
+                "paragraphs": own_top_level_texts(
+                    xml, scanned, unescape=unescape
+                ),
+            }
+
+
+def preflight_hwpx_artifact(
+    artifact_path: Path | str,
+    checker: str,
+    *,
+    mode: str,
+    modes: Sequence[str],
+    family_label: str,
+    verdict_builder: Callable[[list[dict[str, Any]]], dict[str, Any]],
+) -> tuple[dict[str, Any], int] | None:
+    """Validate mode, file existence, zip integrity, and XML well-formedness.
+
+    Returns ``(verdict, exit_code)`` when pre-flight stops the check, or
+    ``None`` when the artifact is ready to parse.
+    """
+    path = Path(artifact_path)
+    if mode not in modes:
+        return usage_error(
+            str(path),
+            checker,
+            f"--mode must be one of {list(modes)} (got {mode!r})",
+        )
+    if not path.is_file():
+        hard = [
+            make_finding(
+                "artifact_missing",
+                f"pinned artifact path does not exist — refusing to pass a "
+                f"{family_label} gate against a missing target",
+                str(path),
+            )
+        ]
+        return verdict_builder(hard), exit_code(hard=hard)
+    if not zipfile.is_zipfile(path):
+        return usage_error(
+            str(path),
+            checker,
+            f"artifact is not an hwpx (zip) document — {family_label} checks "
+            "read Contents/section*.xml",
+        )
+    check_residue = _import_check_residue()
+    try:
+        broken = check_residue.malformed_members(path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        return usage_error(str(path), checker, f"artifact unreadable: {exc}")
+    if broken:
+        hard = [
+            make_finding(
+                "artifact_malformed",
+                f"render-critical member {row['member']} is not well-formed "
+                f"XML ({row['error']}) — {family_label} structure checks skipped",
+                row["member"],
+            )
+            for row in broken
+        ]
+        return verdict_builder(hard), exit_code(hard=hard)
+    return None
+
+
+def build_form_verdict(
+    artifact_path: Path | str,
+    checker: str,
+    classification: Mapping[str, Any] | None,
+    hard: Sequence[Mapping[str, Any]],
+    warn: Sequence[Mapping[str, Any]],
+    seats: Sequence[Mapping[str, Any]],
+    skipped: Sequence[Mapping[str, Any]],
+    *,
+    rules: Sequence[str] | None = None,
+    extra: Mapping[str, Any] | None = None,
+    extra_counts: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Assemble the standard form-checker verdict payload."""
+    payload_extra: dict[str, Any] = {
+        "artifact": str(artifact_path),
+        "document": classification,
+    }
+    if extra:
+        payload_extra.update(extra)
+    payload_extra["seats"] = list(seats)
+    payload_extra["skipped"] = list(skipped)
+    if rules is not None:
+        payload_extra["rules"] = rule_states(rules, hard, warn, skipped)
+    counts: dict[str, Any] = {
+        "hard": len(hard),
+        "warn": len(warn),
+        "seats": len(seats),
+        "skipped": len(skipped),
+    }
+    if extra_counts:
+        counts.update(extra_counts)
+    return verdict_skeleton(
+        str(artifact_path),
+        checker,
+        hard=hard,
+        warn=warn,
+        extra=payload_extra,
+        counts=counts,
+    )
+
+
+def add_common_form_args(
+    parser: argparse.ArgumentParser,
+    *,
+    modes: Sequence[str],
+    vocabulary_help: str,
+    baseline_help: str,
+    artifact_help: str = "hwpx document to check",
+    fill_map_help: str | None = None,
+) -> argparse.ArgumentParser:
+    """Register the shared positional and optional flags for form checkers."""
+    parser.add_argument("artifact", help=artifact_help)
+    parser.add_argument(
+        "--mode",
+        default=STATE_MODE_AUTO,
+        choices=modes,
+        help="document state; 'auto' reads it from the document (default)",
+    )
+    parser.add_argument(
+        "--vocabulary",
+        default=None,
+        help=vocabulary_help,
+    )
+    parser.add_argument(
+        "--baseline",
+        default=None,
+        help=baseline_help,
+    )
+    if fill_map_help is not None:
+        parser.add_argument(
+            "--fill-map",
+            dest="fill_map",
+            default=None,
+            help=fill_map_help,
+        )
+    return parser
