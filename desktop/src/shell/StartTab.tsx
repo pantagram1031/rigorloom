@@ -11,6 +11,7 @@ import { S } from "../i18n/v2/shell";
 import { useWorkspace } from "../store";
 import type { CorpusFileEntry, Recent } from "../types";
 import { buttonTitle } from "../ui/Button";
+import { FormField } from "../ui/FormField";
 import { corpusFormDisplayInfo, filterCorpusEntries, findSessionByPath, isHwpBackendAvailable, normalizePathKey, pathParentFolder } from "../workspace/openHelpers";
 import { engineState, formatShellDate, pendingCount } from "./docInfo";
 import { OPENABLE_EXTENSIONS, openRecent, openSample, pickAndOpenFile, pickFolder } from "./open";
@@ -84,8 +85,16 @@ export function StartTab() {
           </button>
         </div>
 
-        <input type="search" className="sh-start-filter" aria-label={filterLabel} placeholder={filterLabel}
-          data-testid="start-filter" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <FormField label={filterLabel} layout="compact" className="sh-start-filter-field">
+          <input
+            type="search"
+            className="sh-start-filter"
+            placeholder={filterLabel}
+            data-testid="start-filter"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </FormField>
         {filteredRecents.length > 0 ? <RecentList recents={filteredRecents} disabled={missing} /> : null}
       </div>
 

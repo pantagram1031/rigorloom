@@ -37,6 +37,7 @@ import type {
   Turn,
   UiLanguage,
 } from "../types";
+import { FormField } from "../ui/FormField";
 import { submitComposerDraft } from "../workspace/composerDraft";
 import { DetailDisclosure } from "./DetailDisclosure";
 
@@ -649,29 +650,35 @@ function OperatorCredentialsTab({
       <section className="section" data-testid="settings-credential">
         <h3>{t("operator_credential_heading", language)}</h3>
         <p className="tiny">{t("operator_credential_note", language)}</p>
-        <p className="tiny" data-testid="credential-status">
-          {`${t("operator_credential_status_label", language)}: `}
-          {credential?.state === "present"
-            ? t("operator_credential_stored", language, [
-                credential.key,
-                credential.bytes ?? 0,
-              ])
-            : t("operator_credential_absent", language, [
-                key ?? t("operator_credential_unnamed", language),
-              ])}
-        </p>
-
-        <label className="field">
-          <span>{t("operator_credential_paste_label", language)}</span>
+        <FormField
+          label={t("operator_credential_paste_label", language)}
+          className="operator-credential-field"
+          status={
+            <>
+              {`${t("operator_credential_status_label", language)}: `}
+              {credential?.state === "present"
+                ? t("operator_credential_stored", language, [
+                    credential.key,
+                    credential.bytes ?? 0,
+                  ])
+                : t("operator_credential_absent", language, [
+                    key ?? t("operator_credential_unnamed", language),
+                  ])}
+            </>
+          }
+          statusClassName="tiny"
+          statusTestId="credential-status"
+        >
           <input
             type="password"
+            className="rl-input"
             autoComplete="off"
             data-testid="credential-input"
             placeholder={t("operator_credential_placeholder", language)}
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
           />
-        </label>
+        </FormField>
 
         <div className="row-actions">
           <button
@@ -713,7 +720,7 @@ function OperatorCredentialsTab({
         </div>
 
         {probeError ? (
-          <div className="refusal" data-testid="probe-error">
+          <div className="refusal" role="alert" aria-atomic="true" data-testid="probe-error">
             <p>{`${probeError.code}: ${probeError.message}`}</p>
           </div>
         ) : null}

@@ -2798,10 +2798,16 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
 }
 
 .field input:focus-visible,
-.field select:focus-visible {
-  outline: none;
-  border-color: var(--accent-line);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+.field select:focus-visible,
+.field textarea:focus-visible {
+  outline: var(--focus-width, 2px) solid var(--focus);
+  outline-offset: var(--focus-offset, 1px);
+  border-color: var(--focus);
+  box-shadow: 0 0 0 var(--focus-offset, 1px) var(--field);
+}
+
+.operator-credential-field {
+  margin-top: var(--s2);
 }
 
 .row-actions {

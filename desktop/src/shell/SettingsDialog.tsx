@@ -11,6 +11,7 @@ import { t as vt } from "../i18n/vocabulary";
 import { S } from "../i18n/v2/shell";
 import * as rt from "../runtime";
 import { hasUnsavedWorkForReload, useWorkspace } from "../store";
+import { FormField } from "../ui/FormField";
 import { openV1 } from "./bindings";
 import { Btn } from "./parts";
 import { setShell, useShell, type SettingsSection } from "./shellState";
@@ -61,7 +62,7 @@ function SettingsBody() {
         onKeyDown={(e) => {
           if (e.key !== "Tab") return;
           // Keep focus inside the dialog.
-          const items = Array.from(ref.current?.querySelectorAll<HTMLElement>("button, input, select, [tabindex='0']") ?? []).filter(
+          const items = Array.from(ref.current?.querySelectorAll<HTMLElement>("button, input, select, textarea, [tabindex='0']") ?? []).filter(
             (el) => !el.hasAttribute("disabled"),
           );
           if (items.length === 0) return;
@@ -240,39 +241,52 @@ function FolderSection() {
   return (
     <div className="sh-settings-rows">
       <div className="sh-settings-row sh-settings-row--stack">
-        <span className="sh-settings-label">{S.t("shell_settings_work_folder", lang)}</span>
-        <span className="sh-settings-note">{S.t("shell_settings_work_folder_note", lang)}</span>
         {editing && !tauri ? (
-          <div className="sh-settings-inline">
-            <input
-              className="sh-input sh-mono"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              aria-label={S.t("shell_settings_work_folder", lang)}
-              data-testid="settings-folder-input"
-            />
-            <Btn onClick={() => void change(value)} testId="settings-folder-apply">{vt("settings_folder_apply", lang)}</Btn>
-          </div>
+          <FormField
+            label={S.t("shell_settings_work_folder", lang)}
+            labelClassName="sh-settings-label"
+            hint={S.t("shell_settings_work_folder_note", lang)}
+            hintClassName="sh-settings-note"
+            error={error}
+            errorClassName="sh-settings-error"
+          >
+            {(controlProps) => (
+              <div className="sh-settings-inline">
+                <input
+                  {...controlProps}
+                  className="sh-input sh-mono"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  data-testid="settings-folder-input"
+                />
+                <Btn onClick={() => void change(value)} testId="settings-folder-apply">{vt("settings_folder_apply", lang)}</Btn>
+              </div>
+            )}
+          </FormField>
         ) : (
-          <div className="sh-settings-inline">
-            <span className="sh-mono sh-path" data-testid="settings-folder-path">{root}</span>
-            <Btn
-              testId="settings-folder-change"
-              onClick={async () => {
-                if (tauri) {
-                  const chosen = await openDialog({ multiple: false, directory: true });
-                  if (typeof chosen === "string") await change(chosen);
-                } else {
-                  setValue(root ?? "");
-                  setEditing(true);
-                }
-              }}
-            >
-              {vt("settings_folder_change", lang)}
-            </Btn>
-          </div>
+          <>
+            <span className="sh-settings-label">{S.t("shell_settings_work_folder", lang)}</span>
+            <span className="sh-settings-note">{S.t("shell_settings_work_folder_note", lang)}</span>
+            <div className="sh-settings-inline">
+              <span className="sh-mono sh-path" data-testid="settings-folder-path">{root}</span>
+              <Btn
+                testId="settings-folder-change"
+                onClick={async () => {
+                  if (tauri) {
+                    const chosen = await openDialog({ multiple: false, directory: true });
+                    if (typeof chosen === "string") await change(chosen);
+                  } else {
+                    setValue(root ?? "");
+                    setEditing(true);
+                  }
+                }}
+              >
+                {vt("settings_folder_change", lang)}
+              </Btn>
+            </div>
+            {error ? <span className="sh-settings-error" role="alert" aria-atomic="true">{error}</span> : null}
+          </>
         )}
-        {error ? <span className="sh-settings-error" role="alert">{error}</span> : null}
       </div>
       {tauri ? (
         <div className="sh-settings-row sh-settings-row--stack">

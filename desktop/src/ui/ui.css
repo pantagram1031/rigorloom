@@ -25,7 +25,7 @@
   letter-spacing: 0;
 }
 
-/* ── Focus ring (2 px solid --focus, 1 px offset) ──────────────────────── */
+/* ── Focus ring (2 px solid --focus, 1 px offset, two-color halo) ──────── */
 .rl-btn:focus-visible,
 .rl-tab:focus-visible,
 .rl-segmented-btn:focus-visible,
@@ -33,9 +33,13 @@
 .rl-menu-item:focus-visible,
 .rl-sheet-close:focus-visible,
 .rl-input:focus-visible,
-.rl-checkbox:focus-visible {
+.rl-checkbox:focus-visible,
+.rl-field input:focus-visible,
+.rl-field select:focus-visible,
+.rl-field textarea:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
+  box-shadow: 0 0 0 var(--focus-offset) var(--field);
 }
 
 /* ── Keycap (11 px tabular numerals, 4 px radius) ──────────────────────── */
@@ -933,6 +937,72 @@
   height: 16px;
   accent-color: var(--ink);
   cursor: pointer;
+}
+
+/* ── FormField (persistent visible label, hint/status/error slots) ─────── */
+.rl-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-width: 0;
+  width: 100%;
+}
+
+.rl-field--compact {
+  gap: var(--s-4);
+}
+
+.rl-field-label {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--ink);
+  word-break: keep-all;
+}
+
+.rl-field--compact .rl-field-label {
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-2);
+}
+
+.rl-field-control {
+  min-width: 0;
+  width: 100%;
+}
+
+.rl-field-hint,
+.rl-field-status {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-regular);
+  color: var(--text-3);
+  word-break: keep-all;
+}
+
+.rl-field-error {
+  margin: 0;
+  padding: var(--s-4) var(--s-8);
+  border: 1px solid var(--attn-line);
+  border-radius: var(--radius-sm);
+  background: var(--attn-tint);
+  color: var(--attn);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-weight: var(--weight-semibold);
+  word-break: keep-all;
+}
+
+.rl-field--invalid .rl-input,
+.rl-field--invalid input,
+.rl-field--invalid select,
+.rl-field--invalid textarea {
+  border-color: var(--attn-line);
 }
 
 /* ── Dev-only gallery layout (`/__ui`, tree-shaken in production) ──────── */

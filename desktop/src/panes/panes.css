@@ -339,10 +339,11 @@
   color: var(--text-3);
 }
 
-.rl-find-input:focus {
+.rl-find-input:focus-visible {
   outline: var(--focus-width) solid var(--focus);
-  outline-offset: 0;
+  outline-offset: var(--focus-offset);
   border-color: var(--focus);
+  box-shadow: 0 0 0 var(--focus-offset) var(--field);
 }
 
 .rl-find-nav-row {
