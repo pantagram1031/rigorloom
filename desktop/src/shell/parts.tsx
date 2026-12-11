@@ -125,6 +125,39 @@ export function Btn({
   );
 }
 
+/** A mutually-exclusive option group used in v2 settings rows. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  testId,
+}: {
+  value: T;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  onChange: (v: T) => void;
+  label: string;
+  testId: string;
+}) {
+  return (
+    <div className="sh-seg" role="radiogroup" aria-label={label} data-testid={testId}>
+      {options.map((o) => (
+        <button
+          type="button"
+          key={o.value}
+          role="radio"
+          aria-checked={value === o.value}
+          className="sh-seg-item"
+          data-testid={`${testId}-${o.value}`}
+          onClick={() => onChange(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** File name with the extension dimmed (J1 §3 IA: tabs). */
 /** A file name, without bidi controls and isolated from the text around it. */
 export function FileName({ name: raw }: { name: string }) {

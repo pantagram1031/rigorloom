@@ -1254,3 +1254,109 @@
   .rp-thread-row { height: 20px; }
   .rp-row-head { scroll-margin-block: 2px; }
 }
+
+/* --- settings:agent & settings:developer (v2 tokens only) -------------------- */
+
+.rp-agent-row {
+  flex-wrap: wrap;
+  padding: var(--s-12) 0;
+}
+
+.rp-agent-settings .sh-input {
+  min-width: 0;
+}
+
+.rp-agent-settings .sh-settings-inline {
+  flex-wrap: wrap;
+}
+
+.rp-agent-settings .rp-agent-row-last,
+.rp-dev-settings .rp-agent-row-last {
+  border-bottom: 0;
+}
+
+.rp-agent-label-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rp-agent-field-input {
+  flex: 0 1 220px;
+  min-width: 0;
+  width: 220px;
+  max-width: 100%;
+}
+
+.rp-dev-caps-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-8);
+  margin-top: var(--s-4);
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.rp-dev-caps {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+}
+
+.rp-dev-caps th,
+.rp-dev-caps td {
+  padding: var(--s-4) var(--s-8) var(--s-4) 0;
+  border-bottom: var(--border-hair);
+  text-align: left;
+  vertical-align: top;
+  color: var(--text-2);
+}
+
+.rp-dev-caps thead th {
+  color: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.rp-dev-caps tbody th {
+  color: var(--ink);
+  font-weight: var(--weight-regular);
+  white-space: nowrap;
+}
+
+.rp-dev-pre {
+  margin: var(--s-4) 0 0;
+  padding: var(--s-8);
+  border: var(--border-hair);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--lh-sm);
+  overflow-x: auto;
+  max-height: 180px;
+  user-select: text;
+}
+
+@media (max-width: 599px) {
+  .rp-agent-field-input {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .rp-agent-settings .sh-settings-inline .sh-input {
+    flex: 1 1 100%;
+  }
+  .rp-agent-settings .sh-seg {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .rp-agent-settings .sh-seg-item {
+    min-width: 0;
+    padding: 0 var(--s-8);
+    height: auto;
+    min-height: var(--ctl-touch);
+  }
+}
+
