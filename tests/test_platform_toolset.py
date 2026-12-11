@@ -1737,3 +1737,123 @@ def test_a_table_that_changed_shape_is_compared_whole():
     fidelity = rt_tools.sibling("rt_fidelity")
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1"], ["합계", "2"]]) is None
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1", "2"]]) is None
+
+
+@pytest.mark.parametrize("engine_code,expected_code", [
+    ("too_large", "too_large"),
+    ("missing_dependency", "missing_dependency"),
+    ("unavailable", "dependency_unavailable"),
+    ("no_registry", "engine_registry_missing"),
+    ("unsupported", "unsupported_document"),
+])
+def test_doc_call_preserves_distinct_engine_error_codes(engine_code, expected_code):
+    with pytest.raises(rt_tools.ToolError) as caught:
+        rt_tools.doc_call(lambda: {"ok": False, "error": {
+            "code": engine_code,
+            "message": f"engine failed with {engine_code}",
+        }})
+    exc = caught.value
+    assert exc.code == expected_code
+    assert exc.exit_code == 3
+    assert exc.data["engine_code"] == engine_code
+
+
+def test_doc_call_preserves_structured_diagnostic_fields():
+    with pytest.raises(rt_tools.ToolError) as caught:
+        rt_tools.doc_call(lambda: {"ok": False, "error": {
+            "code": "capability_unavailable",
+            "message": "the installed engine's insert_header has no replace yet; this needs hwp-engine 2077774 or later",
+            "reason": "engine_function_missing",
+            "fn": "insert_header",
+            "keyword": "replace",
+            "needs": "hwp-engine 2077774 or later",
+        }})
+    exc = caught.value
+    assert exc.code == "capability_unavailable"
+    assert exc.exit_code == 3
+    assert exc.data == {
+        "reason": "engine_function_missing",
+        "fn": "insert_header",
+        "keyword": "replace",
+        "needs": "hwp-engine 2077774 or later",
+        "engine_code": "capability_unavailable",
+    }
+
+    with pytest.raises(rt_tools.ToolError) as caught_pdfium:
+        rt_tools.doc_call(lambda: {"ok": False, "error": {
+            "code": "capability_unavailable",
+            "message": "PNG pages need pypdfium2 (pip install pypdfium2)",
+            "reason": "rasterizer_missing",
+        }})
+    assert caught_pdfium.value.data == {
+        "reason": "rasterizer_missing",
+        "engine_code": "capability_unavailable",
+    }
+
+
+def test_person_error_honors_why_ko_and_new_doc_error_codes():
+    from rt_cli_render import WHY_KO, person_error
+
+    # Top-level reason and nested data.reason both resolve via WHY_KO
+    msg, hint = person_error({
+        "code": "capability_unavailable",
+        "message": "the installed engine has no insert_header yet",
+        "data": {"reason": "engine_function_missing", "fn": "insert_header",
+                 "needs": "hwp-engine 2077774 or later"},
+    })
+    assert msg == WHY_KO["engine_function_missing"]
+    assert msg != "이 작업은 한글 엔진이 있어야 합니다."
+    assert "hwp-engine 2077774 or later" in (hint or "")
+
+    msg_pdf, hint_pdf = person_error({
+        "code": "capability_unavailable",
+        "message": "PNG pages need pypdfium2 (pip install pypdfium2)",
+        "reason": "rasterizer_missing",
+    })
+    assert msg_pdf == WHY_KO["rasterizer_missing"]
+    assert "pypdfium2" in msg_pdf
+    assert hint_pdf is None
+
+    # Encrypted .hwp must not be misclassified as missing HWP engine
+    msg_enc, hint_enc = person_error({
+        "code": "unsupported_document",
+        "message": "password-protected .hwp is not supported",
+    }, "secret.hwp")
+    assert "암호화" in msg_enc or "지원하지 않는" in msg_enc
+    assert "엔진이 있어야" not in msg_enc
+    assert hint_enc is not None
+
+    for code, raw_msg in [
+        ("missing_dependency", "converting .docx needs python-docx: pip install 'hwp-engine[docx]'"),
+        ("dependency_unavailable", "HamchoromBatang font is not installed"),
+        ("too_large", "document exceeds 50 MB size limit"),
+        ("engine_registry_missing", "features.json is missing"),
+    ]:
+        msg_ko, _ = person_error({"code": code, "message": raw_msg})
+        assert msg_ko != "문서를 처리하지 못했습니다."
+        assert msg_ko != "이 작업은 한글 엔진이 있어야 합니다."
+
+
+def test_cli_help_lists_debug_and_stderr_shows_engine_detail(env, monkeypatch):
+    import io
+    import rt_cli_product
+    buf = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", buf)
+    with pytest.raises(SystemExit) as exited:
+        rt_cli_product._parser().parse_args(["open", "--help"])
+    assert exited.value.code == 0
+    assert "--debug" in buf.getvalue()
+
+    path = env.doc()
+    for engine_code, detail_msg in [
+        ("missing_dependency", "converting .docx needs python-docx: pip install 'hwp-engine[docx]'"),
+        ("unsupported", "password-protected .hwp is not supported"),
+        ("refused", "form lint failed on section 1"),
+    ]:
+        monkeypatch.setattr(fake, "open", lambda _p, _c=engine_code, _m=detail_msg: {
+            "ok": False, "error": {"code": _c, "message": _m},
+        })
+        code, _out, errs = _cli(["open", str(path)], monkeypatch)
+        assert code == 3
+        assert detail_msg in errs
+

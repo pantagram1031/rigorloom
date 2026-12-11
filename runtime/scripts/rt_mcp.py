@@ -877,6 +877,10 @@ class McpServer:
         lines = [str(error.get("message") or error.get("code"))]
         if error.get("hint"):
             lines.append(str(error["hint"]))
+        data = error.get("data")
+        detail = data.get("detail") if isinstance(data, dict) else None
+        if detail and str(detail) not in "\n".join(lines):
+            lines.append(f"원인: {detail}")
         if error.get("candidates"):
             lines.append("후보: " + ", ".join(str(c) for c in error["candidates"]))
         return {"content": [{"type": "text", "text": safe_text("\n".join(lines))}],
@@ -976,7 +980,19 @@ def agent_error(error: dict) -> dict:
     data = dict(error.get("data") or {})
     korean, hint = person_error({**data, **error})
     if hint and "rigorloom " in hint:
-        hint = None  # a command line for a terminal, not a tool call
+        code = error.get("code")
+        if code == "engine_registry_missing":
+            hint = "한글 엔진의 기능 목록(features.json)이 누락되었습니다. 사용자에게 엔진 재설치 또는 레지스트리 생성을 안내하세요."
+        elif code == "capability_unavailable" and ".hwp" in korean:
+            hint = "한글에서 .hwpx로 저장하거나 사용자에게 한글 엔진 설치 상태를 확인해 달라고 안내하세요."
+        elif code == "capability_unavailable":
+            hint = "사용자에게 한글 엔진 설치 및 설정 상태를 확인해 달라고 안내하세요."
+        elif "rigorloom new" in hint:
+            hint = "마크다운 파일로 새 문서를 만들려면 new 도구를 사용하세요."
+        elif "rigorloom read" in hint:
+            hint = "read 도구에 문서 범위 안의 문단 주소를 지정해 다시 호출하세요."
+        else:
+            hint = None  # a command line for a terminal, not a tool call
     out = {**error, "message": korean}
     out.pop("hint", None)
     if hint:
