@@ -184,13 +184,13 @@ test("ui.css scopes --fact to [data-fact], --accent to allowed selectors, and --
   }
 });
 
-test("icons.tsx defines all 28 glyphs on a 16x16 grid with no fills except dot", () => {
+test("icons.tsx defines all 35 glyphs on a 16x16 grid with no fills except dot", () => {
   const iconsSrc = fs.readFileSync(path.join(SRC_DIR, "ui/icons.tsx"), "utf8");
   const listMatch = iconsSrc.match(/ICON_NAMES\s*=\s*\[([\s\S]*?)\]\s*as const/);
   assert.ok(listMatch, "ICON_NAMES constant missing");
   const names = [...listMatch[1].matchAll(/"([a-zA-Z0-9]+)"/g)].map((m) => m[1]);
-  assert.equal(names.length, 28);
-  assert.equal(new Set(names).size, 28);
+  assert.equal(names.length, 35);
+  assert.equal(new Set(names).size, 35);
   // Only `dot` and the outer `<svg fill="none">` should set `fill=`.
   const fills = [...iconsSrc.matchAll(/fill="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(fills, ["currentColor", "none"]);

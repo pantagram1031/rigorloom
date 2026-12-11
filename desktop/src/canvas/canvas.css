@@ -266,21 +266,58 @@
   text-decoration: none;
 }
 
+.rl-paper[data-raster] .rl-review-indicator--inline {
+  display: none;
+}
+
 .rl-review-mark {
   position: absolute;
   inset: 0;
+  box-sizing: border-box;
   color: var(--mark-insert);
-  box-shadow: inset 0 0 0 var(--review-pixel) currentColor;
+  border: var(--review-pixel) solid currentColor;
   pointer-events: none;
+}
+
+.rl-review-mark[data-fact] {
+  color: var(--mark-fact);
+  border-width: calc(3 * var(--review-pixel));
+  border-style: double;
+}
+
+.rl-review-mark[data-review-state="stale"] {
+  color: var(--mark-stale);
+  border-style: dashed;
+}
+
+.rl-review-mark[data-review-state="test"] {
+  color: var(--mark-test);
+  border-style: dashed;
+}
+
+.rl-review-mark[data-decision="accepted"] {
+  color: var(--mark-accepted);
+  border-style: dotted;
+}
+
+.rl-review-mark[data-decision="rejected"] {
+  color: var(--text-3);
+  border-style: dotted;
+  opacity: 0.8;
 }
 
 .rl-review-mark[data-selected] {
   color: var(--focus-paper);
-  box-shadow: inset 0 0 0 calc(1.5 * var(--review-pixel)) currentColor;
+  outline: calc(1.5 * var(--review-pixel)) solid currentColor;
+  outline-offset: calc(-1.5 * var(--review-pixel));
 }
 
-.rl-review-mark[data-fact] { color: var(--mark-fact); }
-.rl-review-mark[data-decision="rejected"] { opacity: .45; }
+.rl-review-mark[data-fact][data-selected] {
+  color: var(--mark-fact);
+  outline-style: double;
+  outline-width: calc(3 * var(--review-pixel));
+  outline-offset: calc(-3 * var(--review-pixel));
+}
 
 .rl-paper[data-engine-geometry] :is(.rl-doc-table, .rl-cell, .rl-para) {
   position: absolute;
@@ -492,20 +529,26 @@
 
 .rl-mark--pending .rl-ins {
   background: var(--mark-insert-tint);
-  border-bottom: 1px solid var(--mark-insert);
+  border-bottom: 1.5px solid var(--mark-insert);
 }
 
 .rl-mark--pending .rl-del {
   text-decoration-color: var(--mark-delete);
+  text-decoration-style: solid;
 }
 
 .rl-mark--accepted .rl-ins {
   background: transparent;
-  border-bottom: 1px solid var(--mark-accepted);
+  border-bottom: 1px dotted var(--mark-accepted);
 }
 
 .rl-mark--accepted .rl-del {
   text-decoration-color: var(--mark-accepted);
+  text-decoration-style: dotted;
+}
+
+.rl-mark--rejected {
+  border-bottom: 1px dotted var(--text-3);
 }
 
 .rl-mark--test .rl-ins,
@@ -520,7 +563,7 @@
 }
 
 .rl-mark--test .rl-ins {
-  border-bottom: 1px solid var(--mark-test);
+  border-bottom: 1.5px solid var(--mark-test);
 }
 
 .rl-mark--test .rl-del {
@@ -529,7 +572,7 @@
 
 .rl-mark--stale .rl-ins {
   background: transparent;
-  border-bottom: 1px dashed var(--mark-stale);
+  border-bottom: 1.5px dashed var(--mark-stale);
 }
 
 .rl-mark--stale .rl-del {
@@ -539,11 +582,12 @@
 
 .rl-mark--fact .rl-ins {
   background: var(--mark-fact-tint);
-  border-bottom: 1px solid var(--mark-fact);
+  border-bottom: 3px double var(--mark-fact);
 }
 
 .rl-mark--fact .rl-del {
   text-decoration-color: var(--mark-fact);
+  text-decoration-style: double;
 }
 
 .rl-mark--selected {
@@ -553,16 +597,25 @@
 }
 
 .rl-mark--fact.rl-mark--selected {
-  outline-color: var(--mark-fact);
+  outline: 3px double var(--mark-fact);
 }
 
 .rl-mark--test.rl-mark--selected,
 .rl-mark--stale.rl-mark--selected {
-  outline-color: var(--mark-test);
+  outline: 1.5px dashed var(--mark-test);
 }
 
 .rl-mark--accepted.rl-mark--selected {
-  outline-color: var(--mark-accepted);
+  outline: 1.5px dotted var(--mark-accepted);
+}
+
+.rl-mark--rejected.rl-mark--selected {
+  outline: 1.5px dotted var(--mark-rejected);
+}
+
+.rl-paper--drying .rl-review-indicator--inline {
+  opacity: 0;
+  transition: opacity var(--dur-mark-dry) var(--ease-standard);
 }
 
 .rl-paper--drying .rl-ins {
@@ -757,7 +810,7 @@
   top: calc(var(--h-ruler) + 6px);
   bottom: 6px;
   z-index: 15;
-  width: 10px;
+  width: 14px;
   right: 1px;
   border-inline-start: var(--border-strong-line);
   background: var(--chrome);
@@ -775,35 +828,46 @@
 
 .rl-scrollmap-tick {
   position: absolute;
-  left: 1px;
-  right: 1px;
-  height: 2px;
+  left: 2px;
+  right: 2px;
+  height: 8px;
   padding: 0;
   border: 0;
-  background: var(--mark-insert);
-  opacity: 0.7;
+  background: transparent;
+  color: var(--mark-insert);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
 .rl-scrollmap-tick--decided {
-  background: var(--text-3);
-  opacity: 0.5;
+  height: 7px;
+  color: var(--text-3);
 }
 
 .rl-scrollmap-tick--attn {
-  background: var(--attn-line);
-  opacity: 0.9;
+  left: 1px;
+  right: 1px;
+  height: 11px;
+  color: var(--attn);
 }
 
 .rl-scrollmap-tick--fact {
-  background: var(--mark-fact);
-  height: 3px;
-  opacity: 1;
+  left: 1px;
+  right: 1px;
+  height: 14px;
+  color: var(--mark-fact);
+}
+
+.rl-scrollmap-tick:hover {
+  outline: 1px solid var(--ink);
+  outline-offset: 1px;
 }
 
 .rl-scrollmap-tick--selected {
-  height: 4px;
-  opacity: 1;
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: 1px;
 }
 
 .rl-scrollmap-tick:focus-visible {

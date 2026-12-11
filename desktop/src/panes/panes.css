@@ -134,21 +134,17 @@
   gap: 5px;
 }
 
-.rl-outline-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-}
-
-.rl-outline-dot--fact[data-fact] {
-  background: var(--fact);
-}
-
-.rl-outline-dot--attn {
-  background: var(--attn);
+.rl-outline-indicator {
+  width: 14px;
+  height: 14px;
 }
 
 .rl-outline-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   line-height: var(--lh-xs);
   font-weight: var(--weight-semibold);
@@ -156,10 +152,18 @@
 
 .rl-outline-range--pending[data-accent] {
   color: var(--accent);
+  background: var(--field);
+  border: 1px solid var(--line-strong);
 }
 
 .rl-outline-range--decided {
   color: var(--text-3);
+  border: 1px dashed var(--line);
+  font-weight: var(--weight-regular);
+}
+
+.rl-outline-range-glyph {
+  color: currentColor;
 }
 
 /* --- BlanksPane ----------------------------------------------------------- */

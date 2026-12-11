@@ -2,6 +2,10 @@ import { useMemo } from "react";
 
 import { wp3t } from "../i18n/v2/wp3";
 import {
+  ReviewIndicator,
+  getReviewIndicatorLabel,
+} from "../ui";
+import {
   extractDocumentOutline,
   type OutlineNode,
 } from "../model/page";
@@ -97,6 +101,23 @@ export function OutlinePane() {
                       (slice.selectedSeatKey !== null &&
                         node.cellKey === slice.selectedSeatKey);
 
+                    const rangeState = node.allDecided ? "decided" : "pending";
+                    const statusParts: string[] = [];
+                    if (node.hasFact) {
+                      statusParts.push(getReviewIndicatorLabel("fact", language));
+                    }
+                    if (node.hasWarning) {
+                      statusParts.push(getReviewIndicatorLabel("attn", language));
+                    }
+                    if (node.markRange) {
+                      statusParts.push(
+                        wp3t("outline_range_state_aria", language, [
+                          node.markRange,
+                          getReviewIndicatorLabel(rangeState, language),
+                        ]),
+                      );
+                    }
+
                     return (
                       <li key={node.id} className="rl-outline-row">
                         <button
@@ -111,17 +132,23 @@ export function OutlinePane() {
                           <span className="rl-outline-title">{node.title}</span>
                           <span className="rl-outline-meta">
                             {node.hasFact ? (
-                              <span
-                                className="rl-outline-dot rl-outline-dot--fact"
-                                data-fact="true"
-                                title={wp3t("mark_fact_changed", language)}
-                                aria-label={wp3t("mark_fact_changed", language)}
+                              <ReviewIndicator
+                                state="fact"
+                                variant="outline"
+                                language={language}
+                                className="rl-outline-indicator rl-outline-indicator--fact"
+                                decorative
+                                title={getReviewIndicatorLabel("fact", language)}
                               />
                             ) : null}
                             {node.hasWarning ? (
-                              <span
-                                className="rl-outline-dot rl-outline-dot--attn"
-                                aria-hidden="true"
+                              <ReviewIndicator
+                                state="attn"
+                                variant="outline"
+                                language={language}
+                                className="rl-outline-indicator rl-outline-indicator--attn"
+                                decorative
+                                title={getReviewIndicatorLabel("attn", language)}
                               />
                             ) : null}
                             {node.markRange ? (
@@ -133,7 +160,20 @@ export function OutlinePane() {
                                 }`}
                                 data-accent={!node.allDecided ? "true" : undefined}
                               >
-                                {node.markRange}
+                                <ReviewIndicator
+                                  state={rangeState}
+                                  variant="outline"
+                                  language={language}
+                                  size={10}
+                                  className="rl-outline-range-glyph"
+                                  decorative
+                                />
+                                <span>{node.markRange}</span>
+                              </span>
+                            ) : null}
+                            {statusParts.length > 0 ? (
+                              <span className="rl-sr-only">
+                                {`, ${statusParts.join(", ")}`}
                               </span>
                             ) : null}
                           </span>

@@ -30,6 +30,21 @@ export {
   type PopoverProps,
 } from "./Popover";
 export {
+  REVIEW_INDICATOR_META,
+  REVIEW_INDICATOR_STATES,
+  ReviewIndicator,
+  formatReviewChangeAria,
+  getReviewIndicatorLabel,
+  getReviewIndicatorMeta,
+  resolveReviewIndicatorState,
+  type ReviewIndicatorMeta,
+  type ReviewIndicatorPattern,
+  type ReviewIndicatorProps,
+  type ReviewIndicatorState,
+  type ReviewIndicatorVariant,
+  type ReviewStateLike,
+} from "./ReviewIndicator";
+export {
   Segmented,
   type SegmentedOption,
   type SegmentedProps,
