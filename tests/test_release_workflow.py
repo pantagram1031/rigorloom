@@ -74,6 +74,46 @@ def test_no_direct_input_interpolation_in_shell_steps():
             )
 
 
+def test_workflow_concurrency_serializes_per_version():
+    workflow = _load_workflow()
+    concurrency = workflow.get("concurrency")
+    assert isinstance(concurrency, dict), (
+        "release.yml must declare a top-level concurrency block"
+    )
+    assert concurrency.get("group") == "release-${{ inputs.version }}", (
+        "concurrency.group must scope runs per release version"
+    )
+    assert concurrency.get("cancel-in-progress") is False, (
+        "concurrency.cancel-in-progress must be false so active publishes are not aborted"
+    )
+
+
+def test_check_inputs_requires_git_ls_remote_exit_code_2():
+    workflow = _load_workflow()
+    steps = workflow["jobs"]["build"]["steps"]
+    check_step = _find_step(steps, run_contains="git merge-base --is-ancestor")
+    assert check_step is not None
+    check_run = check_step["run"]
+
+    assert not re.search(r"\bif\s+git\s+ls-remote\b", check_run), (
+        "git ls-remote must not be run inside an if condition, which masks remote errors"
+    )
+    assert re.search(
+        r'set \+e\s+git ls-remote --exit-code --tags origin "refs/tags/\$VERSION"[^\n]*\n\s*(\w+)=\$\?\s+set -e',
+        check_run,
+    ), "Check inputs must capture git ls-remote exit code between set +e and set -e"
+
+    match = re.search(r"(\w+)=\$\?", check_run)
+    assert match is not None
+    rc_var = match.group(1)
+    assert re.search(rf'if\s+\[\s*"\${rc_var}"\s+-eq\s+0\s*\]', check_run), (
+        "Check inputs must fail when git ls-remote exits 0 (tag already exists)"
+    )
+    assert re.search(rf'elif\s+\[\s*"\${rc_var}"\s+-ne\s+2\s*\]', check_run), (
+        "Check inputs must fail when git ls-remote exits with any code other than 2"
+    )
+
+
 def test_build_job_validates_tests_builds_checksums_and_uploads():
     workflow = _load_workflow()
     steps = workflow["jobs"]["build"]["steps"]
