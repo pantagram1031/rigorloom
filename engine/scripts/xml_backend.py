@@ -1209,7 +1209,7 @@ def main(argv=None):
         document.save(destination)
         return emit(summary(True, applied, results=results, partial=partial_notes), 0)
     except (OSError, ValueError, json.JSONDecodeError, zipfile.BadZipFile,
-            ET.ParseError) as exc:
+            ET.ParseError):
         return emit(summary(False), 2)
 
 

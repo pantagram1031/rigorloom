@@ -45,6 +45,7 @@ from rt_apply_once import apply_once, session_lock
 from rt_codes import (  # noqa: E402
     IMPL_VERSION,
     KNOWN_BACKENDS,
+    MAX_EVENTS_PER_POLL as MAX_EVENTS_PER_POLL_DEFAULT,
     MAX_FRAME_BYTES,
     MAX_REGION_BYTES,
     MAX_SOURCE_BYTES,
@@ -76,7 +77,6 @@ from rt_module import (  # noqa: E402
 )
 from rt_render import render_capability, render_page  # noqa: E402
 from rt_session import (  # noqa: E402
-    MAX_EVENTS_PER_POLL_DEFAULT,
     SessionStore,
     append_event,
     atomic_write_bytes,

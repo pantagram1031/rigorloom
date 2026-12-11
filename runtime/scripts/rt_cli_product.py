@@ -32,7 +32,7 @@ try:  # installed as rigorloom_runtime
     from . import rt_commit, rt_toolset  # rt_toolset registers the tools
     from .rt_cli_render import SHOW, candidates_line, person_error, shown
     from .rt_paths import STATE_MARKER, PathRefused, canonical, state_home
-    from .rt_term import (Term, confirm, invisible_in, is_console, one_line, pad, prepare_stdio,
+    from .rt_term import (Term, confirm, invisible_in, is_console, pad, prepare_stdio,
                           safe_text, save_question, undo_line, width)
     from .rt_tools import ERROR_EXIT, Context, ToolError, call, get, render_text
 except ImportError:  # a checkout, runtime/scripts on sys.path
@@ -40,7 +40,7 @@ except ImportError:  # a checkout, runtime/scripts on sys.path
     import rt_toolset
     from rt_cli_render import SHOW, candidates_line, person_error, shown
     from rt_paths import STATE_MARKER, PathRefused, canonical, state_home
-    from rt_term import (Term, confirm, invisible_in, is_console, one_line, pad, prepare_stdio,
+    from rt_term import (Term, confirm, invisible_in, is_console, pad, prepare_stdio,
                          safe_text, save_question, undo_line, width)
     from rt_tools import ERROR_EXIT, Context, ToolError, call, get, render_text
 

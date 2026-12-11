@@ -44,7 +44,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rt_codes import RpcError  # noqa: E402
 from rt_engine import child_python, run_child  # noqa: E402
-from rt_session import atomic_write_bytes, now_utc, sha256_file  # noqa: E402
+from rt_session import atomic_write_bytes, now_utc  # noqa: E402
 
 #: Where a tier-3 render lands, under the session.
 OWN_DIRNAME = "derived/own"

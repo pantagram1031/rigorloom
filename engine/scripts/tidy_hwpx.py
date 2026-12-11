@@ -246,7 +246,6 @@ def tidy_hwpx(path, before_anchors, after_anchors, keep=1, out_path=None, keep_m
         section_names = sorted(n for n in names
                                 if re.match(r"Contents/section\d+\.xml", n))
         contents = {n: zin.read(n) for n in names}
-        infos = {n: zin.getinfo(n) for n in names}
 
     total_removed = {}
     changed_sections = {}
@@ -456,7 +455,6 @@ def restore_para_formats(path, baseline_path, out_path=None):
     with zipfile.ZipFile(path) as zin:
         names = zin.namelist()
         contents = {n: zin.read(n) for n in names}
-        infos = {n: zin.getinfo(n) for n in names}
 
     header_xml = contents["Contents/header.xml"].decode("utf-8")
     defs_by_id = _parapr_defs_by_id(header_xml)

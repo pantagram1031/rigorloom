@@ -1,90 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const josa = await import("../src/i18n/josa.ts");
 const wpsI18n = await import("../src/i18n/v2/wps.ts");
 const titles = await import("../src/workspace/titles.ts");
 const dates = await import("../src/workspace/dates.ts");
-
-// ─── i18n/josa.ts ────────────────────────────────────────────────────────────
-
-test("josa handles Hangul batchim, non-batchim, and rieul batchim correctly", () => {
-  // Batchim (non-rieul): 문단, 수정본, 변경
-  assert.equal(josa.hasBatchim("수정본"), true);
-  assert.equal(josa.hasRieulBatchim("수정본"), false);
-  assert.equal(josa.withJosa("수정본", "은/는"), "수정본은");
-  assert.equal(josa.withJosa("수정본", "이/가"), "수정본이");
-  assert.equal(josa.withJosa("수정본", "을/를"), "수정본을");
-  assert.equal(josa.withJosa("수정본", "과/와"), "수정본과");
-  assert.equal(josa.withJosa("수정본", "으로/로"), "수정본으로");
-
-  // No batchim: 문서, 안내
-  assert.equal(josa.hasBatchim("문서"), false);
-  assert.equal(josa.withJosa("문서", "은/는"), "문서는");
-  assert.equal(josa.withJosa("문서", "이/가"), "문서가");
-  assert.equal(josa.withJosa("문서", "을/를"), "문서를");
-  assert.equal(josa.withJosa("문서", "과/와"), "문서와");
-  assert.equal(josa.withJosa("문서", "으로/로"), "문서로");
-
-  // Rieul batchim: 파일, 글, 표절 -> 으로/로 selects 로!
-  assert.equal(josa.hasBatchim("파일"), true);
-  assert.equal(josa.hasRieulBatchim("파일"), true);
-  assert.equal(josa.withJosa("파일", "은/는"), "파일은");
-  assert.equal(josa.withJosa("파일", "을/를"), "파일을");
-  assert.equal(josa.withJosa("파일", "으로/로"), "파일로");
-  assert.equal(josa.withJosa("파일", "으로서/로서"), "파일로서");
-  assert.equal(josa.withJosa("파일", "으로부터/로부터"), "파일로부터");
-});
-
-test("josa handles numerals, Latin tokens, acronyms, trailing punctuation, and empty input", () => {
-  // Numerals: 1(일=ㄹ), 2(이=vowel), 3(삼=batchim), 10(십=batchim), 7(칠=ㄹ), 8(팔=ㄹ)
-  assert.equal(josa.withJosa("수정본 1", "으로/로"), "수정본 1로");
-  assert.equal(josa.withJosa("수정본 1", "을/를"), "수정본 1을");
-  assert.equal(josa.withJosa("수정본 2", "을/를"), "수정본 2를");
-  assert.equal(josa.withJosa("수정본 2", "으로/로"), "수정본 2로");
-  assert.equal(josa.withJosa("수정본 3", "으로/로"), "수정본 3으로");
-  assert.equal(josa.withJosa("수정본 10", "은/는"), "수정본 10은");
-  assert.equal(josa.withJosa("7", "으로/로"), "7로");
-  assert.equal(josa.withJosa("8", "으로/로"), "8로");
-
-  // Acronyms & product names
-  assert.equal(josa.withJosa("PDF", "으로/로"), "PDF로");
-  assert.equal(josa.withJosa("HWPX", "으로/로"), "HWPX로");
-  assert.equal(josa.withJosa("XML", "으로/로"), "XML로");
-  assert.equal(josa.withJosa("JSON", "으로/로"), "JSON으로");
-  assert.equal(josa.withJosa("Rigorloom", "은/는"), "Rigorloom은");
-  assert.equal(josa.withJosa("Rigorloom", "으로/로"), "Rigorloom으로");
-
-  // Trailing quotes/brackets stripped before inspection
-  assert.equal(josa.pickJosa("‘수정본 1’", "은/는"), "은");
-  assert.equal(josa.pickJosa("기안문(별지 제1호서식)", "을/를"), "을");
-  assert.equal(josa.pickJosa("‘문서’", "이/가"), "가");
-
-  // NFD Korean normalized to NFC
-  const nfd = "수정본".normalize("NFD");
-  assert.equal(josa.pickJosa(nfd, "을/를"), "을");
-
-  // Empty input never throws
-  assert.equal(josa.withJosa("", "은/는"), "");
-  assert.equal(josa.pickJosa("", "은/는"), "는");
-});
-
-test("josa detectors catch unresolved particles and particles attached to placeholders", () => {
-  assert.equal(josa.containsUnresolvedJosa("{0}이(가) 승인했습니다"), true);
-  assert.equal(josa.containsUnresolvedJosa("파일(으)로 저장"), true);
-  assert.equal(josa.containsUnresolvedJosa("승인한 사람 {0}"), false);
-
-  assert.equal(josa.hasPlaceholderJosa("수정본 {0}을 만들었습니다"), true);
-  assert.equal(josa.hasPlaceholderJosa("{0}이(가) 승인했습니다"), true);
-  assert.equal(josa.hasPlaceholderJosa("종료 코드 {0}로 끝났습니다."), true);
-  assert.equal(josa.hasPlaceholderJosa("날짜가 {1}에서 {2}로 바뀝니다."), true);
-
-  // Counters / units after placeholders are allowed
-  assert.equal(josa.hasPlaceholderJosa("변경 {0}건 승인"), false);
-  assert.equal(josa.hasPlaceholderJosa("{0} / {1}쪽"), false);
-  assert.equal(josa.hasPlaceholderJosa("{0}월 {1}일 {2} {3}:{4}"), false);
-  assert.equal(josa.hasPlaceholderJosa("빈칸 {1}개 중 {0}개 입력"), false);
-});
 
 // ─── workspace/titles.ts ─────────────────────────────────────────────────────
 

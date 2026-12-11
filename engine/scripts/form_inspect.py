@@ -97,8 +97,7 @@ from hwpx_tables import find_cell, scan_tables  # noqa: E402
 import charpr_script  # noqa: E402
 # --full-text의 런 색인은 `preedit replace --at-cell ROW,COL#RUN`이 편집하는
 # 런과 **같은 열거**여야 한다(T34) — 그래서 같은 함수를 쓴다.
-from preedit import (_find_paragraphs,
-                     _iter_document_paragraphs as _iter_document_paragraphs_with_offsets,
+from preedit import (_iter_document_paragraphs as _iter_document_paragraphs_with_offsets,
                      cell_fill_slot_info, cell_text_runs,
                      fill_target_run_charpr, paragraph_text_runs)  # noqa: E402
 
