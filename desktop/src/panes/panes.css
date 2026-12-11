@@ -395,7 +395,7 @@
 .rl-find-error {
   font-size: var(--text-xs);
   line-height: var(--lh-xs);
-  color: var(--fact);
+  color: var(--attn);
 }
 
 .rl-find-nav-row {
