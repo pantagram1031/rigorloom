@@ -20,6 +20,7 @@ import {
   canvas,
   getCanvasSlice,
   getPublishedChanges,
+  reapplyCanvasDecision,
   recordCanvasDecisions,
   restoreCanvasDecision,
   setCanvasSlice,
@@ -412,6 +413,24 @@ export function undoCanvasDecision(): boolean {
   const id = restoreCanvasDecision(changes);
   if (!id) return false;
   canvas.select(id);
+  return true;
+}
+
+export function redoCanvasDecision(): boolean {
+  const changes = getPublishedChanges();
+  if (changes.some((change) => change.isStale)) return false;
+  const id = reapplyCanvasDecision(changes);
+  if (!id) return false;
+  canvas.select(id);
+  return true;
+}
+
+export function stepCanvasPage(delta: -1 | 1): boolean {
+  const slice = getCanvasSlice();
+  const total = Math.max(1, slice.pageCount);
+  const next = Math.min(total, Math.max(1, slice.page + delta));
+  if (next === slice.page) return false;
+  setCanvasSlice({ page: next });
   return true;
 }
 

@@ -15,9 +15,15 @@
  * - `composer`  the agent composer has focus (WP4; keys there have `inEditable`)
  * Owners keep `review` and `sheet` mutually exclusive.
  */
-import { chordCaps, type KeyBinding, register } from "./keys.ts";
+import { allBindings, chordCaps, getBinding, type KeyBinding, register } from "./keys.ts";
 
-export type KeymapEntry = Omit<KeyBinding, "run">;
+export type KeymapEntry = Omit<KeyBinding, "run"> & {
+  /**
+   * True for entries handled directly by a component's own keydown / native
+   * control rather than `bindKey` (e.g. `composer.send`, `sheet.confirm`).
+   */
+  displayOnly?: boolean;
+};
 
 export const SHELL_BINDINGS: KeymapEntry[] = [
   // global: shell (WP2)
@@ -52,8 +58,6 @@ export const SHELL_BINDINGS: KeymapEntry[] = [
   { id: "canvas.replace", chords: ["Ctrl+H"] },
   { id: "canvas.findNext", chords: ["F3"] },
   { id: "canvas.findPrev", chords: ["Shift+F3"] },
-  { id: "canvas.goto", chords: ["Alt+G"] },
-  { id: "canvas.charShape", chords: ["Alt+L"] },
   { id: "canvas.undo", chords: ["Ctrl+Z"], inEditable: false },
   { id: "canvas.redo", chords: ["Ctrl+Shift+Z", "Ctrl+Y"], inEditable: false },
   { id: "canvas.edit", chords: ["F2"], when: "docOpen" },
@@ -66,7 +70,7 @@ export const SHELL_BINDINGS: KeymapEntry[] = [
   { id: "composer.focus", chords: ["Ctrl+L"] },
   // Display only: gives the Composer send button its title chord. Deliberately
   // unbound; Composer.onKeyDown already sends on Enter, so binding it would send twice.
-  { id: "composer.send", chords: ["Enter"], when: "composer", inEditable: true },
+  { id: "composer.send", chords: ["Enter"], when: "composer", inEditable: true, displayOnly: true },
   { id: "checks.style", chords: ["F8"] },
   { id: "change.next", chords: ["J", "ArrowDown", "Alt+ArrowDown"], when: "review" },
   { id: "change.prev", chords: ["K", "ArrowUp", "Alt+ArrowUp"], when: "review" },
@@ -80,13 +84,12 @@ export const SHELL_BINDINGS: KeymapEntry[] = [
   { id: "approval.open", chords: ["Ctrl+Shift+Enter"], when: "review" },
   { id: "canvas.cycleView", chords: ["V"], when: "review" },
 
-  // approval sheet (WP4)
-  { id: "sheet.confirm", chords: ["Enter"], when: "sheet" },
-  { id: "sheet.tick", chords: ["Space"], when: "sheet" },
+  // approval sheet (WP4): handled directly by ApprovalSheet.onKeyDown and native checkboxes
+  { id: "sheet.confirm", chords: ["Enter"], when: "sheet", displayOnly: true },
+  { id: "sheet.tick", chords: ["Space"], when: "sheet", displayOnly: true },
 
   // history (WP5)
   { id: "history.export", chords: ["Ctrl+E", "Alt+V"] },
-  { id: "history.exportPdf", chords: ["Ctrl+P", "Alt+P"] },
 
   // palette (WP2)
   { id: "palette.down", chords: ["ArrowDown"], when: "palette", inEditable: true },
@@ -96,11 +99,21 @@ export const SHELL_BINDINGS: KeymapEntry[] = [
 
 /**
  * Reserved and unbound (D1 §4, J1): `Ctrl+N`, `Alt+T` (문단 모양; `Alt+T` is the
- * browser-mode new tab here instead), `F7`, `Ctrl+B/I/U` formatting. `Ctrl+B`
- * is taken by the left-pane toggle, as in every editor people know; formatting
- * waits for real formatting (D1 §9).
+ * browser-mode new tab here instead), `F7`, `Ctrl+B/I/U` formatting, plus
+ * unimplemented chords (`Alt+G` goto, `Alt+L` charShape, `Ctrl+P`/`Alt+P` PDF
+ * export). `Ctrl+B` is taken by the left-pane toggle, as in every editor people
+ * know; formatting and PDF export wait for runtime support (D1 §9).
  */
-export const RESERVED_CHORDS = ["Ctrl+N", "F7", "Ctrl+I", "Ctrl+U"] as const;
+export const RESERVED_CHORDS = [
+  "Ctrl+N",
+  "F7",
+  "Ctrl+I",
+  "Ctrl+U",
+  "Alt+G",
+  "Alt+L",
+  "Ctrl+P",
+  "Alt+P",
+] as const;
 
 const byId = new Map(SHELL_BINDINGS.map((b) => [b.id, b]));
 
@@ -109,7 +122,10 @@ export function keymapEntry(id: string): KeymapEntry | null {
 }
 
 export function keymapChord(id: string): string[] | undefined {
-  const chord = byId.get(id)?.chords[0];
+  const entry = byId.get(id);
+  if (!entry) return undefined;
+  if (!entry.displayOnly && allBindings().length > 0 && !getBinding(id)) return undefined;
+  const chord = entry.chords[0];
   return chord ? chordCaps(chord) : undefined;
 }
 

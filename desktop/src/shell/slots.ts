@@ -29,6 +29,7 @@ import type { UiLanguage } from "../types";
 
 export type FixedSlotName =
   | "canvas"
+  | "canvasBottom"
   | "rightPanel"
   | "stripStart"
   | "stripEnd"
@@ -71,6 +72,7 @@ export function isSingleSlot(name: SlotName): boolean {
 
 const VALID_FIXED = new Set<string>([
   "canvas",
+  "canvasBottom",
   "rightPanel",
   "stripStart",
   "stripEnd",

@@ -138,9 +138,12 @@ export function Shell() {
           {tab?.kind === "opening" ? <OpeningCanvas name={tab.name} /> : null}
           {tab?.kind === "failed" ? <FailedCanvas tab={tab} /> : null}
           {tab?.kind === "doc" ? (
-            <div className="sh-canvas">
-              <Slot name="canvas" sessionId={tab.sessionId} fallback={<div className="sh-desk" data-slot-empty="canvas" />} />
-            </div>
+            <>
+              <div className="sh-canvas">
+                <Slot name="canvas" sessionId={tab.sessionId} fallback={<div className="sh-desk" data-slot-empty="canvas" />} />
+              </div>
+              <Slot name="canvasBottom" sessionId={tab.sessionId} quiet />
+            </>
           ) : null}
         </main>
         {isDoc ? <RightPanel sessionId={sessionId} overlay={overlay} visible={docked.right} /> : null}
