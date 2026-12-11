@@ -245,7 +245,8 @@ def _common(p: argparse.ArgumentParser, *, source: bool = False) -> None:
                        help="저장된 파일(disk, 기본값) 또는 초안(draft) 읽기")
     p.add_argument("--color", choices=("auto", "always", "never"), default="auto",
                    help="색상 표시 (기본값 auto는 터미널에서만 색을 사용)")
-    p.add_argument("--debug", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--debug", action="store_true",
+                   help="원본 오류 메시지와 진단 정보를 함께 출력")
 
 
 class _Parser(argparse.ArgumentParser):
@@ -507,6 +508,17 @@ def _context(args) -> Context:
                    ask=ask, force=bool(getattr(args, "force", False)))
 
 
+_DETAIL_ERROR_CODES = frozenset({
+    "missing_dependency",
+    "dependency_unavailable",
+    "unsupported_document",
+    "too_large",
+    "engine_registry_missing",
+    "engine_refused",
+    "capability_unavailable",
+})
+
+
 def _emit(term: Term, args, verb: str, envelope: dict) -> int:
     if envelope["ok"]:
         code = EXIT_OK
@@ -536,11 +548,14 @@ def _emit(term: Term, args, verb: str, envelope: dict) -> int:
     if err.get("candidates") and err.get("code") != "person_only_seat" and not (
             len(err["candidates"]) == 1 and str(err["candidates"][0]) in (hint or "")):
         sys.stderr.write("  후보: " + candidates_line(err["candidates"]) + "\n")
+    raw_msg = str(err.get("message") or "")
     if getattr(args, "debug", False):
-        if message != err["message"]:
-            sys.stderr.write(f"  ({safe_text(err['message'])})\n")
+        if raw_msg and message != raw_msg:
+            sys.stderr.write(f"  ({safe_text(raw_msg)})\n")
         if err.get("data"):
             sys.stderr.write(json.dumps(err["data"], ensure_ascii=False, indent=2) + "\n")
+    elif raw_msg and message != raw_msg and err.get("code") in _DETAIL_ERROR_CODES:
+        sys.stderr.write(f"  원인: {safe_text(one_line(raw_msg))} (--debug로 자세히 보기)\n")
     return code
 
 

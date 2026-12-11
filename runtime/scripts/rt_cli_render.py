@@ -78,11 +78,26 @@ def _draft_tag(r: dict) -> str | None:
     return f"초안 {r.get('revision')}판" if r.get("source") == "draft" else None
 
 
+_REASON_HINTS = {
+    "engine_function_missing": "한글 엔진을 최신 버전으로 업데이트하세요.",
+    "page_layout_unavailable": "엔진 상태 확인: rigorloom doctor",
+}
+
 #: rt_doc's own messages are English (it is the engine's layer). A person
 #: gets one Korean line per error code; --debug shows the original.
 _DOC_ERRORS = {
     "capability_unavailable": ("이 작업은 한글 엔진이 있어야 합니다.",
                                "엔진 상태 확인: rigorloom doctor"),
+    "missing_dependency": ("이 작업에 필요한 선택 패키지가 설치되어 있지 않습니다.",
+                           "안내된 패키지를 설치한 뒤 다시 실행하세요."),
+    "dependency_unavailable": ("이 작업에 필요한 외부 도구나 구성 요소를 사용할 수 없습니다.",
+                               "필요한 도구와 환경 설정을 확인한 뒤 다시 실행하세요."),
+    "unsupported_document": ("이 문서는 지원하지 않는 형식이나 기능(예: 암호화·보호 문서)을 포함하고 있습니다.",
+                             "문서 형식이나 암호화 설정을 확인하세요."),
+    "too_large": ("문서 크기가 허용 한도를 넘었습니다.",
+                  "파일 크기를 줄이거나 문서를 나눠서 다시 시도하세요."),
+    "engine_registry_missing": ("한글 엔진 구성 파일(레지스트리)을 찾지 못했습니다.",
+                                "엔진 설치 상태를 확인하세요: rigorloom doctor"),
     "engine_unavailable": ("한글 엔진이 응답하지 않았습니다.", "잠시 뒤 다시 실행하세요."),
     "bad_address": ("주소를 찾지 못했습니다.", "open이나 find 결과에 나온 주소를 쓰세요."),
     "not_found": ("찾지 못했습니다.", "open이나 find 결과에 나온 주소를 쓰세요."),
@@ -140,8 +155,14 @@ def person_error(err: dict, path: str | None = None) -> tuple[str, str | None]:
         return (f"이 문서의 문단 주소는 p0부터 p{span.group(2)}까지입니다"
                 f"{' (' + err['at'] + ' 없음)' if err.get('at') else ''}.",
                 f"마지막 문단: rigorloom read {name} --at p{span.group(2)}")
+    data = err.get("data") if isinstance(err.get("data"), dict) else {}
+    reason = err.get("reason") or data.get("reason")
+    if isinstance(reason, str) and reason in WHY_KO:
+        if hint and not _HANGUL.search(_QUOTED.sub("", hint)):
+            hint = None
+        return WHY_KO[reason], hint or _REASON_HINTS.get(reason)
     base, default_hint = _DOC_ERRORS.get(err.get("code", ""), ("문서를 처리하지 못했습니다.", None))
-    span = err.get("range")
+    span = err.get("range") if err.get("range") is not None else data.get("range")
     if err.get("code") == "bad_address" and isinstance(span, list) and len(span) == 2:
         # A page or offset past the end (doc-core-api ruling 2026-11-19): say the range.
         if str(err.get("at") or "").startswith("page:"):
@@ -151,9 +172,10 @@ def person_error(err: dict, path: str | None = None) -> tuple[str, str | None]:
         hint = None
     if err.get("at") and err.get("code") in ("bad_address", "not_found", "expect_mismatch"):
         base = f"{err['at']}: {base}"
-    if err.get("code") == "expect_mismatch" and err.get("found_at"):
+    found_at = err.get("found_at") or data.get("found_at")
+    if err.get("code") == "expect_mismatch" and found_at:
         # The document did not change since it was read (that is `stale`): the address was off.
-        hint, default_hint = None, f"예상한 문구는 {err['found_at']}에 있습니다. 그 칸을 바꾸려면 주소를 고쳐 다시 보내세요."
+        hint, default_hint = None, f"예상한 문구는 {found_at}에 있습니다. 그 칸을 바꾸려면 주소를 고쳐 다시 보내세요."
     if hint and not _HANGUL.search(_QUOTED.sub("", hint)):
         hint = None
     return base, hint or default_hint

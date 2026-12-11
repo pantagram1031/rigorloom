@@ -1715,3 +1715,64 @@ def test_installed_wheel_serves_guide_instructions_and_preview_without_pymupdf(
         proc.kill()
         raise
     assert proc.finish() == 0
+
+
+def test_mcp_refusal_includes_detail_agent_safe_hints_and_validates_schema(env):
+    s = env.session()
+    s.handshake()
+    new_codes = (
+        ("missing_dependency", "python-docx is required (pip install python-docx)"),
+        ("dependency_unavailable", "soffice binary is unavailable"),
+        ("unsupported_document", "encrypted HWP files are not supported"),
+        ("too_large", "file exceeds maximum size of 50MB"),
+        ("engine_registry_missing", "engine registry file not found"),
+    )
+    enum_codes = set(rt_mcp.ERROR_SCHEMA["properties"]["code"]["enum"])
+    for code, raw_detail in new_codes:
+        assert code in enum_codes
+        frame = s.server._refusal({
+            "code": code,
+            "message": raw_detail,
+            "retryable": False,
+            "data": {"engine_code": code},
+        })
+        assert frame["isError"] is True
+        text = frame["content"][0]["text"]
+        structured_err = frame["structuredContent"]["error"]
+        assert structured_err["code"] == code
+        assert structured_err["data"]["detail"] == raw_detail
+        assert raw_detail in text
+        assert "rigorloom " not in (structured_err.get("hint") or "")
+        assert "rigorloom " not in text
+        try:
+            import jsonschema
+            jsonschema.validate(structured_err, rt_mcp.ERROR_SCHEMA)
+        except ImportError:
+            assert set(rt_mcp.ERROR_SCHEMA["required"]) <= set(structured_err)
+
+    # Reason-based errors surface WHY_KO and original detail in MCP text
+    for reason, raw_detail in (
+        ("engine_function_missing", "the installed engine has no insert_header yet"),
+        ("rasterizer_missing", "PNG pages need pypdfium2 (pip install pypdfium2)"),
+    ):
+        frame = s.server._refusal({
+            "code": "capability_unavailable",
+            "message": raw_detail,
+            "retryable": False,
+            "data": {"reason": reason, "fn": "insert_header"},
+        })
+        text = frame["content"][0]["text"]
+        assert raw_detail in text
+        assert "이 작업은 한글 엔진이 있어야 합니다." not in text
+        assert "rigorloom " not in (frame["structuredContent"]["error"].get("hint") or "")
+
+    # Terminal-only hints (e.g. .hwp doctor hint) are replaced with agent-safe guidance
+    hwp_err = rt_mcp.agent_error({
+        "code": "capability_unavailable",
+        "message": ".hwp files need the HWP engine; only .hwpx is supported without it",
+        "retryable": False,
+    })
+    assert hwp_err.get("hint")
+    assert "rigorloom " not in hwp_err["hint"]
+    assert s.close() == 0
+
