@@ -185,3 +185,14 @@ def test_every_engine_spawn_goes_through_the_helper():
     assert "sys.executable, str(" not in body, (
         "an engine spawn still hardcodes sys.executable")
     assert body.count("child_python(), str(") >= 3
+
+
+def test_rt_doc_worker_uses_child_python_helper():
+    """rt_doc._Worker must spawn kit_api.py serve through rt_engine.child_python()."""
+    import rt_doc
+
+    source = open(rt_doc.__file__, encoding="utf-8").read()
+    worker_block = source.split("class _Worker:", 1)[1].split("def _write(", 1)[0]
+    assert "sys.executable" not in worker_block
+    assert "child_python()" in worker_block
+

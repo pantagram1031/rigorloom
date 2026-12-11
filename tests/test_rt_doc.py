@@ -4558,3 +4558,83 @@ def test_engine_memo(tmp_path, monkeypatch):
         assert not res_bad["ok"] and res_bad["error"]["code"] == "internal", (label, res_bad)
         assert res_bad["error"]["written"] is False and not out_bad.exists(), label
 
+
+# ============================================================================ engine discovery & worker launch
+def _write_fake_serve_pkg(site_dir: Path) -> Path:
+    pkg = site_dir / "hwp_engine"
+    pkg.mkdir(parents=True, exist_ok=True)
+    (pkg / "__init__.py").write_text(
+        "raise AssertionError('hwp_engine must never be imported into host')\n",
+        encoding="utf-8",
+    )
+    (pkg / "kit_api.py").write_text(
+        "import json, os, sys\n"
+        "assert sys.argv[1] == 'serve'\n"
+        "for line in sys.stdin:\n"
+        "    req = json.loads(line)\n"
+        "    fn = req['fn']\n"
+        "    if fn == 'ping':\n"
+        "        resp = {'id': req['id'], 'ok': True, 'api': 1}\n"
+        "    else:\n"
+        "        resp = {'id': req['id'], 'ok': True, 'api': 1,\n"
+        "                'prefix': sys.prefix, 'hnc_eqn_path': os.environ.get('HNC_EQN_PATH')}\n"
+        "    sys.stdout.write(json.dumps(resp) + '\\n')\n"
+        "    sys.stdout.flush()\n",
+        encoding="utf-8",
+    )
+    return pkg
+
+
+def test_rt_doc_worker_uses_child_python_and_propagates_hnc_eqn_path(tmp_path, monkeypatch):
+    D.close()
+    venv_dir = tmp_path / "doc-engine-venv"
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--without-pip", str(venv_dir)],
+        check=True, capture_output=True, timeout=60,
+    )
+    bindir = "Scripts" if os.name == "nt" else "bin"
+    child_py = venv_dir / bindir / ("python.exe" if os.name == "nt" else "python")
+    site_probe = subprocess.run(
+        [str(child_py), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        check=True, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    pkg = _write_fake_serve_pkg(Path(site_probe.stdout.strip()))
+
+    monkeypatch.delenv(D.ENGINE_ENV, raising=False)
+    monkeypatch.delenv("HNC_EQN_PATH", raising=False)
+    monkeypatch.setenv("RIGORLOOM_CHILD_PYTHON", str(child_py))
+    monkeypatch.delitem(sys.modules, "hwp_engine", raising=False)
+
+    try:
+        found_dir, why = D._engine_dir()
+        assert why is None
+        assert found_dir is not None and found_dir.resolve() == pkg.resolve()
+        assert "hwp_engine" not in sys.modules
+
+        w = D._Worker(found_dir)
+        try:
+            import time as _t
+            w.handshake(_t.monotonic() + 30.0)
+            res = w.call("probe_env", (), {}, _t.monotonic() + 30.0)
+            assert res["ok"] is True
+            assert Path(res["prefix"]).resolve() == venv_dir.resolve()
+            assert res["hnc_eqn_path"] and Path(res["hnc_eqn_path"]).is_file()
+            assert Path(res["hnc_eqn_path"]).name == "eqn.py"
+        finally:
+            w.close()
+
+        custom_eqn = str(tmp_path / "override" / "eqn.py")
+        monkeypatch.setenv("HNC_EQN_PATH", custom_eqn)
+        w2 = D._Worker(found_dir)
+        try:
+            import time as _t
+            w2.handshake(_t.monotonic() + 30.0)
+            res2 = w2.call("probe_env", (), {}, _t.monotonic() + 30.0)
+            assert res2["ok"] is True
+            assert res2["hnc_eqn_path"] == custom_eqn
+        finally:
+            w2.close()
+    finally:
+        D.close()
+
+

@@ -56,10 +56,20 @@ doc_core `internal` for the runtime transport reports `internal_error`.
 
 ## With and without the engine
 
-If `RIGORLOOM_HWP_ENGINE` points at a folder with `kit_api.py` (or an
-`hwp_engine` package with one is importable), rt_doc starts one engine worker
-(`kit_api.py serve` on pipes, with its cache on) the first time it needs it and
-stops it when the process exits. Pipes work the same on Windows and Linux.
+Engine discovery is shared with `rt_kit` and checks, in order:
+
+1. `RIGORLOOM_HWP_ENGINE` pointing at a folder with `kit_api.py` (explicit override).
+2. `importlib.util.find_spec("hwp_engine")` in the host interpreter (for `pip`-installed `hwp-engine`).
+3. A bounded `find_spec("hwp_engine")` probe in `RIGORLOOM_CHILD_PYTHON` when that override differs from `sys.executable` (for multi-venv or packaged hosts).
+
+Rigorloom never imports `hwp_engine` into the host process. When an engine is
+found, `rt_doc` starts one engine worker (`kit_api.py serve` on pipes, with its
+cache on) under `RIGORLOOM_CHILD_PYTHON` (defaulting to `sys.executable`) the
+first time it needs it and stops it when the process exits. Pipes work the same
+on Windows and Linux. Before spawning the worker, `rt_doc` sets `HNC_EQN_PATH`
+via `setdefault` to Rigorloom's shipped `eqn.py` so LaTeX equations convert
+even when `hwp-engine` is installed via `pip`; a user-supplied `HNC_EQN_PATH`
+takes precedence.
 
 Without the engine, `.hwpx` files still work for:
 

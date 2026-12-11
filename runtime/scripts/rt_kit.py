@@ -13,10 +13,13 @@ working exactly as before, and every call here returns a structured refusal
 naming what cannot be done without the engine (the ``CANNOT`` table below).
 The adapter never falls back silently and never pretends a result.
 
-HOW IT IS FOUND. Only one way, on purpose: the environment variable
-``RIGORLOOM_HWP_ENGINE`` points at the directory that holds ``kit_api.py``.
-Nothing is imported into this process. Each call runs
-``python kit_api.py FN --args JSON --json`` as a child, so the engine's own
+HOW IT IS FOUND. Through ``rt_hwp_engine.resolve_engine_dir``: first
+``RIGORLOOM_HWP_ENGINE`` (pointing at the directory that holds ``kit_api.py``),
+then ``importlib.util.find_spec("hwp_engine")`` in the host interpreter, and
+finally a bounded ``find_spec("hwp_engine")`` probe in ``RIGORLOOM_CHILD_PYTHON``
+when that override differs from ``sys.executable``. Nothing is imported into
+this process. Each call runs ``python kit_api.py FN --args JSON --json`` as a
+child (with ``HNC_EQN_PATH`` populated via ``setdefault``), so the engine's own
 imports, ``sys.path`` changes and backends stay in its process, and a crash
 there is a refusal here, not a crash. The child runs in the caller's working
 directory, so relative paths in ``args`` mean what the caller meant.
@@ -32,8 +35,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-ENGINE_ENV = "RIGORLOOM_HWP_ENGINE"
-ENGINE_ENTRY = "kit_api.py"
+try:  # installed as rigorloom_runtime.rt_kit
+    from . import rt_hwp_engine as _hwp_engine  # type: ignore
+except ImportError:  # run from a checkout with runtime/scripts on sys.path
+    import rt_hwp_engine as _hwp_engine  # type: ignore
+
+ENGINE_ENV = _hwp_engine.ENGINE_ENV
+ENGINE_ENTRY = _hwp_engine.ENGINE_ENTRY
 ENGINE_API = 1
 ADAPTER_SCHEMA = "rigorloom/hwp-engine-adapter/v0"
 DEFAULT_TIMEOUT_S = 120
@@ -93,27 +101,32 @@ def _refusal(fn: str, reason: str, message: str, **extra) -> dict:
 def detect(env: dict | None = None) -> dict:
     """Where the engine is, or why it is not available. Never raises."""
     env = os.environ if env is None else env
-    raw = env.get(ENGINE_ENV, "").strip()
-    if not raw:
-        return {"schema": ADAPTER_SCHEMA, "available": False,
-                "reason": "engine_not_configured",
-                "message": f"Set {ENGINE_ENV} to the directory that holds "
-                           f"{ENGINE_ENTRY} to use the separately installed "
-                           "HWP engine. Rigorloom works without it."}
-    root = Path(raw).expanduser()
-    entry = root / ENGINE_ENTRY
-    if not entry.is_file():
+    found_dir, reason = _hwp_engine.resolve_engine_dir(env)
+    if found_dir is not None:
+        return {"schema": ADAPTER_SCHEMA, "available": True, "path": str(found_dir),
+                "entry": str(found_dir / ENGINE_ENTRY)}
+    if reason == "engine_path_missing":
+        raw = (env.get(ENGINE_ENV) or "").strip()
+        root = Path(raw).expanduser()
         return {"schema": ADAPTER_SCHEMA, "available": False,
                 "reason": "engine_path_missing",
                 "message": f"{ENGINE_ENV} is set, but {ENGINE_ENTRY} is not "
                            "in that directory.",
                 "path": str(root)}
-    return {"schema": ADAPTER_SCHEMA, "available": True, "path": str(root),
-            "entry": str(entry)}
+    if reason == "engine_package_without_kit_api":
+        return {"schema": ADAPTER_SCHEMA, "available": False,
+                "reason": "engine_package_without_kit_api",
+                "message": f"An {_hwp_engine.ENGINE_PACKAGE} package was found, "
+                           f"but {ENGINE_ENTRY} is not in it."}
+    return {"schema": ADAPTER_SCHEMA, "available": False,
+            "reason": "engine_not_configured",
+            "message": f"Set {ENGINE_ENV} to the directory that holds "
+                       f"{ENGINE_ENTRY} to use the separately installed "
+                       "HWP engine. Rigorloom works without it."}
 
 
-def _python() -> str:
-    return os.environ.get("RIGORLOOM_CHILD_PYTHON") or sys.executable
+def _python(env: dict | None = None) -> str:
+    return _hwp_engine.child_python(env)
 
 
 def call(fn: str, args: dict | None = None, *, env: dict | None = None,
@@ -136,9 +149,10 @@ def call(fn: str, args: dict | None = None, *, env: dict | None = None,
     payload = json.dumps(args or {}, ensure_ascii=False)
     child_env = dict(os.environ if env is None else env)
     child_env.setdefault("PYTHONIOENCODING", "utf-8")
+    _hwp_engine.apply_eqn_env(child_env)
     try:
         proc = subprocess.run(
-            [_python(), found["entry"], fn, "--args", payload, "--json"],
+            [_python(env), found["entry"], fn, "--args", payload, "--json"],
             env=child_env, capture_output=True,
             timeout=timeout, check=False)
     except subprocess.TimeoutExpired:

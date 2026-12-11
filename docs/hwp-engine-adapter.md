@@ -12,23 +12,40 @@ of work.
 
 ## Turning it on
 
-Point `RIGORLOOM_HWP_ENGINE` at the directory that holds the engine's
-`kit_api.py`, then check:
+Rigorloom discovers the engine in three steps (shared by `rt_kit` and `rt_doc`):
+
+1. **`RIGORLOOM_HWP_ENGINE`** — if set, points at a local checkout directory
+   holding `kit_api.py` and takes precedence over automatic discovery.
+2. **Host `pip` install** — `importlib.util.find_spec("hwp_engine")` in the
+   current interpreter (no `RIGORLOOM_HWP_ENGINE` needed when `hwp-engine` is
+   installed with `pip`).
+3. **Separate virtual environment (`RIGORLOOM_CHILD_PYTHON`)** — when
+   `RIGORLOOM_CHILD_PYTHON` points at a different Python interpreter, Rigorloom
+   runs a bounded `find_spec("hwp_engine")` probe in that interpreter and runs
+   `kit_api.py` under it.
+
+Check the active setup with:
 
 ```sh
+# With a pip-installed hwp-engine (no env var needed), or a local checkout:
 export RIGORLOOM_HWP_ENGINE=/path/to/engine
-rigorloom engine          # exit 0 when the engine is configured, 3 when it is not
+rigorloom engine          # exit 0 when the engine is available, 3 when it is not
 ```
 
 Exit code 3 is the CLI's general "refused" code. The CLI has no separate
 code for a missing environment piece (4 is reserved for internal errors), so a
 missing optional engine is reported as a refusal with the reason in the JSON.
 `rigorloom capabilities` also reports the same thing under `hwpEngine`
-(`available`, `reason`, and the variable name) without starting the engine.
+(`available`, `reason`, and the variable name) without starting the engine or
+leaking local filesystem paths.
 
-Rigorloom never imports the engine. Each call runs `kit_api.py` as a separate
-process in your working directory, so relative paths mean what you meant, and
-a crash in the engine comes back as a refusal.
+Rigorloom never imports `hwp_engine` into the host process. Each call runs
+`kit_api.py` as a separate process under `RIGORLOOM_CHILD_PYTHON` (or
+`sys.executable`) in your working directory, so relative paths mean what you
+meant, and a crash in the engine comes back as a refusal. Both `rt_kit.call`
+and `rt_doc` populate `HNC_EQN_PATH` via `setdefault` with Rigorloom's `eqn.py`
+converter so LaTeX equations work with `pip`-installed engines, while keeping
+any user-supplied `HNC_EQN_PATH` override intact.
 
 ## What you cannot do without it
 
