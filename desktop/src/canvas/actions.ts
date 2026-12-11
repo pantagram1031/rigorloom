@@ -23,6 +23,7 @@ import {
   recordCanvasDecisions,
   restoreCanvasDecision,
   setCanvasSlice,
+  type FindOptions,
 } from "./controller";
 
 function autoCharPr(
@@ -550,13 +551,18 @@ async function replaceMatchText(match: FindMatchItem, after: string): Promise<bo
   if (match.targetType === "para" && match.atPara !== undefined) {
     const run = match.run ?? 0;
     const queued = queuedRunOpAt(state, match.atPara, run);
+    const before = queued?.before ?? match.text;
+    if (after === before && queued) {
+      await legacyActions.undoQueuedOp(queued.opId);
+      return true;
+    }
     await queueCanvasEdit({
       opId: `op-find-p${match.atPara}r${run}`,
       kind: "set_run",
       atPara: match.atPara,
       run,
       text: after,
-      before: queued?.before ?? match.text,
+      before,
       origin: "user",
     }, sessionId);
     return true;
@@ -565,17 +571,91 @@ async function replaceMatchText(match: FindMatchItem, after: string): Promise<bo
   return false;
 }
 
-export function findTextPattern(query: string): RegExp {
-  return new RegExp(query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
+export interface CompiledFindPattern {
+  pattern: RegExp | null;
+  error: string | null;
+}
+
+export interface TextMatchSpan {
+  index: number;
+  length: number;
+  value: string;
+}
+
+export function compileFindPattern(
+  query: string,
+  options?: Partial<FindOptions>,
+): CompiledFindPattern {
+  if (!query.trim()) {
+    return { pattern: null, error: null };
+  }
+  const matchCase = Boolean(options?.matchCase);
+  const wholeWord = Boolean(options?.wholeWord);
+  const useRegex = Boolean(options?.useRegex);
+  const raw = useRegex ? query : query.trim();
+  const flags = matchCase ? "gu" : "giu";
+  let source = useRegex
+    ? raw
+    : raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  if (wholeWord) {
+    source = `(?<![\\p{L}\\p{N}_])(?:${source})(?![\\p{L}\\p{N}_])`;
+  }
+
+  try {
+    return { pattern: new RegExp(source, flags), error: null };
+  } catch (err) {
+    return {
+      pattern: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export function collectTextMatches(
+  text: string,
+  pattern: RegExp | null,
+): TextMatchSpan[] {
+  if (!text || !pattern) return [];
+  const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+  const re = new RegExp(pattern.source, flags);
+  const out: TextMatchSpan[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    const value = match[0];
+    if (value.length === 0) {
+      if (re.lastIndex >= text.length) break;
+      const cp = text.codePointAt(re.lastIndex);
+      re.lastIndex += cp !== undefined && cp > 0xffff ? 2 : 1;
+      continue;
+    }
+    out.push({ index: match.index, length: value.length, value });
+  }
+  return out;
+}
+
+export function findTextPattern(
+  query: string,
+  options?: Partial<FindOptions>,
+): RegExp | null {
+  return compileFindPattern(query, options).pattern;
 }
 
 export function replaceFindMatch(
   match: FindMatchItem,
   query: string,
   replacement: string,
+  options?: Partial<FindOptions>,
 ): Promise<boolean> {
-  const matched = match.text.slice(match.matchStart, match.matchEnd);
-  if (!query.trim() || !matched || findTextPattern(query).exec(matched)?.[0] !== matched) {
+  const { pattern } = compileFindPattern(query, options);
+  if (!pattern || match.matchEnd <= match.matchStart) {
+    return Promise.resolve(false);
+  }
+  const spans = collectTextMatches(match.text, pattern);
+  const exact = spans.find(
+    (s) => s.index === match.matchStart && s.index + s.length === match.matchEnd,
+  );
+  if (!exact) {
     return Promise.resolve(false);
   }
   return replaceMatchText(
@@ -588,13 +668,13 @@ export async function replaceAllFindMatches(
   matches: readonly FindMatchItem[],
   query: string,
   replacement: string,
+  options?: Partial<FindOptions>,
 ): Promise<number> {
-  const needle = query.trim();
-  if (!needle) return 0;
-  const pattern = findTextPattern(needle);
+  const { pattern } = compileFindPattern(query, options);
+  if (!pattern) return 0;
   const sessionId = getState().activeSessionId;
   const seen = new Set<string>();
-  let count = 0;
+  let replacedOccurrences = 0;
 
   for (const match of matches) {
     if (getState().activeSessionId !== sessionId) break;
@@ -603,7 +683,26 @@ export async function replaceAllFindMatches(
       : `p:${match.atPara}#${match.run ?? 0}`;
     if (seen.has(target)) continue;
     seen.add(target);
-    if (await replaceMatchText(match, match.text.replace(pattern, () => replacement))) count += 1;
+    const spans = collectTextMatches(match.text, pattern);
+    if (spans.length === 0) continue;
+    let nextText = "";
+    let cursor = 0;
+    for (const span of spans) {
+      nextText += match.text.slice(cursor, span.index) + replacement;
+      cursor = span.index + span.length;
+    }
+    nextText += match.text.slice(cursor);
+    if (await replaceMatchText(match, nextText)) {
+      replacedOccurrences += spans.length;
+    }
   }
-  return count;
+
+  if (replacedOccurrences > 0 && sessionId && getState().activeSessionId === sessionId) {
+    setCanvasSlice(
+      { statusNotice: wp3t("find_replaced_count", getState().language, [replacedOccurrences]) },
+      sessionId,
+    );
+  }
+
+  return replacedOccurrences;
 }

@@ -2219,3 +2219,293 @@ test("SeatEditor takes the coloured mirror when runs arrive before typing, never
     globalThis.window = previousWindow;
   }
 });
+
+test("compileFindPattern & collectTextMatches support Match Case, Unicode Whole Word, Regex, invalid regex, and zero-length guard", () => {
+  const { actions } = loadWp3Stack();
+
+  // Default literal case-insensitive
+  const lit = actions.compileFindPattern("alpha");
+  assert.equal(lit.error, null);
+  assert.deepEqual(
+    actions.collectTextMatches("Alpha alpha ALPHA", lit.pattern).map((s) => [s.index, s.value]),
+    [[0, "Alpha"], [6, "alpha"], [12, "ALPHA"]],
+  );
+
+  // Match Case
+  const mc = actions.compileFindPattern("Alpha", { matchCase: true });
+  assert.equal(mc.error, null);
+  assert.deepEqual(
+    actions.collectTextMatches("Alpha alpha ALPHA", mc.pattern).map((s) => [s.index, s.value]),
+    [[0, "Alpha"]],
+  );
+
+  // Unicode-aware Whole Word (Korean Hangul & Latin)
+  const wwKo = actions.compileFindPattern("지원", { wholeWord: true });
+  assert.equal(wwKo.error, null);
+  assert.deepEqual(
+    actions.collectTextMatches("지원금 및 예비창업가 지원 사업 지원.", wwKo.pattern).map((s) => s.index),
+    [12, 18],
+  );
+
+  const wwEn = actions.compileFindPattern("alpha", { wholeWord: true });
+  assert.deepEqual(
+    actions.collectTextMatches("alphabet alpha alpha_1 (alpha)", wwEn.pattern).map((s) => s.index),
+    [9, 24],
+  );
+
+  // Regex mode
+  const rx = actions.compileFindPattern("202\\d년", { useRegex: true });
+  assert.equal(rx.error, null);
+  assert.deepEqual(
+    actions.collectTextMatches("2024년과 2025년 사업", rx.pattern).map((s) => s.value),
+    ["2024년", "2025년"],
+  );
+
+  // Invalid regex never throws and reports error
+  const bad = actions.compileFindPattern("[unclosed", { useRegex: true });
+  assert.equal(bad.pattern, null);
+  assert.ok(typeof bad.error === "string" && bad.error.length > 0);
+
+  // Zero-length regex guard prevents infinite loops and omits empty spans
+  const zeroLen = actions.compileFindPattern("a*", { useRegex: true });
+  assert.equal(zeroLen.error, null);
+  assert.deepEqual(
+    actions.collectTextMatches("bab", zeroLen.pattern).map((s) => [s.index, s.value]),
+    [[1, "a"]],
+  );
+  const anchorOnly = actions.compileFindPattern("^|$", { useRegex: true });
+  assert.deepEqual(actions.collectTextMatches("abc", anchorOnly.pattern), []);
+});
+
+test("FindPane indexes every match, removes coveredStrings, tracks set_run edits, enables paragraph Replace All, and handles inline toggles & invalid regex", async () => {
+  const stack = loadWp3Stack();
+  const hookReact = createHookRunner({ runEffects: true });
+  const collectNodes = (node, acc = []) => {
+    if (!node || typeof node !== "object") return acc;
+    if (Array.isArray(node)) {
+      for (const child of node) collectNodes(child, acc);
+      return acc;
+    }
+    if (node.props) {
+      acc.push(node);
+      collectNodes(node.props.children, acc);
+    }
+    return acc;
+  };
+
+  // Synthetic inspect with a cell and body paragraphs, including a paragraph whose text equals a table cell
+  const syntheticInspect = {
+    ...corpus.inspect,
+    graph: {
+      tables: [
+        {
+          index: 0,
+          cells: [
+            { addr: { row: 0, col: 0 }, classification: "static", textPreview: "지원 지원 지원" },
+            { addr: { row: 0, col: 1 }, classification: "static", textPreview: "공통 문구" },
+          ],
+        },
+      ],
+      paragraphs: [
+        { at_para: 1, text: "공통 문구" },
+        { at_para: 2, text: "본문 지원 및 지원금 그리고 지원." },
+      ],
+    },
+  };
+  const syntheticTexts = [
+    { table: 0, addr: { row: 0, col: 0 }, text: "지원 지원 지원" },
+    { table: 0, addr: { row: 0, col: 1 }, text: "공통 문구" },
+    { at_para: 1, text: "공통 문구" },
+    { at_para: 2, text: "본문 지원 및 지원금 그리고 지원." },
+  ];
+
+  const state = stack.store.getState();
+  stack.store.setState({
+    inspects: { ...state.inspects, "sess-1": syntheticInspect },
+    texts: { ...state.texts, "sess-1": syntheticTexts },
+  });
+
+  let mockChanges = [];
+  const storeWithHook = {
+    ...stack.store,
+    useWorkspace: (sel) => sel(stack.store.getState()),
+  };
+  const controllerWithHook = {
+    ...stack.controller,
+    useCanvasSlice: (sid) => stack.controller.getCanvasSlice(sid),
+    usePublishedKnownPages: () => new Map(),
+    usePublishedPageSource: () => null,
+    scrollCanvasToTarget: () => {},
+  };
+
+  const { FindPane } = loadTsModule("src/panes/FindPane.tsx", {
+    react: { ...hookReact, useCallback: (fn) => fn },
+    "../i18n/v2/wp3": stack.wp3,
+    "../model/page": stack.pageModel,
+    "../store": storeWithHook,
+    "../workspace/externalPlan": {
+      buildRegionTextMap: (list) => {
+        const out = {};
+        for (const r of list) {
+          if (r.addr) out[`c:${r.table ?? 0}:${r.addr.row}:${r.addr.col}`] = r;
+          else if (r.at_para !== undefined) out[`p:${r.at_para}`] = r;
+        }
+        return out;
+      },
+    },
+    "../workspace/fieldLabels": stack.fieldLabels,
+    "../canvas/changes": { useCanvasChanges: () => mockChanges },
+    "../canvas/actions": stack.actions,
+    "../canvas/controller": controllerWithHook,
+    "./panes.css": {},
+  });
+
+  // 1. Multi-match in a single cell + body paragraph (3 in cell + 3 in para = 6 total)
+  const isMatchBtn = (n) => /^find-match-\d+$/.test(String(n.props["data-testid"] ?? ""));
+  stack.controller.setCanvasSlice({ findQuery: "지원", activeFindIndex: 0 });
+  let tree = hookReact.renderWith("find-1", () => FindPane());
+  let nodes = collectNodes(tree);
+  let matchBtns = nodes.filter(isMatchBtn);
+  assert.equal(matchBtns.length, 6);
+  assert.equal(stack.controller.getCanvasSlice().activeFindCellKey, "c:0:0:0");
+  assert.equal(stack.controller.getCanvasSlice().activeFindOffset, 0);
+
+  // Stepping Next advances offset within the same cell (0 -> 3 -> 6)
+  const nextBtn = nodes.find((n) => n.props["data-testid"] === "find-next-btn");
+  nextBtn.props.onClick();
+  assert.equal(stack.controller.getCanvasSlice().activeFindIndex, 1);
+  assert.equal(stack.controller.getCanvasSlice().activeFindOffset, 3);
+  tree = hookReact.renderWith("find-1", () => FindPane());
+  nodes = collectNodes(tree);
+  nodes.find((n) => n.props["data-testid"] === "find-next-btn").props.onClick();
+  assert.equal(stack.controller.getCanvasSlice().activeFindIndex, 2);
+  assert.equal(stack.controller.getCanvasSlice().activeFindOffset, 6);
+
+  // 2. Toggle Whole Word excludes "지원금" in paragraph 2 (5 matches left)
+  const wordToggle = nodes.find((n) => n.props["data-testid"] === "find-opt-word");
+  assert.equal(wordToggle.props["aria-pressed"], false);
+  assert.equal(wordToggle.props.title, "단어 단위");
+  wordToggle.props.onClick();
+  assert.equal(stack.controller.getCanvasSlice().findOptions.wholeWord, true);
+  tree = hookReact.renderWith("find-1", () => FindPane());
+  nodes = collectNodes(tree);
+  matchBtns = nodes.filter(isMatchBtn);
+  assert.equal(matchBtns.length, 5);
+
+  // 3. coveredStrings removed: searching "공통 문구" finds BOTH table cell AND body paragraph
+  stack.controller.setCanvasSlice({
+    findQuery: "공통 문구",
+    findOptions: { matchCase: false, wholeWord: false, useRegex: false },
+    activeFindIndex: 0,
+  });
+  tree = hookReact.renderWith("find-1", () => FindPane());
+  nodes = collectNodes(tree);
+  matchBtns = nodes.filter(isMatchBtn);
+  assert.equal(matchBtns.length, 2);
+
+  // 4. Body-paragraph-only match enables replace-all-btn and queues set_run with statusNotice count
+  stack.controller.setCanvasSlice({ findQuery: "지원금", replaceQuery: "출연금", activeFindIndex: 0 });
+  tree = hookReact.renderWith("find-1", () => FindPane());
+  nodes = collectNodes(tree);
+  const replaceAllBtn = nodes.find((n) => n.props["data-testid"] === "replace-all-btn");
+  assert.equal(replaceAllBtn.props.disabled, false);
+  replaceAllBtn.props.onClick();
+  await new Promise((r) => setTimeout(r, 0));
+  const paraOp = stack.queuedOps.find((op) => op.kind === "set_run" && op.atPara === 2);
+  assert.ok(paraOp);
+  assert.equal(paraOp.text, "본문 지원 및 출연금 그리고 지원.");
+  assert.equal(stack.controller.getCanvasSlice().statusNotice, "1건을 바꿨습니다.");
+
+  // 5. Tracked set_run change updates FindPane matches for body paragraphs
+  mockChanges = [{
+    id: paraOp.opId,
+    opKind: "set_run",
+    atPara: 2,
+    run: 0,
+    decision: "pending",
+    after: paraOp.text,
+  }];
+  tree = hookReact.renderWith("find-1", () => FindPane());
+  nodes = collectNodes(tree);
+  assert.ok(nodes.find((n) => n.props["data-testid"] === "find-empty"));
+
+  // 6. Invalid regex displays inline error and disables Replace / Replace All without crashing
+  stack.controller.setCanvasSlice({
+    findQuery: "[unclosed",
+    findOptions: { matchCase: false, wholeWord: false, useRegex: true },
+  });
+  tree = hookReact.renderWith("find-1", () => FindPane());
+  nodes = collectNodes(tree);
+  const errNode = nodes.find((n) => n.props["data-testid"] === "find-regex-error");
+  assert.ok(errNode);
+  assert.equal(errNode.props.role, "alert");
+  assert.equal(nodes.find((n) => n.props["data-testid"] === "find-empty"), undefined);
+  assert.equal(nodes.find((n) => n.props["data-testid"] === "replace-one-btn").props.disabled, true);
+  assert.equal(nodes.find((n) => n.props["data-testid"] === "replace-all-btn").props.disabled, true);
+});
+
+test("PageSheet renderTextWithNowrapTokens highlights only the active match offset and respects findOptions", () => {
+  const stack = loadWp3Stack();
+  const noopComp = () => null;
+  const pageSheetMod = loadTsModule("src/canvas/PageSheet.tsx", {
+    react: React,
+    "../actions": {},
+    "../i18n/v2/wp3": stack.wp3,
+    "../model/enginePage": {},
+    "../model/page": stack.pageModel,
+    "../store": stack.store,
+    "../workspace/fieldLabels": stack.fieldLabels,
+    "./actions": stack.actions,
+    "./controller": stack.controller,
+    "./PageGuides": { PageCropMarks: noopComp },
+    "./ReviewMark": { ReviewMark: noopComp },
+    "./EngineEditOverlay": { useEngineEditOverlay: () => ({ pending: null, editor: null, activeCell: null }) },
+    "./SeatEditor": { SeatEditor: noopComp },
+  });
+
+  const collectMarks = (node, acc = []) => {
+    if (!node || typeof node !== "object") return acc;
+    if (Array.isArray(node)) {
+      for (const child of node) collectMarks(child, acc);
+      return acc;
+    }
+    if (node.type === "mark") acc.push(node);
+    if (node.props?.children) collectMarks(node.props.children, acc);
+    return acc;
+  };
+
+  // Three occurrences of "지원" at offsets 0, 3, 6 -> only offset 3 gets --active
+  const rendered = pageSheetMod.renderTextWithNowrapTokens(
+    "지원 지원 지원",
+    "지원",
+    true,
+    { matchCase: false, wholeWord: false, useRegex: false },
+    3,
+    0,
+  );
+  const marks = collectMarks(rendered);
+  assert.equal(marks.length, 3);
+  assert.deepEqual(
+    marks.map((m) => ({
+      offset: m.props["data-find-offset"],
+      active: m.props.className.includes("rl-find-hit--active"),
+    })),
+    [
+      { offset: "0", active: false },
+      { offset: "3", active: true },
+      { offset: "6", active: false },
+    ],
+  );
+
+  // Invalid regex returns text cleanly without throwing
+  const invalidRendered = pageSheetMod.renderTextWithNowrapTokens(
+    "지원 지원",
+    "[bad",
+    true,
+    { matchCase: false, wholeWord: false, useRegex: true },
+    0,
+    0,
+  );
+  assert.equal(collectMarks(invalidRendered).length, 0);
+});
+

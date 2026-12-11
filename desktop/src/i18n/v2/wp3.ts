@@ -174,6 +174,18 @@ export const WP3_VOCABULARY = {
   },
   find_prev: { ko: "이전", en: "Previous" },
   find_next: { ko: "다음", en: "Next" },
+  find_options_label: { ko: "찾기 옵션", en: "Find options" },
+  find_opt_match_case: { ko: "대소문자 구분", en: "Match case" },
+  find_opt_whole_word: { ko: "단어 단위", en: "Whole word" },
+  find_opt_regex: { ko: "정규 표현식", en: "Regular expression" },
+  find_invalid_regex: {
+    ko: "올바르지 않은 정규 표현식입니다.",
+    en: "Invalid regular expression.",
+  },
+  find_replaced_count: {
+    ko: "{0}건을 바꿨습니다.",
+    en: "Replaced {0} matches.",
+  },
   replace_one: { ko: "바꾸기", en: "Replace" },
   replace_all: { ko: "모두 바꾸기", en: "Replace all" },
 

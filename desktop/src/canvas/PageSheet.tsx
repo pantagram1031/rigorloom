@@ -38,13 +38,15 @@ import type {
 } from "../types";
 import {
   beginCellEditV2,
+  collectTextMatches,
   commitCellEditV2,
-  findTextPattern,
+  compileFindPattern,
   notifyParagraphNotEditable,
   setCanvasZoom,
   stepCanvasZoom,
   toggleNarrowReadZoom,
 } from "./actions";
+import { DEFAULT_FIND_OPTIONS, type FindOptions } from "./controller";
 import { PageCropMarks } from "./PageGuides";
 import { ReviewMark } from "./ReviewMark";
 import type { MarkToolbarAnchor } from "./MarkToolbar";
@@ -133,29 +135,38 @@ export function groupCellRunsIntoParagraphs<R extends { text: string }>(
 
 const NOWRAP_TOKEN_RE = /(\(\d+(?:-\d+)+\)|\d+(?:-\d+)+)/g;
 
-function renderTextWithNowrapTokens(
+export function renderTextWithNowrapTokens(
   text: string,
   findQuery = "",
   activeHighlight = false,
+  findOptions?: FindOptions,
+  activeFindOffset: number | null = null,
+  baseOffset = 0,
 ): ReactNode {
   if (!text) return text;
-  const matches = findQuery.trim() ? [...text.matchAll(findTextPattern(findQuery))] : [];
+  const { pattern } = compileFindPattern(findQuery, findOptions);
+  const matches = pattern ? collectTextMatches(text, pattern) : [];
   if (matches.length > 0) {
     const out: ReactNode[] = [];
     let cursor = 0;
     for (const match of matches) {
-      const index = match.index ?? cursor;
+      const index = match.index;
       const segment = text.slice(cursor, index);
       if (segment) out.push(<span key={`s-${index}`}>{renderTextWithNowrapTokens(segment)}</span>);
+      const docOffset = baseOffset + index;
+      const isActive =
+        activeHighlight &&
+        (activeFindOffset === null || docOffset === activeFindOffset);
       out.push(
         <mark
           key={`f-${index}`}
-          className={`rl-find-hit${activeHighlight ? " rl-find-hit--active" : ""}`}
+          className={`rl-find-hit${isActive ? " rl-find-hit--active" : ""}`}
+          data-find-offset={String(docOffset)}
         >
-          {match[0]}
+          {match.value}
         </mark>,
       );
-      cursor = index + match[0].length;
+      cursor = index + match.length;
     }
     if (cursor < text.length) out.push(<span key="tail">{renderTextWithNowrapTokens(text.slice(cursor))}</span>);
     return out;
@@ -270,17 +281,36 @@ function renderInlineMarkDiff(
   onClickMark: (e: MouseEvent, item: CanvasChangeRef) => void,
   findQuery: string,
   activeFindMatch = false,
+  findOptions?: FindOptions,
+  activeFindOffset: number | null = null,
+  baseOffset = 0,
 ): ReactNode {
   const state = resolveMarkVisualState(ch);
   const sourceAttr = ch.source;
 
   if (view === "base") {
-    return renderTextWithNowrapTokens(ch.before, findQuery, activeFindMatch);
+    return renderTextWithNowrapTokens(
+      ch.before,
+      findQuery,
+      activeFindMatch,
+      findOptions,
+      activeFindOffset,
+      baseOffset,
+    );
   }
 
   if (view === "clean") {
     const text = ch.decision === "rejected" ? ch.before : ch.after;
-    return text ? renderTextWithNowrapTokens(text, findQuery, activeFindMatch) : null;
+    return text
+      ? renderTextWithNowrapTokens(
+          text,
+          findQuery,
+          activeFindMatch,
+          findOptions,
+          activeFindOffset,
+          baseOffset,
+        )
+      : null;
   }
 
   // `marks` view: rejected reverts visually to base text cleanly (margin bar keeps dotted mark)
@@ -297,7 +327,14 @@ function renderInlineMarkDiff(
         data-selected-anchor={isSelected ? "true" : undefined}
         onClick={(e) => onClickMark(e, ch)}
       >
-        {renderTextWithNowrapTokens(ch.before, findQuery, activeFindMatch)}
+        {renderTextWithNowrapTokens(
+          ch.before,
+          findQuery,
+          activeFindMatch,
+          findOptions,
+          activeFindOffset,
+          baseOffset,
+        )}
       </span>
     );
   }
@@ -322,31 +359,59 @@ function renderInlineMarkDiff(
   if (after === "") {
     return (
       <span {...wrapperProps}>
-        <del className="rl-del">{renderTextWithNowrapTokens(before, findQuery, activeFindMatch)}</del>
+        <del className="rl-del">
+          {renderTextWithNowrapTokens(
+            before,
+            findQuery,
+            activeFindMatch,
+            findOptions,
+            activeFindOffset,
+            baseOffset,
+          )}
+        </del>
       </span>
     );
   }
 
   if (before.trim() === "") {
+    let lineOffset = baseOffset;
     return (
       <span {...wrapperProps}>
         {lines.length > 1 ? (
           <span className="rl-ins-block">
-            {lines.map((line, i) => (
-              <span key={i} className="rl-ins-line">
-                {line ? (
-                  <ins className="rl-ins">
-                    {renderTextWithNowrapTokens(line, findQuery, activeFindMatch)}
-                  </ins>
-                ) : (
-                  "\u00A0"
-                )}
-              </span>
-            ))}
+            {lines.map((line, i) => {
+              const curLineOffset = lineOffset;
+              lineOffset += line.length + 1;
+              return (
+                <span key={i} className="rl-ins-line">
+                  {line ? (
+                    <ins className="rl-ins">
+                      {renderTextWithNowrapTokens(
+                        line,
+                        findQuery,
+                        activeFindMatch,
+                        findOptions,
+                        activeFindOffset,
+                        curLineOffset,
+                      )}
+                    </ins>
+                  ) : (
+                    "\u00A0"
+                  )}
+                </span>
+              );
+            })}
           </span>
         ) : (
           <ins className="rl-ins">
-            {renderTextWithNowrapTokens(after, findQuery, activeFindMatch)}
+            {renderTextWithNowrapTokens(
+              after,
+              findQuery,
+              activeFindMatch,
+              findOptions,
+              activeFindOffset,
+              baseOffset,
+            )}
           </ins>
         )}
       </span>
@@ -357,9 +422,25 @@ function renderInlineMarkDiff(
     const suffix = after.slice(before.length);
     return (
       <span {...wrapperProps}>
-        <span>{renderTextWithNowrapTokens(before, findQuery, activeFindMatch)}</span>
+        <span>
+          {renderTextWithNowrapTokens(
+            before,
+            findQuery,
+            activeFindMatch,
+            findOptions,
+            activeFindOffset,
+            baseOffset,
+          )}
+        </span>
         <ins className="rl-ins">
-          {renderTextWithNowrapTokens(suffix, findQuery, activeFindMatch)}
+          {renderTextWithNowrapTokens(
+            suffix,
+            findQuery,
+            activeFindMatch,
+            findOptions,
+            activeFindOffset,
+            baseOffset + before.length,
+          )}
         </ins>
       </span>
     );
@@ -367,8 +448,19 @@ function renderInlineMarkDiff(
 
   return (
     <span {...wrapperProps}>
-      <del className="rl-del">{renderTextWithNowrapTokens(before, findQuery, activeFindMatch)}</del>{" "}
-      <ins className="rl-ins">{renderTextWithNowrapTokens(after, findQuery, activeFindMatch)}</ins>
+      <del className="rl-del">
+        {renderTextWithNowrapTokens(before, findQuery, false, findOptions, null, baseOffset)}
+      </del>{" "}
+      <ins className="rl-ins">
+        {renderTextWithNowrapTokens(
+          after,
+          findQuery,
+          activeFindMatch,
+          findOptions,
+          activeFindOffset,
+          baseOffset,
+        )}
+      </ins>
     </span>
   );
 }
@@ -395,7 +487,9 @@ export interface PageSheetProps {
   displayedEdits: readonly EngineTextEdit[];
   drying?: boolean;
   findQuery?: string;
+  findOptions?: FindOptions;
   activeFindCellKey?: string | null;
+  activeFindOffset?: number | null;
   language: UiLanguage;
   scrollContainerRef: MutableRefObject<HTMLDivElement | null>;
   scrollRequestNonce: number;
@@ -434,7 +528,9 @@ export function PageSheet({
   displayedEdits,
   drying = false,
   findQuery = "",
+  findOptions = DEFAULT_FIND_OPTIONS,
   activeFindCellKey = null,
+  activeFindOffset = null,
   language,
   scrollContainerRef,
   scrollRequestNonce,
@@ -1011,6 +1107,8 @@ export function PageSheet({
               handleMarkClick,
               findQuery,
               activeFindCellKey === key,
+              findOptions,
+              activeFindOffset,
             )}
           </div>
         </div>
@@ -1026,6 +1124,7 @@ export function PageSheet({
       : null;
 
     if (paraGroups) {
+      let cellRunOffset = 0;
       const renderedParas = paraGroups
         .map((paraRuns, pIdx) => {
           const isAllEmptyInClean =
@@ -1035,11 +1134,20 @@ export function PageSheet({
               if (!hit || hit.decision === "rejected") return run.text === "";
               return hit.after === "";
             });
-          if (isAllEmptyInClean) return null;
+          if (isAllEmptyInClean) {
+            for (const run of paraRuns) {
+              const foundAt = run.text ? baseText.indexOf(run.text, cellRunOffset) : cellRunOffset;
+              cellRunOffset = (foundAt >= 0 ? foundAt : cellRunOffset) + run.text.length;
+            }
+            return null;
+          }
 
           return (
             <div key={pIdx} className="rl-cell-para">
               {paraRuns.map((run) => {
+                const foundAt = run.text ? baseText.indexOf(run.text, cellRunOffset) : cellRunOffset;
+                const runBaseOffset = foundAt >= 0 ? foundAt : cellRunOffset;
+                cellRunOffset = runBaseOffset + run.text.length;
                 const hit = runMap.get(run.index);
                 if (!hit) {
                   return (
@@ -1048,6 +1156,9 @@ export function PageSheet({
                         run.text,
                         findQuery,
                         activeFindCellKey === key,
+                        findOptions,
+                        activeFindOffset,
+                        runBaseOffset,
                       )}
                     </span>
                   );
@@ -1061,6 +1172,9 @@ export function PageSheet({
                       handleMarkClick,
                       findQuery,
                       activeFindCellKey === key,
+                      findOptions,
+                      activeFindOffset,
+                      runBaseOffset,
                     )}
                   </span>
                 );
@@ -1084,6 +1198,8 @@ export function PageSheet({
             baseText,
             findQuery,
             activeFindCellKey === key,
+            findOptions,
+            activeFindOffset,
           )}
         </div>
       </div>
@@ -1285,6 +1401,10 @@ export function PageSheet({
             if (ch.run !== undefined) runMap.set(ch.run, ch);
           }
 
+          const paraText = region?.text ?? para.text;
+          const paraHit = runMap.get(0) ?? paraChanges[0];
+          let paraRunOffset = 0;
+
           return (
             <div
               key={`p:${para.at_para}`}
@@ -1307,6 +1427,9 @@ export function PageSheet({
               <p className="rl-para-body">
                 {region?.runs?.length ? (
                   region.runs.map((run) => {
+                    const foundAt = run.text ? paraText.indexOf(run.text, paraRunOffset) : paraRunOffset;
+                    const runBaseOffset = foundAt >= 0 ? foundAt : paraRunOffset;
+                    paraRunOffset = runBaseOffset + run.text.length;
                     const hit = runMap.get(run.index);
                     if (!hit) {
                       return (
@@ -1315,6 +1438,9 @@ export function PageSheet({
                             run.text,
                             findQuery,
                             activeFindCellKey === `p:${para.at_para}`,
+                            findOptions,
+                            activeFindOffset,
+                            runBaseOffset,
                           )}
                         </span>
                       );
@@ -1328,15 +1454,31 @@ export function PageSheet({
                           handleMarkClick,
                           findQuery,
                           activeFindCellKey === `p:${para.at_para}`,
+                          findOptions,
+                          activeFindOffset,
+                          runBaseOffset,
                         )}
                       </span>
                     );
                   })
-                ) : (
-                  renderTextWithNowrapTokens(
-                    region?.text ?? para.text,
+                ) : paraHit ? (
+                  renderInlineMarkDiff(
+                    paraHit,
+                    view,
+                    paraHit.id === selectedChangeId,
+                    handleMarkClick,
                     findQuery,
                     activeFindCellKey === `p:${para.at_para}`,
+                    findOptions,
+                    activeFindOffset,
+                  )
+                ) : (
+                  renderTextWithNowrapTokens(
+                    paraText,
+                    findQuery,
+                    activeFindCellKey === `p:${para.at_para}`,
+                    findOptions,
+                    activeFindOffset,
                   )
                 )}
               </p>
@@ -1356,6 +1498,9 @@ export function PageSheet({
                   ch.id === selectedChangeId,
                   handleMarkClick,
                   findQuery,
+                  false,
+                  findOptions,
+                  null,
                 )}
               </div>
             ))}
