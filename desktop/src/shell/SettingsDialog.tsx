@@ -13,6 +13,7 @@ import * as rt from "../runtime";
 import { hasUnsavedWorkForReload, useWorkspace } from "../store";
 import { openV1 } from "./bindings";
 import { Btn } from "./parts";
+import { setDocFolder } from "./rpc";
 import { setShell, useShell, type SettingsSection } from "./shellState";
 import { Slot, useSlotsVersion } from "./Slot";
 import { slotEntries, slotNames, type SlotName } from "./slots";
@@ -225,6 +226,7 @@ function FolderSection() {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(root ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [docError, setDocError] = useState<string | null>(null);
   const tauri = rt.isTauri();
 
   async function change(next: string) {
@@ -278,19 +280,26 @@ function FolderSection() {
         <div className="sh-settings-row sh-settings-row--stack">
           <span className="sh-settings-label">{S.t("shell_settings_doc_folder", lang)}</span>
           <div className="sh-settings-inline">
-            <span className="sh-mono sh-path">{docFolder ?? ""}</span>
+            <span className="sh-mono sh-path" data-testid="settings-doc-folder-path">{docFolder ?? ""}</span>
             <Btn
+              testId="settings-doc-folder-change"
               onClick={async () => {
                 const chosen = await openDialog({ multiple: false, directory: true });
                 if (typeof chosen === "string") {
-                  setShell({ docFolder: chosen });
-                  void rt.savePrefs({ docFolder: chosen }).catch(() => {});
+                  const result = await setDocFolder(chosen);
+                  if (result.ok) {
+                    setShell({ docFolder: result.docFolder });
+                    setDocError(null);
+                  } else {
+                    setDocError(result.error.message);
+                  }
                 }
               }}
             >
               {vt("settings_folder_change", lang)}
             </Btn>
           </div>
+          {docError ? <span className="sh-settings-error" role="alert">{docError}</span> : null}
         </div>
       ) : null}
     </div>

@@ -252,6 +252,15 @@ export async function restoreTabs(): Promise<void> {
   } catch {
     return;
   }
+  const savedDocFolder =
+    typeof prefs.docFolder === "string" && prefs.docFolder.trim()
+      ? prefs.docFolder
+      : typeof prefs.documentsRoot === "string" && prefs.documentsRoot.trim()
+        ? prefs.documentsRoot
+        : null;
+  if (savedDocFolder) {
+    setShell({ docFolder: savedDocFolder });
+  }
   const sessions = new Set(getState().sessions.map((s) => s.sessionId));
   const saved = Array.isArray(prefs.shellTabs) ? (prefs.shellTabs as unknown[]) : [];
   const ids = saved.filter((v): v is string => typeof v === "string" && sessions.has(v));

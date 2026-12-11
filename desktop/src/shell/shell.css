@@ -906,6 +906,46 @@
   color: var(--text-3);
 }
 
+.sh-tree-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 12px 0 4px;
+  padding: 0 8px 0 12px;
+}
+
+.sh-tree-head-row .sh-tree-head {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sh-tree-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.sh-tree-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm, 4px);
+  color: var(--text-3);
+}
+
+.sh-tree-action:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
 .sh-tree {
   margin: 0;
   padding: 0;
@@ -915,12 +955,24 @@
 .sh-tree-row {
   display: flex;
   align-items: center;
+  gap: 4px;
   width: 100%;
   height: var(--row-tree, 28px);
   padding: 0 12px;
   text-align: left;
   color: var(--ink);
   min-width: 0;
+}
+
+.sh-tree-chevron,
+.sh-tree-spacer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-3);
 }
 
 .sh-tree-row:hover {
@@ -933,6 +985,10 @@
 
 .sh-tree-row[data-kind="dir"] {
   color: var(--text-2);
+}
+
+.sh-tree-row[data-kind="dir"]:hover {
+  color: var(--ink);
 }
 
 .sh-tree-empty {

@@ -126,13 +126,13 @@ export function Shell() {
       className="sh-root"
       data-testid={TID.shell}
       data-breakpoint={bp}
-      data-left={docked.left && isDoc ? "open" : "closed"}
+      data-left={docked.left ? "open" : "closed"}
       data-right={docked.right ? "open" : "closed"}
       style={style}
     >
       <TitleBar docked={docked} sessionId={sessionId} />
       <div className="sh-body">
-        {isDoc && docked.left ? <LeftPane sessionId={sessionId} overlay={overlay} /> : null}
+        {docked.left ? <LeftPane sessionId={sessionId} overlay={overlay} /> : null}
         <main className="sh-center" data-testid={TID.canvasHost}>
           {tab?.kind === "start" ? <StartTab /> : null}
           {tab?.kind === "opening" ? <OpeningCanvas name={tab.name} /> : null}
@@ -244,19 +244,19 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
       >
         <Icon name="search" />
       </button>
-      {sessionId ? (
-        <div className="sh-toggles">
-          <button
-            type="button"
-            className="sh-iconbtn"
-            aria-pressed={leftOpen}
-            aria-label={S.t("shell_toggle_left", lang)}
-            title={S.t("shell_toggle_left", lang)}
-            data-testid={TID.toggleLeft}
-            onClick={() => toggleLeft()}
-          >
-            <Icon name="paneLeft" />
-          </button>
+      <div className="sh-toggles">
+        <button
+          type="button"
+          className="sh-iconbtn"
+          aria-pressed={leftOpen}
+          aria-label={S.t("shell_toggle_left", lang)}
+          title={S.t("shell_toggle_left", lang)}
+          data-testid={TID.toggleLeft}
+          onClick={() => toggleLeft()}
+        >
+          <Icon name="paneLeft" />
+        </button>
+        {sessionId ? (
           <button
             type="button"
             className="sh-iconbtn"
@@ -268,8 +268,8 @@ function TitleBar({ docked, sessionId }: { docked: { left: boolean; right: boole
           >
             <Icon name="paneRight" />
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {tauri ? <WindowControls /> : null}
     </header>
   );
@@ -401,8 +401,10 @@ const PANE_LABEL: Record<LeftPaneId, Parameters<typeof S.t>[0]> = {
   history: "shell_pane_history",
 };
 
-function LeftPane({ sessionId, overlay }: { sessionId: string; overlay: boolean }) {
-  const pane = docLayout.use(sessionId, (l) => l.leftPane);
+function LeftPane({ sessionId, overlay }: { sessionId: string | null; overlay: boolean }) {
+  const docPane = docLayout.use(sessionId, (l) => l.leftPane);
+  const pane: LeftPaneId = sessionId ? docPane : "files";
+  const panes: LeftPaneId[] = sessionId ? LEFT_PANES : ["files"];
   const lang = useWorkspace((s) => s.language);
   return (
     <aside
@@ -413,7 +415,7 @@ function LeftPane({ sessionId, overlay }: { sessionId: string; overlay: boolean 
       aria-label={S.t("shell_panes_label", lang)}
     >
       <div className="sh-pane-tabs" role="tablist" data-testid={TID.paneTabs}>
-        {LEFT_PANES.map((id) => (
+        {panes.map((id) => (
           <button
             type="button"
             key={id}
@@ -421,7 +423,9 @@ function LeftPane({ sessionId, overlay }: { sessionId: string; overlay: boolean 
             aria-selected={pane === id}
             className="sh-pane-tab"
             data-testid={paneTabTid(id)}
-            onClick={() => docLayout.patch(sessionId, { leftPane: id, landed: true })}
+            onClick={() => {
+              if (sessionId) docLayout.patch(sessionId, { leftPane: id, landed: true });
+            }}
           >
             {S.t(PANE_LABEL[id], lang)}
           </button>
