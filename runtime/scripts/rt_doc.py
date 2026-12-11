@@ -89,8 +89,12 @@ from xml.etree import ElementTree as ET
 
 try:  # installed as rigorloom_runtime.rt_doc
     from . import rt_codes as _codes  # type: ignore
+    from . import rt_engine as _rt_engine  # type: ignore
+    from . import rt_hwp_engine as _hwp_engine  # type: ignore
 except ImportError:  # run from a checkout with runtime/scripts on sys.path
     import rt_codes as _codes  # type: ignore
+    import rt_engine as _rt_engine  # type: ignore
+    import rt_hwp_engine as _hwp_engine  # type: ignore
 
 ENGINE_ENV = "RIGORLOOM_HWP_ENGINE"
 TIMEOUT_ENV = "RIGORLOOM_DOC_ENGINE_TIMEOUT"
@@ -487,22 +491,7 @@ def _publish_many(items, check=None):
 def _engine_dir(env=None):
     """(absolute engine folder, None) or (None, why). A relative RIGORLOOM_HWP_ENGINE is taken from the current
     folder once, here, so the worker's own working directory cannot change what it means."""
-    env = os.environ if env is None else env
-    raw = (env.get(ENGINE_ENV) or "").strip()
-    if raw:
-        d = Path(os.path.abspath(os.path.expanduser(raw)))
-        return (d, None) if (d / "kit_api.py").is_file() else (None, "engine_path_missing")
-    try:
-        spec = importlib.util.find_spec("hwp_engine")
-    except (ImportError, ValueError):
-        spec = None
-    if spec is not None:
-        for loc in list(spec.submodule_search_locations or []) + (
-                [str(Path(spec.origin).parent)] if spec.origin else []):
-            if (Path(loc) / "kit_api.py").is_file():
-                return Path(os.path.abspath(loc)), None
-        return None, "engine_package_without_kit_api"
-    return None, "engine_not_configured"
+    return _hwp_engine.resolve_engine_dir(env)
 
 
 class _Transport(Exception):
@@ -523,10 +512,12 @@ class _Worker:
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"       # the worker reads sys.stdin with its default encoding
         env["PYTHONUTF8"] = "1"
+        _hwp_engine.apply_eqn_env(env)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0   # no console flash
-        self.proc = subprocess.Popen([sys.executable, str(kit_dir / "kit_api.py"), "serve", "--threads", "4"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=str(kit_dir), env=env,
-                                     creationflags=flags)
+        self.proc = subprocess.Popen(
+            [_rt_engine.child_python(), str(kit_dir / "kit_api.py"), "serve", "--threads", "4"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=str(kit_dir), env=env,
+            creationflags=flags)
         self.ids = itertools.count(1)
         self.wait = {}
         self.lock = threading.Lock()
@@ -745,7 +736,7 @@ def _engine():
     """The process's engine, or None when none is configured."""
     global _ENGINE, _ENGINE_KEY
     d, _why = _engine_dir()
-    key = str(d) if d else None
+    key = (str(d), _rt_engine.child_python()) if d else None
     old = None
     with _ENGINE_LOCK:
         if key != _ENGINE_KEY:
@@ -3000,13 +2991,12 @@ def _md_lines(md):
 
 
 def _eqn_module():
-    here = Path(__file__).resolve()
-    for cand in (here.parents[2] / "engine" / "scripts" / "eqn.py",):
-        if cand.is_file():
-            spec = importlib.util.spec_from_file_location("_rigorloom_eqn", str(cand))
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            return mod
+    cand = _hwp_engine.eqn_path()
+    if cand is not None and cand.is_file():
+        spec = importlib.util.spec_from_file_location("_rigorloom_eqn", str(cand))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
     return None
 
 
