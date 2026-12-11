@@ -7,8 +7,9 @@ import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { Mark } from "../brand";
 import { S } from "../i18n/v2/shell";
 import { useWorkspace } from "../store";
-import { openSettings, toggleRight } from "./bindings";
+import { openPalette, openSettings, toggleRight } from "./bindings";
 import { docTitle, pendingCount } from "./docInfo";
+import { useKeyHint } from "./keys";
 import { Icon } from "./parts";
 import { docLayout, LEFT_PANES, type LeftPaneId, setShell, type Tab, useShell, getShell } from "./shellState";
 import { FailedCanvas, OpeningCanvas, Strip } from "./Shell";
@@ -29,6 +30,7 @@ const HANDLE_SWIPE_THRESHOLD_PX = 32;
 
 export function NarrowShell({ tab }: { tab: Tab | null }) {
   const lang = useWorkspace((s) => s.language);
+  const paletteShortcut = useKeyHint("shell.palette")?.join("+");
   const drawer = useShell((s) => s.narrowDrawerOpen);
   const panelOpen = useShell((s) => s.rightOpen);
   const sheetExpanded = useShell((s) => s.narrowSheetExpanded);
@@ -98,18 +100,30 @@ export function NarrowShell({ tab }: { tab: Tab | null }) {
         <div className="sh-narrow-title">
           <span className="sh-narrow-name">{title}</span>
         </div>
-        {sessionId ? (
+        <div className="sh-narrow-actions">
           <button
             type="button"
-            className="sh-iconbtn sh-iconbtn--touch sh-narrow-panel-toggle"
-            aria-controls="sh-narrow-sheet"
-            aria-expanded={panelOpen}
-            data-testid={TID.toggleRight}
-            onClick={toggleRight}
+            className="sh-iconbtn sh-iconbtn--touch"
+            title={[S.t("shell_palette_label", lang), paletteShortcut].filter(Boolean).join(" · ")}
+            data-testid={TID.paletteField}
+            onClick={() => openPalette()}
+            aria-label={S.t("shell_palette_label", lang)}
           >
-            {S.t(panelOpen ? "shell_narrow_changes_close" : "shell_narrow_changes_open", lang, [count])}
+            <Icon name="search" />
           </button>
-        ) : null}
+          {sessionId ? (
+            <button
+              type="button"
+              className="sh-iconbtn sh-iconbtn--touch sh-narrow-panel-toggle"
+              aria-controls="sh-narrow-sheet"
+              aria-expanded={panelOpen}
+              data-testid={TID.toggleRight}
+              onClick={toggleRight}
+            >
+              {S.t(panelOpen ? "shell_narrow_changes_close" : "shell_narrow_changes_open", lang, [count])}
+            </button>
+          ) : null}
+        </div>
         {sessionId ? <Strip sessionId={sessionId} /> : null}
       </header>
       <main className="sh-narrow-main" data-testid={TID.canvasHost}>
