@@ -15,6 +15,7 @@ mod jobkill;
 mod prefs;
 mod sidecar;
 mod taskpacks;
+mod workspace;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -75,7 +76,7 @@ pub fn app_data_dir(app: &AppHandle) -> PathBuf {
         .unwrap_or_else(|_| std::env::temp_dir().join("rigorloom"))
 }
 
-fn default_root(app: &AppHandle) -> PathBuf {
+pub(crate) fn default_root(app: &AppHandle) -> PathBuf {
     app_data_dir(app).join("runtime-root")
 }
 
@@ -852,6 +853,9 @@ fn main() {
             prefs_load,
             prefs_save,
             default_runtime_root,
+            workspace::workspace_set_doc_folder,
+            workspace::workspace_list,
+            workspace::workspace_resolve,
             export_candidate,
             font_source::open_hancom_font_source,
             agent_tool_status,

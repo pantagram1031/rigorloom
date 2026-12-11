@@ -6,10 +6,11 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 import * as rt from "../runtime";
-import { getState } from "../store";
+import { getState, showToast } from "../store";
 import type { CorpusFileEntry, Recent } from "../types";
 import { corpusFormDisplayInfo } from "../workspace/openHelpers";
 import { S } from "../i18n/v2/shell";
+import { setDocFolder } from "./rpc";
 import { setShell } from "./shellState";
 import { openDocumentPath, openDocumentUpload } from "./tabs";
 
@@ -61,12 +62,17 @@ export async function pickFolder(): Promise<void> {
   if (rt.isTauri()) {
     const chosen = await openDialog({ multiple: false, directory: true });
     if (typeof chosen !== "string") return;
-    setShell({ docFolder: chosen });
-    void rt.savePrefs({ docFolder: chosen }).catch(() => {});
+    const result = await setDocFolder(chosen);
+    if (!result.ok) {
+      showToast(result.error.message, 3200);
+      return;
+    }
+    setShell({ docFolder: result.docFolder, leftOpen: true, lastOpened: "left" });
+  } else {
+    setShell({ leftOpen: true, lastOpened: "left" });
   }
-  setShell({ leftOpen: true, lastOpened: "left" });
   const { showLeftPane } = await import("./bindings");
-  showLeftPane("files");
+  showLeftPane("files", { toggle: false });
 }
 
 export async function openSample(entry: CorpusFileEntry): Promise<string | null> {

@@ -42,6 +42,8 @@ export const S = defineStrings("shell", {
   shell_files_empty: { ko: "이 폴더에 열 수 있는 문서가 없습니다.", en: "No documents in this folder." },
   shell_files_unavailable: { ko: "문서 폴더를 읽을 수 없습니다.", en: "The documents folder cannot be read." },
   shell_files_loading: { ko: "폴더 읽는 중", en: "Reading folder" },
+  shell_files_change_folder: { ko: "폴더 변경", en: "Change folder" },
+  shell_files_refresh: { ko: "새로 고침", en: "Refresh" },
   shell_open_filter: { ko: "문서", en: "Documents" },
 
   // start tab
