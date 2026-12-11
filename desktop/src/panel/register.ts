@@ -17,6 +17,7 @@ import {
   focusComposer,
   openApproval,
   openReturn,
+  openSelected,
   runStyleCheck,
   selectedId,
   step,
@@ -72,6 +73,7 @@ bindKey("change.accept", onSelected((id) => decide(id, "accepted")));
 bindKey("change.reject", onSelected((id) => decide(id, "rejected")));
 bindKey("change.edit", onSelected((id) => requestEdit(id)));
 bindKey("change.undo", undoDecision);
+bindKey("change.open", openSelected);
 bindKey("change.acceptAll", acceptAll);
 bindKey("proposal.return", openReturn);
 bindKey("approval.open", openApproval, {

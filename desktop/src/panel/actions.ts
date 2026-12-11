@@ -34,7 +34,14 @@ import {
   type Decision,
   type TickId,
 } from "../model/changes";
-import { canvas, getCanvasSlice, recordCanvasDecisions, restoreCanvasDecision, setCanvasSlice } from "../canvas/controller";
+import {
+  canvas,
+  getCanvasSlice,
+  recordCanvasDecisions,
+  restoreCanvasDecision,
+  scrollCanvasToTarget,
+  setCanvasSlice,
+} from "../canvas/controller";
 import { showRightTab } from "../shell/bindings";
 import { docLayout } from "../shell/shellState";
 import { getState, headCandidate, showToast, subscribeWorkspace } from "../store";
@@ -65,6 +72,15 @@ export function select(itemId: string | null): void {
 
 export function selectedId(): string | null {
   return getCanvasSlice().selectedChangeId;
+}
+
+/** `Enter` in review context: reveal and scroll to the selected change on the page. */
+export function openSelected(): boolean {
+  const id = selectedId();
+  if (!id) return false;
+  select(id);
+  scrollCanvasToTarget({ itemId: id });
+  return true;
 }
 
 /** Keep keyboard focus with the selected row when a filter or decision moves it. */

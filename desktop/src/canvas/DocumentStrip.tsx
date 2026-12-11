@@ -1,9 +1,13 @@
 import { SOURCE_COPY } from "./sourceCopy";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { exportApplied } from "../actions";
+import { buildChronologicalRevisions } from "../history/state";
+import { H } from "../i18n/v2/history";
 import { errorCodeMessage } from "../i18n/vocabulary";
 import { wp3t } from "../i18n/v2/wp3";
+import { keymapChord } from "../shell/keymap";
+import { isComposingEvent } from "../shell/keys";
 import type { SlotProps } from "../shell/slots";
 import {
   activeDisplayText,
@@ -13,6 +17,8 @@ import {
   showToast,
   useWorkspace,
 } from "../store";
+import { buttonTitle } from "../ui/Button";
+import { formatAppDateTime } from "../workspace/dates";
 import { buildRegionTextMap } from "../workspace/externalPlan";
 import { stepCanvasChange } from "./actions";
 import { useCanvasChanges } from "./changes";
@@ -60,6 +66,9 @@ export function DocumentStripStart() {
 export function DocumentStrip({ sessionId }: SlotProps) {
   const language = useWorkspace((s) => s.language);
   const exporting = useWorkspace((s) => s.exportPhase === "starting");
+  const candidates = useWorkspace((s) => (sessionId ? s.candidates[sessionId] : undefined));
+  const receipts = useWorkspace((s) => s.receipts);
+  const head = useWorkspace(headCandidate);
   const exportRunId = useWorkspace((s) => {
     if (!sessionId || s.activeSessionId !== sessionId) return null;
     return s.applied?.sessionId === sessionId ? s.applied.runId : headCandidate(s)?.runId ?? null;
@@ -71,13 +80,45 @@ export function DocumentStrip({ sessionId }: SlotProps) {
   const baseName = useCanvasBaseName();
   const selectedIdx = changes.findIndex((c) => c.id === selectedChangeId);
   const currentPos = Math.max(1, selectedIdx + 1);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const exportGroupRef = useRef<HTMLDivElement | null>(null);
 
-  const handleExport = async () => {
-    if (getState().activeSessionId !== sessionId || !exportRunId) return;
-    if (await exportApplied(undefined, exportRunId)) return;
+  const revisions = useMemo(
+    () => buildChronologicalRevisions(candidates, receipts).reverse(),
+    [candidates, receipts],
+  );
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!exportGroupRef.current?.contains(e.target as Node)) {
+        setPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isComposingEvent(e)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setPickerOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [pickerOpen]);
+
+  const handleExport = async (targetRunId: string | null = exportRunId) => {
+    if (getState().activeSessionId !== sessionId || !targetRunId) return;
+    setPickerOpen(false);
+    if (await exportApplied(undefined, targetRunId)) return;
     const { exportError, language: lang } = getState();
     if (exportError) showToast(errorCodeMessage(exportError.code, lang), 3200);
   };
+
+  const exportChord = keymapChord("history.export");
 
   if (changes.length === 0 && !exportRunId) return null;
 
@@ -165,15 +206,72 @@ export function DocumentStrip({ sessionId }: SlotProps) {
         </>
       ) : null}
       {exportRunId ? (
-        <button
-          type="button"
-          className="rl-strip-export"
-          data-testid="strip-export"
-          disabled={exporting}
-          onClick={() => void handleExport()}
-        >
-          {wp3t("canvas_export", language)}
-        </button>
+        <div className="rl-strip-export-group" ref={exportGroupRef}>
+          <button
+            type="button"
+            className="rl-strip-export"
+            data-testid="strip-export"
+            disabled={exporting}
+            title={buttonTitle(wp3t("canvas_export", language), exportChord)}
+            onClick={() => void handleExport(exportRunId)}
+          >
+            <span>{wp3t("canvas_export", language)}</span>
+            {exportChord ? (
+              <span className="rl-strip-export-hint" aria-hidden="true">
+                {exportChord.join("+")}
+              </span>
+            ) : null}
+          </button>
+          {revisions.length > 0 ? (
+            <button
+              type="button"
+              className="rl-strip-export-caret"
+              data-testid="strip-export-picker"
+              aria-label={H.t("wp5_strip_export_picker", language)}
+              aria-haspopup="menu"
+              aria-expanded={pickerOpen}
+              disabled={exporting}
+              onClick={() => setPickerOpen((prev) => !prev)}
+            >
+              ▾
+            </button>
+          ) : null}
+          {pickerOpen && revisions.length > 0 ? (
+            <div
+              className="rl-strip-export-popover"
+              role="menu"
+              aria-label={H.t("wp5_strip_export_menu_aria", language)}
+              data-testid="strip-export-popover"
+            >
+              {revisions.map((rev) => {
+                const isCurrent = rev.runId === (head?.runId ?? exportRunId);
+                return (
+                  <button
+                    key={rev.runId}
+                    type="button"
+                    role="menuitem"
+                    className="rl-strip-export-item"
+                    data-testid={`strip-export-rev-${rev.revNum}`}
+                    disabled={exporting}
+                    onClick={() => void handleExport(rev.runId)}
+                  >
+                    <span className="rl-strip-export-item-head">
+                      <span>{H.t("wp5_history_revision", language, [rev.revNum])}</span>
+                      {isCurrent ? (
+                        <span className="rl-strip-export-item-tag">
+                          {H.t("wp5_history_current", language)}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="rl-strip-export-item-meta">
+                      {formatAppDateTime(rev.candidate.createdUtc, language)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

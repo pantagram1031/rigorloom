@@ -17,6 +17,12 @@ export interface DecisionUndoEntry {
   prev: DecisionRecord | undefined;
 }
 
+export interface DecisionRedoEntry {
+  itemId: string;
+  contentHash: string;
+  next: DecisionRecord | undefined;
+}
+
 export interface CanvasDocSlice {
   view: PageViewMode;
   selectedChangeId: string | null;
@@ -25,6 +31,7 @@ export interface CanvasDocSlice {
   hoveredSeatLabel: string | null;
   decisions: Record<string, DecisionRecord>;
   decisionUndoStack: DecisionUndoEntry[];
+  decisionRedoStack: DecisionRedoEntry[];
   pageFit: PageFit;
   zoom: number;
   effectiveZoomPct: number | null;
@@ -51,6 +58,7 @@ export const INITIAL_CANVAS_SLICE: CanvasDocSlice = {
   hoveredSeatLabel: null,
   decisions: {},
   decisionUndoStack: [],
+  decisionRedoStack: [],
   pageFit: "width",
   zoom: 1,
   effectiveZoomPct: null,
@@ -110,22 +118,54 @@ export function recordCanvasDecisions(
     });
     decisions = recordDecision(decisions, item, decision);
   }
-  if (decisions !== slice.decisions) setCanvasSlice({ decisions, decisionUndoStack: undo.slice(-200) });
+  if (decisions !== slice.decisions) {
+    setCanvasSlice({ decisions, decisionUndoStack: undo.slice(-200), decisionRedoStack: [] });
+  }
 }
 
 export function restoreCanvasDecision(changes: readonly DecidableChange[]): string | null {
   const slice = getCanvasSlice();
   const undo = slice.decisionUndoStack.slice();
+  const redo = slice.decisionRedoStack.slice();
   while (undo.length > 0) {
     const last = undo.pop()!;
     if (!changes.some((item) => item.id === last.itemId && item.contentHash === last.contentHash)) continue;
+    const current = slice.decisions[last.itemId];
+    redo.push({
+      itemId: last.itemId,
+      contentHash: last.contentHash,
+      next: current?.contentHash === last.contentHash ? current : undefined,
+    });
     const decisions = { ...slice.decisions };
     if (last.prev) decisions[last.itemId] = last.prev;
     else delete decisions[last.itemId];
-    setCanvasSlice({ decisions, decisionUndoStack: undo });
+    setCanvasSlice({ decisions, decisionUndoStack: undo, decisionRedoStack: redo.slice(-200) });
     return last.itemId;
   }
   if (slice.decisionUndoStack.length) setCanvasSlice({ decisionUndoStack: [] });
+  return null;
+}
+
+export function reapplyCanvasDecision(changes: readonly DecidableChange[]): string | null {
+  const slice = getCanvasSlice();
+  const undo = slice.decisionUndoStack.slice();
+  const redo = slice.decisionRedoStack.slice();
+  while (redo.length > 0) {
+    const entry = redo.pop()!;
+    if (!changes.some((item) => item.id === entry.itemId && item.contentHash === entry.contentHash)) continue;
+    const current = slice.decisions[entry.itemId];
+    undo.push({
+      itemId: entry.itemId,
+      contentHash: entry.contentHash,
+      prev: current?.contentHash === entry.contentHash ? current : undefined,
+    });
+    const decisions = { ...slice.decisions };
+    if (entry.next) decisions[entry.itemId] = entry.next;
+    else delete decisions[entry.itemId];
+    setCanvasSlice({ decisions, decisionUndoStack: undo.slice(-200), decisionRedoStack: redo });
+    return entry.itemId;
+  }
+  if (slice.decisionRedoStack.length) setCanvasSlice({ decisionRedoStack: [] });
   return null;
 }
 

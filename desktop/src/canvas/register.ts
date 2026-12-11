@@ -14,7 +14,9 @@ import {
   decideCanvasItem,
   fitCanvasPage,
   fitCanvasWidth,
+  redoCanvasDecision,
   stepCanvasChange,
+  stepCanvasPage,
   stepCanvasZoom,
   undoCanvasDecision,
 } from "./actions";
@@ -81,12 +83,15 @@ export function registerCanvasModule(): () => void {
   bind("canvas.zoomOut", () => stepCanvasZoom(-0.1));
   bind("canvas.fitWidth", fitCanvasWidth);
   bind("canvas.fitPage", fitCanvasPage);
+  bind("canvas.nextPage", () => stepCanvasPage(1));
+  bind("canvas.prevPage", () => stepCanvasPage(-1));
   bind("canvas.find", () => focusFind("find"), canFind);
   bind("canvas.replace", () => focusFind("replace"), canFind);
   bind("canvas.findNext", () => focusFind(1), canFind);
   bind("canvas.findPrev", () => focusFind(-1), canFind);
   bind("canvas.edit", editSelection);
   bind("canvas.undo", undoCanvasDecision, reviewCanvas);
+  bind("canvas.redo", redoCanvasDecision, reviewCanvas);
 
   const reviewKey = (id: string, chords: string[], run: KeyBinding["run"]) =>
     bindings.push(keys.register({ id, chords, run, when: reviewCanvas }));
