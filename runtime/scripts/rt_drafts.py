@@ -369,6 +369,10 @@ class DraftStore:
         record["changesets"].append(changeset)
         record["head"] = {"revision": revision, "file": out_name,
                           "sha256": out_sha, "rev": rev_of(out_sha)}
+        import_lossy = [str(x) for x in result.get("lossy") or []]
+        if base_kind == "source" and import_lossy:
+            existing = list(record["source"].get("lossy") or [])
+            record["source"]["lossy"] = existing + [x for x in import_lossy if x not in existing]
         return changeset
 
     def remove(self, ref: Ref) -> None:
@@ -395,9 +399,9 @@ class DraftStore:
 
 
 def _work_suffix(path: Path) -> str:
-    """Edits are written as HWPX (a .hwp is converted on the way in)."""
+    """Edits are written as HWPX (a .hwp or .docx is converted on the way in)."""
     suffix = path.suffix.lower()
-    if suffix in ("", ".hwp"):
+    if suffix in ("", ".hwp", ".docx"):
         return ".hwpx"
     return suffix
 

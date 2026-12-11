@@ -186,21 +186,53 @@ def _need_file(path):
     return p.resolve()
 
 
-def _format_of_bytes(head: bytes, path) -> str:
-    if head.startswith(b"PK"):
+_DOCX_MAX_MEMBERS = 10000          # matches MAX_MEMBERS in hwp-engine/hnc_guard.py
+_OLE_ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
+_OLE_HWP_FILEHEADER = "FileHeader".encode("utf-16-le")
+
+
+def _zip_format(src) -> str:
+    """Classify a ZIP archive as 'docx' when it has [Content_Types].xml without HWPX markers, else 'hwpx'."""
+    try:
+        with zipfile.ZipFile(src if not isinstance(src, (bytes, bytearray)) else io.BytesIO(src)) as z:
+            if len(z.infolist()) > _DOCX_MAX_MEMBERS:
+                return "hwpx"
+            names = set(z.namelist())
+    except Exception:  # noqa: BLE001 - downstream validation reports what is wrong with it
         return "hwpx"
-    if head.startswith(b"\xd0\xcf\x11\xe0"):
+    if "[Content_Types].xml" in names and "mimetype" not in names and "Contents/header.xml" not in names:
+        return "docx"
+    return "hwpx"
+
+
+def _format_of_bytes(data: bytes, path) -> str:
+    if data.startswith(b"PK"):
+        return _zip_format(data)
+    if data.startswith(b"\xd0\xcf\x11\xe0"):
+        if _OLE_ENCRYPTED_PACKAGE in data or (
+            Path(path).suffix.lower() == ".docx" and _OLE_HWP_FILEHEADER not in data
+        ):
+            raise _unavailable(
+                "%s is a password-protected Office (.docx) document (not supported)" % Path(path).name,
+                "docx_encrypted_unsupported",
+            )
         return "hwp"
     suf = Path(path).suffix.lower().lstrip(".")
     if suf in ("md", "markdown", "txt"):
         return "md"
-    raise DocError("bad_input", "not a .hwpx or .hwp document: %s" % Path(path).name)
+    raise DocError("bad_input", "not a .hwpx, .hwp, or .docx document: %s" % Path(path).name)
 
 
 def _format_of(path) -> str:
     try:
         with _bopen(path, "rb") as f:
             head = f.read(8)
+            if head.startswith(b"PK"):
+                f.seek(0)
+                return _zip_format(f)
+            if head.startswith(b"\xd0\xcf\x11\xe0"):
+                tail = f.read(1 << 20)
+                return _format_of_bytes(head + tail, path)
     except PermissionError as exc:
         raise DocError("locked", "%s is locked by another program (%s); close it and retry"
                        % (Path(path).name, exc.strerror or exc), at=str(path), retryable=True)
@@ -789,6 +821,11 @@ def _engine_error(env, fn=None, at=None, i=None):
     err = env.get("error") if isinstance(env.get("error"), dict) else {}
     code = str(err.get("code") or "internal")
     msg = str(err.get("message") or "the engine refused %s" % fn)
+    if code == "missing_dependency":
+        reason = "docx_dependency_missing" if ("python-docx" in msg or ".docx" in msg) else "engine_dependency_missing"
+        return _unavailable(msg, reason, engine_fn=fn,
+                            at=at if at is not None else err.get("at"),
+                            i=i if i is not None else err.get("i"))
     if code == "unsupported" and msg.startswith("no such function"):
         return _unavailable("the installed engine has no %s yet" % fn, "engine_function_missing", fn=fn)
     m = re.search(r"unknown hnc_edit operation '([A-Za-z_]\w*)'", msg) if code == "bad_input" else None
@@ -1513,6 +1550,7 @@ _DOCS = {}
 _DOCS_LOCK = threading.Lock()
 _DOCS_MAX = 8
 _HWP_LOCK = threading.Lock()
+_DOCX_LOCK = threading.Lock()
 
 
 def _hwp_to_hwpx(e, data: bytes, sha: str) -> bytes:
@@ -1537,6 +1575,37 @@ def _hwp_to_hwpx(e, data: bytes, sha: str) -> bytes:
     return conv.read_bytes()
 
 
+def _docx_lossy(sha: str) -> list[str]:
+    """Cached import lossy notes from converting a .docx's bytes to .hwpx."""
+    try:
+        raw = json.loads((_scratch_sub("docx") / ("%s.json" % sha[:24])).read_text("utf-8"))
+        return [str(x) for x in raw] if isinstance(raw, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _docx_to_hwpx(e, data: bytes, sha: str) -> bytes:
+    """The engine's .hwpx of a .docx's bytes (converted once per content, in the private scratch folder)."""
+    d = _scratch_sub("docx")
+    conv = d / ("%s.hwpx" % sha[:24])
+    with _DOCX_LOCK:
+        if not conv.is_file():
+            snap = d / ("%s.docx" % sha[:24])
+            snap.write_bytes(data)
+            tmp = d / ("%s.%d.tmp.hwpx" % (sha[:24], threading.get_ident()))
+            try:
+                r = e.call("convert", str(snap), str(tmp), to="hwpx")
+                if not r.get("ok"):
+                    raise _engine_error(r, "convert")
+                lossy = [str(x) for x in (r.get("lossy") or [])]
+                conv.with_suffix(".json").write_text(json.dumps(lossy, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, conv)
+            finally:
+                _unlink(tmp)
+                _unlink(snap)
+    return conv.read_bytes()
+
+
 def _load(path, *, meta=True):
     """The Doc of a file's current bytes (cached by path, content and engine). The rev it carries is the rev of
     exactly the bytes it parsed. With meta, the engine's layout and form analysis are loaded once per Doc, so
@@ -1544,7 +1613,7 @@ def _load(path, *, meta=True):
     the layout (render and geometry take page numbers, not addresses: no outline/analyze for a preview copy)."""
     p = _need_file(path)
     data = _read_bytes(p)
-    fmt = _format_of_bytes(data[:8], p)
+    fmt = _format_of_bytes(data, p)
     if fmt == "md":
         raise DocError("bad_input", "a markdown file is not a document here; use new() or convert()")
     sha = _sha(data)
@@ -1558,6 +1627,13 @@ def _load(path, *, meta=True):
                 raise _unavailable(".hwp files need the HWP engine; only .hwpx is supported without it",
                                    "hwp_binary_unsupported")
             d = Doc(p, _hwp_to_hwpx(e, data, sha), "hwp", src_raw=data)
+        elif fmt == "docx":
+            if e is None:
+                raise _unavailable(
+                    ".docx files need the HWP engine (set %s); only .hwpx is supported without it" % ENGINE_ENV,
+                    "docx_engine_unavailable",
+                )
+            d = Doc(p, _docx_to_hwpx(e, data, sha), "docx", src_raw=data)
         else:
             d = Doc(p, data, "hwpx")
         with _DOCS_LOCK:
@@ -7226,6 +7302,10 @@ def _plan_chart(doc, op, i, at):
         raise DocError("bad_input", "insert_chart: type is one of %s" % ", ".join(CHART_TYPES), i=i, at=at,
                        candidates=_cands_near(list(CHART_TYPES), str(typ)) or list(CHART_TYPES))
     if doc.format != "hwpx":
+        if doc.format == "docx":
+            raise _unavailable("insert_chart: a chart made here is lost when the document is saved back to .docx "
+                               "(HWPX chart parts are not exported to .docx); convert it to .hwpx first",
+                               "chart_needs_hwpx", i=i, at=at)
         raise _unavailable("insert_chart: a chart made here is lost when the document is saved as .hwp (한글's "
                            "own chart storage in .hwp cannot be written); open or convert it as .hwpx",
                            "chart_needs_hwpx", i=i, at=at)
@@ -7665,11 +7745,15 @@ def edit(path, ops, *, base, out=None, in_place=False, preview=False):
     elif in_place:
         target = src
     else:
-        target = _check_out(out if out is not None else _default_out(src), [src], suffixes=(".hwpx", ".hwp"))
-    if target.suffix.lower() not in (".hwpx", ".hwp"):
-        raise DocError("bad_input", "out must end in .hwpx or .hwp")
+        target = _check_out(out if out is not None else _default_out(src), [src], suffixes=(".hwpx", ".hwp", ".docx"))
+    if target.suffix.lower() not in (".hwpx", ".hwp", ".docx"):
+        raise DocError("bad_input", "out must end in .hwpx, .hwp, or .docx")
     chart = next((a for a in acts if a.chart), None)
     if chart is not None and target.suffix.lower() != ".hwpx":
+        if target.suffix.lower() == ".docx":
+            raise _unavailable("insert_chart: a chart made here is lost when the document is saved as .docx "
+                               "(HWPX chart parts are not exported to .docx); write the edit to a .hwpx",
+                               "chart_needs_hwpx", i=chart.i, at=chart.at, written=False)
         raise _unavailable("insert_chart: a chart made here is lost when the document is saved as .hwp (한글's own "
                            "chart storage in .hwp cannot be written); write the edit to a .hwpx", "chart_needs_hwpx",
                            i=chart.i, at=chart.at, written=False)
@@ -7721,18 +7805,19 @@ def _edit_build(doc, acts, target, preview):
     res = {"rev_before": doc.rev, "applied": _applied(acts)}
     warnings = []
     e = _engine()
-    lay, before = {}, None
+    lay, before, apply_meta = {}, None, {}
     if e is None:
         bad = [a for a in acts if a.fb is None or (a.fb[0] in ("set_para", "set_cell", "replace", "insert", "field")
                                                     and "\n" in a.fb[-1])]
         if bad or doc.format != "hwpx" or target.suffix.lower() != ".hwpx":
             a = bad[0] if bad else acts[0]
             raise _unavailable("%s needs the HWP engine (built in without it: %s on .hwpx, text without line "
-                               "breaks)" % (a.op if bad else ".hwp output", ", ".join(FALLBACK_OPS)),
+                               "breaks)" % (a.op if bad else ("%s output" % target.suffix.lower()),
+                                            ", ".join(FALLBACK_OPS)),
                                "structural_edit_unsupported", at=a.at, i=a.i)
         data = _fallback_apply(doc, order)
     else:
-        data, lay, before = _engine_apply(e, doc, order, target, draft=preview)
+        data, lay, before = _engine_apply(e, doc, order, target, draft=preview, meta=apply_meta)
     newdoc = None
     if target.suffix.lower() == ".hwpx":
         try:
@@ -7740,6 +7825,19 @@ def _edit_build(doc, acts, target, preview):
         except DocError as exc:
             raise DocError("internal", "the edited document does not read back (%s); nothing was written"
                            % exc.message)
+    elif target.suffix.lower() == ".docx" and apply_meta.get("hwpx") is not None:
+        try:
+            newdoc = Doc(target, apply_meta["hwpx"], "docx", src_raw=data)
+        except DocError as exc:
+            raise DocError("internal", "the edited document does not read back (%s); nothing was written"
+                           % exc.message)
+    import_lossy = _docx_lossy(doc.sha) if doc.format == "docx" else []
+    export_lossy = [str(x) for x in (apply_meta.get("lossy") or [])]
+    lossy = list(import_lossy) + [x for x in export_lossy if x not in import_lossy]
+    if target.suffix.lower() == ".docx" or lossy:
+        res["lossy"] = lossy
+    if lossy:
+        warnings.extend("lossy: %s" % note for note in lossy)
     res["remap"], approx = _remap_result(doc, newdoc, acts)
     if approx:
         res["remap_approx"] = True
@@ -7794,7 +7892,7 @@ def _call_opt(e, fn, args, kw, opt):
     return r
 
 
-def _engine_apply(e, doc, order, target, draft=False):
+def _engine_apply(e, doc, order, target, draft=False, *, meta=None):
     """Run the ops as one engine script on the Doc's own bytes; (output bytes, layout, pages before).
     draft: a preview copy, never handed to the user: the engine may keep the source's thumbnail instead of drawing
     page 1 again (edit(draft=True) inside its serve worker). An engine without that option is asked without it."""
@@ -7809,8 +7907,9 @@ def _engine_apply(e, doc, order, target, draft=False):
             owner.append(a)
     f = str(doc.engine_file())
     stage = Path(tempfile.mkdtemp(prefix="edit-", dir=str(_scratch())))
+    want_docx = target.suffix.lower() == ".docx"
     try:
-        staged = stage / ("out" + target.suffix.lower())
+        staged = stage / ("out.hwpx" if want_docx else ("out" + target.suffix.lower()))
         before = e.call("pages", f, page_hash=True)
         r = _call_opt(e, "edit", (f, script), {"out": str(staged), "layout": True, "page_hash": True},
                       {"draft": True} if draft else {})
@@ -7830,7 +7929,22 @@ def _engine_apply(e, doc, order, target, draft=False):
             raise exc
         if not staged.is_file():
             raise DocError("internal", "the engine reported success but wrote no output; nothing was written")
-        data = _read_bytes(staged)
+        if want_docx:
+            hwpx_data = _read_bytes(staged)
+            staged_docx = stage / "out.docx"
+            cr = e.call("convert", str(staged), str(staged_docx), to="docx")
+            if not cr.get("ok"):
+                exc = _engine_error(cr, "convert")
+                exc.extra["written"] = False
+                raise exc
+            if not staged_docx.is_file():
+                raise DocError("internal", "the engine reported success but wrote no .docx output; nothing was written")
+            data = _read_bytes(staged_docx)
+            if meta is not None:
+                meta["hwpx"] = hwpx_data
+                meta["lossy"] = [str(x) for x in (cr.get("lossy") or [])]
+        else:
+            data = _read_bytes(staged)
     finally:
         shutil.rmtree(stage, True)
     return data, r.get("layout") or {}, before
@@ -8333,8 +8447,9 @@ def convert(src, out, *, to):
         raise DocError("bad_input", "to is one of hwpx, hwp, pdf, png, md, docx")
     s = _need_file(src)
     real = _format_of(s)
-    if real in ("hwpx", "hwp"):
+    if real in ("hwpx", "hwp", "docx"):
         doc = _load(s)
+        import_lossy = _docx_lossy(doc.sha) if doc.format == "docx" else []
         if to == "png":
             _need_engine("converting to png")
             sel = _render_args(doc, "all", 2.0, "png")
@@ -8345,21 +8460,27 @@ def convert(src, out, *, to):
                 else:
                     names = {n: _check_out(o.with_name("%s.p%d.png" % (o.stem, n)), [s]) for n in sel}
                 r = _render(doc, sel, 2.0, "png", names)
-                return {"out": r["pages"][0]["file"], "pages": r["pages"], "lossy": []}
+                return {"out": r["pages"][0]["file"], "pages": r["pages"], "lossy": list(import_lossy)}
             od = _out_dir(o, o)
             names = {n: _check_out(od / ("%s.p%d.png" % (s.stem, n)), [s]) for n in sel}
             r = _render(doc, sel, 2.0, "png", names)
-            return {"out": str(od), "pages": r["pages"], "lossy": []}
+            return {"out": str(od), "pages": r["pages"], "lossy": list(import_lossy)}
         o = _check_out(out, [s], suffixes=("." + to,) if to != "md" else (".md", ".markdown"))
         if to == "hwpx" and doc.format == "hwpx":
             _publish(o, data=doc.raw)
             return {"out": str(o), "lossy": []}
-        if to == "hwpx":                    # the engine's conversion of the .hwp, read once into the Doc
+        if to == "docx" and doc.format == "docx":
+            _publish(o, src=s)
+            return {"out": str(o), "lossy": []}
+        if to == "hwpx":                    # the engine's conversion of the .hwp or .docx, read once into the Doc
             _publish(o, data=doc.raw)
-            try:
-                lossy = json.loads((_scratch_sub("hwp") / ("%s.json" % doc.sha[:24])).read_text("utf-8"))
-            except (OSError, ValueError):
-                lossy = []
+            if doc.format == "docx":
+                lossy = import_lossy
+            else:
+                try:
+                    lossy = json.loads((_scratch_sub("hwp") / ("%s.json" % doc.sha[:24])).read_text("utf-8"))
+                except (OSError, ValueError):
+                    lossy = []
             return {"out": str(o), "lossy": [str(x) for x in lossy]}
         if _engine() is None and to == "md":
             raise _unavailable("markdown export needs the HWP engine", "engine_not_configured")
@@ -8378,7 +8499,9 @@ def convert(src, out, *, to):
         finally:
             shutil.rmtree(stage, True)
         lossy = {"hwp": r.get("warnings"), "pdf": r.get("approx")}.get(to, r.get("lossy"))
-        return {"out": str(o), "lossy": [str(x) for x in (lossy or [])]}
+        export_lossy = [str(x) for x in (lossy or [])]
+        combined = list(import_lossy) + [x for x in export_lossy if x not in import_lossy]
+        return {"out": str(o), "lossy": combined}
     o = _check_out(out, [s], suffixes=("." + to,))
     e = _need_engine("converting to %s" % to)
     stage = Path(tempfile.mkdtemp(prefix="convert-", dir=str(_scratch())))
