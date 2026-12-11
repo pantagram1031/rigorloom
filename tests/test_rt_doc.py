@@ -4558,3 +4558,192 @@ def test_engine_memo(tmp_path, monkeypatch):
         assert not res_bad["ok"] and res_bad["error"]["code"] == "internal", (label, res_bad)
         assert res_bad["error"]["written"] is False and not out_bad.exists(), label
 
+
+# ============================================================================ .docx support
+def _make_minimal_docx_zip(path: Path, extra_members: dict[str, bytes] | None = None) -> Path:
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types/>')
+        z.writestr("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document/>')
+        for name, raw in (extra_members or {}).items():
+            z.writestr(name, raw)
+    return path
+
+
+def test_docx_format_sniffing_and_missing_engine(no_engine, tmp_path, monkeypatch):
+    # ZIP with [Content_Types].xml and without HWPX markers -> docx regardless of filename
+    docx_file = _make_minimal_docx_zip(tmp_path / "sample.docx")
+    renamed = _make_minimal_docx_zip(tmp_path / "sample.bin")
+    assert D._format_of(docx_file) == "docx"
+    assert D._format_of(renamed) == "docx"
+    assert D._format_of_bytes(docx_file.read_bytes(), docx_file) == "docx"
+
+    # ZIP with HWPX markers stays hwpx
+    hybrid = _make_minimal_docx_zip(tmp_path / "hybrid.hwpx", {"mimetype": b"application/hwp+zip"})
+    assert D._format_of(hybrid) == "hwpx"
+    hybrid2 = _make_minimal_docx_zip(tmp_path / "hybrid2.hwpx", {"Contents/header.xml": b"<hh:head/>"})
+    assert D._format_of(hybrid2) == "hwpx"
+
+    # Member count bound matches hnc_guard.MAX_MEMBERS
+    with monkeypatch.context() as m:
+        m.setattr(D, "_DOCX_MAX_MEMBERS", 1)
+        assert D._format_of(docx_file) == "hwpx"
+
+    # Opening or converting .docx without RIGORLOOM_HWP_ENGINE -> capability_unavailable (not false HWPX error)
+    e = D.open(docx_file)["error"]
+    assert e["code"] == "capability_unavailable"
+    assert e["reason"] == "docx_engine_unavailable"
+    assert D.ENGINE_ENV in e["message"]
+
+    ec = D.convert(docx_file, tmp_path / "out.hwpx", to="hwpx")["error"]
+    assert ec["code"] == "capability_unavailable"
+    assert ec["reason"] == "docx_engine_unavailable"
+
+    # Password-protected .docx compound file -> clear unsupported error (not generic HWP error)
+    enc = tmp_path / "protected.docx"
+    enc.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 64 + "EncryptedPackage".encode("utf-16-le"))
+    e_enc = D.open(enc)["error"]
+    assert e_enc["code"] == "capability_unavailable"
+    assert e_enc["reason"] == "docx_encrypted_unsupported"
+    assert "password-protected" in e_enc["message"].lower()
+
+    enc_stub = tmp_path / "protected_stub.docx"
+    enc_stub.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 64)
+    e_stub = D.open(enc_stub)["error"]
+    assert e_stub["code"] == "capability_unavailable"
+    assert e_stub["reason"] == "docx_encrypted_unsupported"
+    assert "password-protected" in e_stub["message"].lower()
+
+
+def test_docx_cached_loading_convert_edit_chart_and_missing_dep(tmp_path, monkeypatch):
+    hwpx_bytes = BASIC.read_bytes()
+    docx_file = _make_minimal_docx_zip(tmp_path / "report.docx")
+    calls = []
+
+    class FakeEngine:
+        def call(self, fn, *args, **kw):
+            calls.append((fn, args, kw))
+            if fn == "convert":
+                src_p, out_p = Path(args[0]), Path(args[1])
+                to = kw.get("to")
+                if to == "hwpx":
+                    out_p.write_bytes(hwpx_bytes)
+                    return {"ok": True, "out": str(out_p), "lossy": ["comment x1 dropped on import"]}
+                if to == "docx":
+                    _make_minimal_docx_zip(out_p, {"word/edited.txt": src_p.read_bytes()[:16]})
+                    return {"ok": True, "out": str(out_p), "lossy": ["footnote style approximated on export"]}
+                if to == "md":
+                    out_p.write_text("# converted\n", encoding="utf-8")
+                    return {"ok": True, "out": str(out_p), "lossy": ["font face dropped"]}
+            if fn == "pages":
+                return {"ok": True, "pages": 1, "page_starts": [{"para": 0}],
+                        "page_list": [{"page": 1, "hash": "h1"}]}
+            if fn in ("analyze", "outline"):
+                return {"ok": False, "error": {"code": "unsupported", "message": "not needed"}}
+            if fn == "edit":
+                out_p = Path(kw["out"])
+                out_p.write_bytes(hwpx_bytes)
+                return {"ok": True, "layout": {"pages": 1, "page_starts": [{"para": 0}],
+                                               "page_list": [{"page": 1, "hash": "h2"}]}}
+            return {"ok": False, "error": {"code": "unsupported", "message": "unexpected %s" % fn}}
+
+    fake = FakeEngine()
+    monkeypatch.setattr(D, "_engine", lambda: fake)
+    monkeypatch.setattr(D, "_need_engine", lambda what="": fake)
+
+    # open, read, outline reuse cached .docx -> .hwpx conversion
+    ro = D.open(docx_file)
+    assert ro["ok"] and ro["format"] == "docx" and ro["paragraphs"] > 0
+    rr = D.read(docx_file)
+    assert rr["ok"] and rr["blocks"]
+    rl = D.outline(docx_file)
+    assert rl["ok"]
+    convert_to_hwpx_calls = [c for c in calls if c[0] == "convert" and c[2].get("to") == "hwpx"]
+    assert len(convert_to_hwpx_calls) == 1
+
+    # convert .docx -> .hwpx publishes cached bytes and returns stored import lossy notes
+    out_hwpx = tmp_path / "out.hwpx"
+    rc_hwpx = D.convert(docx_file, out_hwpx, to="hwpx")
+    assert rc_hwpx["ok"] and out_hwpx.read_bytes() == hwpx_bytes
+    assert rc_hwpx["lossy"] == ["comment x1 dropped on import"]
+    assert len([c for c in calls if c[0] == "convert" and c[2].get("to") == "hwpx"]) == 1
+
+    # convert .docx -> .md combines import and export lossy notes
+    out_md = tmp_path / "out.md"
+    rc_md = D.convert(docx_file, out_md, to="md")
+    assert rc_md["ok"] and out_md.is_file()
+    assert rc_md["lossy"] == ["comment x1 dropped on import", "font face dropped"]
+
+    # insert_chart on .docx source or .docx target gives accurate .docx message
+    chart_op = {"op": "insert_chart", "at": "p0", "type": "column",
+                "categories": ["A"], "series": [{"name": "S", "values": [1]}]}
+    e_chart_src = D.edit(docx_file, [chart_op], base=ro["rev"], out=tmp_path / "c.hwpx")["error"]
+    assert e_chart_src["code"] == "capability_unavailable"
+    assert e_chart_src["reason"] == "chart_needs_hwpx"
+    assert ".docx" in e_chart_src["message"] and ".hwp " not in e_chart_src["message"]
+
+    hwpx_src = _copy(BASIC, tmp_path)
+    e_chart_tgt = D.edit(hwpx_src, [chart_op], base=D.rev_of(hwpx_src), out=tmp_path / "c.docx")["error"]
+    assert e_chart_tgt["code"] == "capability_unavailable"
+    assert e_chart_tgt["reason"] == "chart_needs_hwpx"
+    assert ".docx" in e_chart_tgt["message"] and ".hwp " not in e_chart_tgt["message"]
+
+    # edit with .docx output and in-place .docx converts via .hwpx -> .docx and surfaces import + export lossy notes
+    out_docx = tmp_path / "edited.docx"
+    re_out = D.edit(docx_file, [{"op": "set", "at": "p0", "text": "Updated"}], base=ro["rev"], out=out_docx)
+    assert re_out["ok"], re_out
+    assert out_docx.is_file() and D._format_of(out_docx) == "docx"
+    assert re_out["lossy"] == ["comment x1 dropped on import", "footnote style approximated on export"]
+    assert any("comment x1 dropped on import" in w for w in re_out.get("warnings", []))
+    assert any("footnote style approximated on export" in w for w in re_out.get("warnings", []))
+
+    re_ip = D.edit(docx_file, [{"op": "set", "at": "p0", "text": "In place"}], base=ro["rev"], in_place=True)
+    assert re_ip["ok"], re_ip
+    assert re_ip["rev"] == D.rev_of(docx_file) and D._format_of(docx_file) == "docx"
+
+    # missing python-docx from engine -> capability_unavailable (docx_dependency_missing)
+    docx_new = _make_minimal_docx_zip(tmp_path / "missing_dep.docx", {"word/unique.txt": b"1"})
+
+    class MissingDepEngine:
+        def call(self, fn, *args, **kw):
+            return {"ok": False, "error": {
+                "code": "missing_dependency",
+                "message": "converting .docx needs python-docx: pip install 'hwp-engine[docx]' (or python-docx)",
+            }}
+
+    monkeypatch.setattr(D, "_engine", lambda: MissingDepEngine())
+    e_dep = D.open(docx_new)["error"]
+    assert e_dep["code"] == "capability_unavailable"
+    assert e_dep["reason"] == "docx_dependency_missing"
+    assert "python-docx" in e_dep["message"]
+
+
+@engine
+def test_docx_engine_end_to_end(kit, tmp_path):
+    docx_mod = pytest.importorskip("docx")
+    src = tmp_path / "live.docx"
+    w = docx_mod.Document()
+    w.add_heading("Live Heading", level=1)
+    w.add_paragraph("Original paragraph text.")
+    w.save(str(src))
+
+    ro = D.open(src)
+    assert ro["ok"] and ro["format"] == "docx"
+    rr = D.read(src)
+    assert rr["ok"] and any("Original paragraph text." in (b.get("text") or "") for b in rr["blocks"])
+    rl = D.outline(src)
+    assert rl["ok"] and any("Live Heading" in h["text"] for h in rl["headings"])
+
+    for fmt in ("hwpx", "hwp", "pdf", "md"):
+        out = tmp_path / ("live." + fmt)
+        rc = D.convert(src, out, to=fmt)
+        assert rc["ok"], (fmt, rc)
+        assert out.is_file() and out.stat().st_size > 0
+        assert isinstance(rc["lossy"], list)
+
+    re_ip = D.edit(src, [{"op": "set", "at": "p1", "text": "Edited paragraph text."}],
+                   base=ro["rev"], in_place=True)
+    assert re_ip["ok"], re_ip
+    w2 = docx_mod.Document(str(src))
+    assert any("Edited paragraph text." in p.text for p in w2.paragraphs)
+
+

@@ -126,6 +126,12 @@ def person_error(err: dict, path: str | None = None) -> tuple[str, str | None]:
     if ".hwp " in low or "hwp files" in low:
         return ("'.hwp' 파일은 한글 엔진이 있어야 엽니다. .hwpx는 엔진 없이 열 수 있습니다.",
                 "한글에서 .hwpx로 저장하거나 엔진 상태를 확인하세요: rigorloom doctor")
+    if ".docx" in low and ("python-docx" in low or err.get("reason") == "docx_dependency_missing"):
+        return ("'.docx' 파일을 처리하려면 python-docx 패키지가 필요합니다.",
+                "설치: pip install 'hwp-engine[docx]' (또는 pip install python-docx)")
+    if ".docx " in low or "docx files" in low:
+        return ("'.docx' 파일은 한글 엔진이 있어야 엽니다. .hwpx는 엔진 없이 열 수 있습니다.",
+                "엔진 상태를 확인하세요: rigorloom doctor")
     if "markdown" in low and ("new(" in low or "not a document" in low):
         stem = shown(path).rsplit(".", 1)[0] if path else "결과"
         return ("마크다운 파일은 열지 않고 새 문서의 내용으로 씁니다.",

@@ -1737,3 +1737,96 @@ def test_a_table_that_changed_shape_is_compared_whole():
     fidelity = rt_tools.sibling("rt_fidelity")
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1"], ["합계", "2"]]) is None
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1", "2"]]) is None
+
+
+def test_docx_draft_staging_and_save_discloses_import_and_export_lossy(tmp_path, monkeypatch):
+    from rt_drafts import rev_of
+    home = tmp_path / "state"
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setenv("RIGORLOOM_HOME", str(home))
+    src = work / "report.docx"
+    src.write_bytes(b"PK-original-docx")
+
+    class FakeDocxLayer:
+        def open(self, path):
+            p = Path(path)
+            return {"ok": True, "rev": rev_of(sha256_file(p)),
+                    "format": p.suffix.lower().lstrip("."),
+                    "sections": 1, "paragraphs": 1, "tables": 0,
+                    "fonts": {"used": [], "substituted": []}}
+
+        def outline(self, path):
+            p = Path(path)
+            return {"ok": True, "rev": rev_of(sha256_file(p)),
+                    "paragraphs": 1, "paragraph_range": "p0..p0",
+                    "headings": [], "tables": [], "places": [], "places_complete": True}
+
+        def edit(self, path, ops, *, base, out=None, in_place=False, preview=False):
+            assert out is not None and Path(out).suffix == ".hwpx", out
+            Path(out).write_bytes(b"PK-staged-hwpx-" + ops[0]["text"].encode("utf-8"))
+            return {
+                "ok": True,
+                "rev_before": base,
+                "rev": rev_of(sha256_file(Path(out))),
+                "out": str(out),
+                "applied": [{"i": 0, "op": ops[0]["op"], "at": ops[0]["at"]}],
+                "remap": [],
+                "changed_pages": [1],
+                "signals": [],
+                "lossy": ["comment x1 dropped on import"] if Path(path).suffix == ".docx" else [],
+            }
+
+        def convert(self, src_path, out_path, *, to):
+            assert Path(src_path).suffix == ".hwpx" and to == "docx"
+            Path(out_path).write_bytes(b"PK-exported-docx:" + Path(src_path).read_bytes())
+            return {"ok": True, "out": str(out_path), "lossy": ["footnote approximated on export"]}
+
+    asked = []
+    ctx = Context(
+        client="cli",
+        roots=Roots.of([work]),
+        source="draft",
+        ask=lambda q, d: (asked.append((q, d)), True)[1],
+        _doc=FakeDocxLayer(),
+        _drafts=DraftStore(home),
+    )
+
+    opened = ok(call(ctx, "open", {"path": str(src)}))
+    assert opened["format"] == "docx"
+
+    edited = ok(call(ctx, "edit", {
+        "path": str(src),
+        "base": opened["rev"],
+        "ops": [{"op": "set", "at": "p0", "text": "updated"}],
+    }))
+    assert edited["source"] == "draft" and edited["revision"] == 1
+    head_in = ctx.drafts.input_for(rt_toolset.resolve(ctx, str(src)), use_draft=True)
+    assert head_in.path.suffix == ".hwpx"
+
+    saved = ok(call(ctx, "save", {"path": str(src)}))
+    assert saved["format"] == "docx"
+    assert saved["replaced"] is True
+    assert saved["undo"] is not None
+    expected_lossy = ["comment x1 dropped on import", "footnote approximated on export"]
+    assert saved["lossy"] == expected_lossy
+    assert len(asked) == 1 and asked[0][1]["lossy"] == expected_lossy
+    assert src.read_bytes().startswith(b"PK-exported-docx:")
+
+
+def test_docx_person_error_messages():
+    import rt_cli_render
+    msg, hint = rt_cli_render.person_error({
+        "code": "capability_unavailable",
+        "reason": "docx_engine_unavailable",
+        "message": ".docx files need the HWP engine (set RIGORLOOM_HWP_ENGINE); only .hwpx is supported without it",
+    }, "a.docx")
+    assert "'.docx'" in msg and "doctor" in (hint or "")
+
+    msg2, hint2 = rt_cli_render.person_error({
+        "code": "capability_unavailable",
+        "reason": "docx_dependency_missing",
+        "message": "converting .docx needs python-docx: pip install 'hwp-engine[docx]'",
+    }, "a.docx")
+    assert "python-docx" in msg2 and "pip install" in (hint2 or "")
+

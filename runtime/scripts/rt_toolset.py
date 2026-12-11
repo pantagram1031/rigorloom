@@ -2059,6 +2059,9 @@ def _run_save(ctx: Context, args: dict) -> dict:
     lossy: list[str] = []
     if candidate.suffix.lower().lstrip(".") != fmt:
         candidate, lossy = _converted(ctx, ref, head_input, fmt)
+    import_lossy = [str(x) for x in ((record or {}).get("source") or {}).get("lossy") or []]
+    if import_lossy:
+        lossy = import_lossy + [x for x in lossy if x not in import_lossy]
 
     digest = sha256_file(candidate)
     if target.exists() and sha256_file(target) == digest:
