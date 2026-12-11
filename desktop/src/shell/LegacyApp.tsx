@@ -30,23 +30,12 @@ import { HistoryView } from "../views/HistoryView";
 import { OpenView } from "../views/OpenView";
 import { ReviewView } from "../views/ReviewView";
 import { SettingsView } from "../views/SettingsView";
+import {
+  isEditableTarget,
+  isImeComposing,
+  shouldDispatchLegacyReviewKey,
+} from "./legacyReviewKeys";
 import "../styles.css";
-
-const REVIEW_KEY_CODES = new Set([
-  "KeyJ",
-  "KeyK",
-  "KeyA",
-  "KeyR",
-  "KeyD",
-  "KeyE",
-  "ArrowDown",
-  "ArrowUp",
-  "Enter",
-  "Backspace",
-  "Delete",
-  "BracketLeft",
-  "BracketRight",
-]);
 
 /** Editor v2 is the default; true when the previous v1 screens were chosen (uiVariant.ts). */
 export function isLegacyUi(): boolean {
@@ -63,7 +52,7 @@ export function LegacyApp() {
   // Global keyboard & Korean IME guard (Ruling H).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) {
+      if (isImeComposing(e)) {
         return;
       }
 
@@ -85,13 +74,7 @@ export function LegacyApp() {
         return;
       }
 
-      const target = e.target as HTMLElement | null;
-      const isEditable =
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement ||
-        Boolean(target?.isContentEditable);
-      if (isEditable) return;
+      if (isEditableTarget(e.target)) return;
 
       if (mod && !e.altKey) {
         switch (e.code) {
@@ -158,7 +141,12 @@ export function LegacyApp() {
           current.openDialogOpen ||
           current.approvalDialogOpen ||
           current.returnPopoverOpen;
-        if (current.screen === "review" && !modalOpen && REVIEW_KEY_CODES.has(e.code)) {
+        if (
+          shouldDispatchLegacyReviewKey(e, {
+            screen: current.screen,
+            modalOpen,
+          })
+        ) {
           e.preventDefault();
           window.dispatchEvent(
             new CustomEvent("rigorloom:review-key", {

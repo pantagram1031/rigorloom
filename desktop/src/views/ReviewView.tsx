@@ -55,24 +55,13 @@ import {
   setReviewGuardSummary,
   useReviewGuardSummary,
 } from "../workspace/guardHelper";
+import { shouldHandleLegacyReviewKey } from "../shell/legacyReviewKeys";
 import "./review.css";
 
 interface ReviewKeyDetail {
   code: string;
   key?: string;
   shiftKey?: boolean;
-}
-
-function isEditableElement(el: Element | null): boolean {
-  if (!el) return false;
-  if (
-    el instanceof HTMLInputElement ||
-    el instanceof HTMLTextAreaElement ||
-    el instanceof HTMLSelectElement
-  ) {
-    return true;
-  }
-  return (el as HTMLElement).isContentEditable === true;
 }
 
 export function ReviewView() {
@@ -112,6 +101,7 @@ export function ReviewView() {
 
   const guardSummary = useReviewGuardSummary();
   const [focusEditNonce, setFocusEditNonce] = useState(0);
+  const [focusRowNonce, setFocusRowNonce] = useState(0);
   const [promptText, setPromptText] = useState("");
   const promptComposingRef = useRef(false);
   const adoptedAttemptRef = useRef<string | null>(null);
@@ -285,18 +275,21 @@ export function ReviewView() {
   );
 
   const stepSelection = useCallback(
-    (delta: -1 | 1) => {
+    (delta: -1 | 1, focusRow = false) => {
       if (changes.length === 0) return;
       const idx = changes.findIndex((ch) => ch.opId === selectedChangeId);
       const start = idx >= 0 ? idx : 0;
       const next = (start + delta + changes.length) % changes.length;
       setSelectedChangeId(changes[next].opId);
+      if (focusRow) {
+        setFocusRowNonce((n) => n + 1);
+      }
     },
     [changes, selectedChangeId],
   );
 
   const stepChangedFact = useCallback(
-    (delta: -1 | 1) => {
+    (delta: -1 | 1, focusRow = false) => {
       const ids = guardSummary.changedFactOpIds;
       if (ids.length === 0) return;
       const orderedIds = changes
@@ -313,6 +306,9 @@ export function ReviewView() {
       const targetId = orderedIds[nextIdx];
       setSelectedChangeId(targetId);
       setExpandedChangeId(targetId);
+      if (focusRow) {
+        setFocusRowNonce((n) => n + 1);
+      }
     },
     [guardSummary.changedFactOpIds, changes, selectedChangeId],
   );
@@ -358,21 +354,21 @@ export function ReviewView() {
     !isStale &&
     !busy;
 
-  // Ruling H: listen for App-dispatched review keys, ignoring active editable elements.
+  // Ruling H: listen for App-dispatched review keys, mirroring focus and interactive-control guards.
   useEffect(() => {
     const onReviewKey = (evt: Event) => {
-      if (isEditableElement(document.activeElement)) return;
       const detail = (evt as CustomEvent<ReviewKeyDetail>).detail;
       if (!detail) return;
+      if (!shouldHandleLegacyReviewKey(detail.code, document.activeElement)) return;
 
       switch (detail.code) {
         case "KeyJ":
         case "ArrowDown":
-          stepSelection(1);
+          stepSelection(1, true);
           break;
         case "KeyK":
         case "ArrowUp":
-          stepSelection(-1);
+          stepSelection(-1, true);
           break;
         case "Enter":
           if (selectedChangeId) {
@@ -406,14 +402,14 @@ export function ReviewView() {
           break;
         case "BracketLeft":
           if (guardSummary.changedFactOpIds.length > 0) {
-            stepChangedFact(-1);
+            stepChangedFact(-1, true);
           } else if (printViewEnabled && page > 1) {
             void renderCurrentPage(page - 1);
           }
           break;
         case "BracketRight":
           if (guardSummary.changedFactOpIds.length > 0) {
-            stepChangedFact(1);
+            stepChangedFact(1, true);
           } else if (printViewEnabled && page < (render?.pageCount ?? 1)) {
             void renderCurrentPage(page + 1);
           }
@@ -552,6 +548,7 @@ export function ReviewView() {
           selectedChangeId={selectedChangeId}
           expandedChangeId={expandedChangeId}
           focusEditNonce={focusEditNonce}
+          focusRowNonce={focusRowNonce}
           language={language}
           onSelectChange={handleSelectChange}
           onToggleExpand={handleToggleExpand}
