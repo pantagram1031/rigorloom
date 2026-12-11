@@ -162,6 +162,8 @@
 | `expect_mismatch` | 바꾸려는 문구가 예상한 내용과 다릅니다. | The text to change differs from what was expected. |
 | `ambiguous_match` | 같은 문구가 여러 곳에 있어 바꿀 위치를 정할 수 없습니다. | The same text appears in more than one place. Could not tell which one to change. |
 | `conflict` | 같은 곳을 고치는 변경이 서로 겹칩니다. 변경을 나눠야 합니다. | Some changes overlap at the same place. Split the changes. |
+| `password_required` | 암호로 보호된 문서입니다. 열려면 암호를 입력해야 합니다. | This document is password-protected. Enter the password to open it. |
+| `wrong_password` | 문서 암호가 맞지 않습니다. 암호를 확인한 뒤 다시 시도할 수 있습니다. | The document password is incorrect. Check the password and try again. |
 | `engine_timeout` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
 | `engine_unavailable` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |
 | `engine_protocol` | 작업 공간 연결에 문제가 있습니다. 자세히에서 원인을 확인할 수 있습니다. | There is a problem with the workspace connection. See details for the cause. |

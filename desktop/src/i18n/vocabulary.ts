@@ -349,6 +349,14 @@ export const ERROR_CODE_VOCAB = {
     ko: "같은 곳을 고치는 변경이 서로 겹칩니다. 변경을 나눠야 합니다.",
     en: "Some changes overlap at the same place. Split the changes.",
   },
+  password_required: {
+    ko: "암호로 보호된 문서입니다. 열려면 암호를 입력해야 합니다.",
+    en: "This document is password-protected. Enter the password to open it.",
+  },
+  wrong_password: {
+    ko: "문서 암호가 맞지 않습니다. 암호를 확인한 뒤 다시 시도할 수 있습니다.",
+    en: "The document password is incorrect. Check the password and try again.",
+  },
   engine_timeout: MSG_CONNECTION_PROBLEM,
   engine_unavailable: MSG_CONNECTION_PROBLEM,
   engine_protocol: MSG_CONNECTION_PROBLEM,
