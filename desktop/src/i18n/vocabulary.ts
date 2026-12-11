@@ -239,6 +239,14 @@ const MSG_AGENT_UNREADABLE: VocabEntry = {
 };
 
 export const ERROR_CODE_VOCAB = {
+  // Runtime startup & transport bridge codes (runtime.ts)
+  sidecar_down: MSG_CONNECTION_PROBLEM,
+  timeout: MSG_CONNECTION_PROBLEM,
+  http_error: MSG_CONNECTION_PROBLEM,
+  invalid_json: MSG_CONNECTION_PROBLEM,
+  rpc_error: MSG_CONNECTION_PROBLEM,
+  shell_error: MSG_CONNECTION_PROBLEM,
+
   // Transport codes (rt_codes.py TRANSPORT_CODES)
   protocol_version_unsupported: MSG_CONNECTION_PROBLEM,
   not_initialized: MSG_CONNECTION_PROBLEM,

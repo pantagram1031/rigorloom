@@ -33,6 +33,7 @@ export const TID = {
   startSamples: "start-samples",
   startRecent: "start-recent",
   startEngineMissing: "start-engine-missing",
+  startEngineRetry: "start-engine-retry",
   dropOutline: "drop-outline",
   docFailed: "doc-failed",
   docOpening: "doc-opening",

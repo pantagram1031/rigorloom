@@ -27,7 +27,7 @@ export function docFolder(s: WorkspaceState, sessionId: string): string {
 
 export { pendingCount } from "./counts.ts";
 
-export type EngineState = "ready" | "checking" | "missing" | "stopped";
+export type EngineState = "ready" | "checking" | "missing" | "stopped" | "failed";
 
 const MISSING_CODES = new Set([
   "runtime_not_found",
@@ -43,7 +43,7 @@ const MISSING_CODES = new Set([
 export function engineState(s: WorkspaceState): EngineState {
   if (s.fatal && MISSING_CODES.has(s.fatal.code)) return "missing";
   if (s.phase === "starting" || s.phase === "idle") return "checking";
-  if (s.phase === "failed") return "missing";
+  if (s.phase === "failed") return "failed";
   if (s.status && !s.status.running) return "stopped";
   return "ready";
 }
@@ -58,6 +58,8 @@ export function engineLabel(state: EngineState, lang: UiLanguage): string {
       return S.t("shell_status_engine_missing", lang);
     case "stopped":
       return S.t("shell_status_engine_stopped", lang);
+    case "failed":
+      return S.t("shell_status_engine_failed", lang);
   }
 }
 

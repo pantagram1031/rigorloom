@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-import { boot } from "./actions";
+import { boot, restartRuntime } from "./actions";
 import { ApprovalDialog } from "./components/ApprovalDialog";
 import { DetailDisclosure } from "./components/DetailDisclosure";
 import { Logo } from "./components/Logo";
@@ -45,26 +45,34 @@ function Fatal({
   code,
   message,
   onRetry,
+  retrying = false,
 }: {
   code: string;
   message: string;
   onRetry: () => void;
+  retrying?: boolean;
 }) {
   const language = useWorkspace((s) => s.language);
   return (
     <div className="boot">
-      <div className="fatal" data-testid="fatal">
+      <div className="fatal" role="alert" data-testid="fatal">
         <h2>{t("fatal_title", language)}</h2>
         <p className="prose">{errorCodeMessage(code, language)}</p>
         <div style={{ marginTop: "var(--space-2)" }}>
-          <DetailDisclosure>
+          <DetailDisclosure open>
             <div>
               {code}
               {message ? ` · ${message}` : ""}
             </div>
           </DetailDisclosure>
         </div>
-        <button className="action primary" style={{ marginTop: "var(--space-2)" }} onClick={onRetry}>
+        <button
+          type="button"
+          className="action primary"
+          style={{ marginTop: "var(--space-2)" }}
+          disabled={retrying}
+          onClick={onRetry}
+        >
           {t("error_boundary_retry", language)}
         </button>
       </div>
@@ -78,6 +86,7 @@ export default function App() {
   const phase = useWorkspace((s) => s.phase);
   const phaseNote = useWorkspace((s) => s.phaseNote);
   const fatal = useWorkspace((s) => s.fatal);
+  const engine = useWorkspace(engineState);
   const entranceDone = useWorkspace((s) => s.entranceDone);
   const holdEntrance = useWorkspace((s) => s.holdEntrance);
   const lastCommit = useWorkspace((s) => s.lastCommit);
@@ -175,8 +184,14 @@ export default function App() {
     };
   }, []);
 
-  if (phase === "failed" && fatal && engineState(getState()) !== "missing") {
-    return <Fatal code={fatal.code} message={fatal.message} onRetry={() => void boot()} />;
+  if (phase === "failed" && engine !== "missing") {
+    return (
+      <Fatal
+        code={fatal?.code ?? "shell_error"}
+        message={fatal?.message ?? ""}
+        onRetry={() => void (session ? restartRuntime() : boot())}
+      />
+    );
   }
 
   const showSplash = !entranceDone;

@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { restartRuntime } from "../actions";
 import { Mark } from "../brand";
 import { useKeyHint } from "./keys";
 import { errorCodeMessage } from "../i18n/vocabulary";
@@ -541,6 +542,7 @@ function DropOutline({ lang }: { lang: "ko" | "en" }) {
 function StatusBar({ sessionId, rightDocked }: { sessionId: string | null; rightDocked: boolean }) {
   const lang = useWorkspace((s) => s.language);
   const engine = useWorkspace((s) => engineState(s));
+  const phase = useWorkspace((s) => s.phase);
   const agentText = useWorkspace((s) => agentStatus(s).text);
   const agentAttn = useWorkspace((s) => agentStatus(s).attn);
   const count = useWorkspace((s) => (sessionId ? pendingCount(s, sessionId) : 0));
@@ -579,9 +581,23 @@ function StatusBar({ sessionId, rightDocked }: { sessionId: string | null; right
             {agentText}
           </span>
         ) : null}
-        <span className="sh-status-item" data-attn={engine !== "ready" && engine !== "checking" ? true : undefined} data-testid={statusTid("engine")}>
-          {engineLabel(engine, lang)}
-        </span>
+        {engine === "stopped" || engine === "failed" ? (
+          <button
+            type="button"
+            className="sh-status-item sh-status-link"
+            data-attn="true"
+            data-testid={statusTid("engine")}
+            disabled={phase === "starting"}
+            title={S.t("shell_status_engine_restart", lang)}
+            onClick={() => void restartRuntime()}
+          >
+            {engineLabel(engine, lang)}
+          </button>
+        ) : (
+          <span className="sh-status-item" data-attn={engine !== "ready" && engine !== "checking" ? true : undefined} data-testid={statusTid("engine")}>
+            {engineLabel(engine, lang)}
+          </span>
+        )}
         {tabKind === "doc" ? (
           <span className="sh-status-item" data-pulse={pulsing || undefined} data-testid={statusTid("saved")}>
             {S.t("shell_status_saved", lang)}
