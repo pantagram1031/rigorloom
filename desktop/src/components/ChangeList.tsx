@@ -52,6 +52,7 @@ interface ChangeListProps {
   selectedChangeId: string | null;
   expandedChangeId: string | null;
   focusEditNonce: number;
+  focusRowNonce?: number;
   language: UiLanguage;
   onSelectChange: (opId: string) => void;
   onToggleExpand: (opId: string) => void;
@@ -66,6 +67,7 @@ export function ChangeList({
   selectedChangeId,
   expandedChangeId,
   focusEditNonce,
+  focusRowNonce = 0,
   language,
   onSelectChange,
   onToggleExpand,
@@ -98,6 +100,7 @@ export function ChangeList({
   const returnInputRef = useRef<HTMLInputElement | null>(null);
   const isComposingRef = useRef(false);
   const listRef = useRef<HTMLUListElement | null>(null);
+  const lastFocusedRowNonceRef = useRef(focusRowNonce);
 
   const sessionOutcome = applyOutcomes?.[sessionId];
   const activeApplied = sessionOutcome?.applied ?? (applied?.sessionId === sessionId ? applied : null);
@@ -168,7 +171,16 @@ export function ChangeList({
       `[data-op-id="${CSS.escape(selectedChangeId)}"]`,
     );
     item?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [selectedChangeId]);
+    if (focusRowNonce !== lastFocusedRowNonceRef.current) {
+      lastFocusedRowNonceRef.current = focusRowNonce;
+      const summaryButton = item?.querySelector<HTMLButtonElement>(".change-row-summary");
+      if (summaryButton) {
+        summaryButton.focus();
+      } else {
+        listRef.current.focus();
+      }
+    }
+  }, [selectedChangeId, focusRowNonce]);
 
   useEffect(() => {
     if (returnPopoverOpen) {
@@ -523,7 +535,12 @@ export function ChangeList({
             </div>
           </div>
         ) : (
-          <ul className="change-list-rows" ref={listRef} data-testid="change-list-rows">
+          <ul
+            className="change-list-rows"
+            ref={listRef}
+            data-testid="change-list-rows"
+            tabIndex={-1}
+          >
             {changes.map((change) => (
               <ChangeRow
                 key={change.opId}
