@@ -1959,14 +1959,15 @@ export async function proposeUndoOf(runId: string): Promise<number> {
       });
       return 0;
     }
-    await setQueue(ops, {
+    const stampedOps: QueuedOp[] = ops.map((op) => ({ ...op, sessionId }));
+    await setQueue(stampedOps, {
       baseRunId: undoBase,
       reverses: runId,
     });
-    if (getState().draft.ops !== ops) return 0;
+    if (getState().draft.ops !== stampedOps) return 0;
     setState({ undoPhase: "ready", undoError: null, inverseProof: null });
     showToast(t("toast_undo_proposed", getState().language), 2600);
-    return ops.length;
+    return stampedOps.length;
   } catch (e) {
     if (!ownsDraftFence(fence)) return 0;
     setState({ undoPhase: "failed", undoError: rt.asRuntimeError(e) });
