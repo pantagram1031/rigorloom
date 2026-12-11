@@ -77,6 +77,9 @@ S_REV = {"type": "string", "pattern": REV_PATTERN,
 S_AT = {"type": "string", "minLength": 1, "maxLength": 300,
         "description": "Address: p12, t3, t3/r2/c1, t3/r2/c1/p0, "
                        "h:\"heading text\", place:<id>."}
+S_PASSWORD = {"type": "string", "minLength": 1, "maxLength": 255,
+              "description": "Optional password to open a password-protected document "
+                             "(.hwpx, .hwp, .docx)."}
 
 O_DOCREF = {
     "path": {"type": "string"},
@@ -534,8 +537,10 @@ def is_person_only(place: dict) -> bool:
 def _run_open(ctx: Context, args: dict) -> dict:
     ref = resolve(ctx, args["path"])
     inp = current(ctx, ref)
-    info = doc_call(ctx.doc.open, str(inp.path))
-    outline = doc_call(ctx.doc.outline, str(inp.path))
+    pw = args.get("password")
+    kw = {"password": pw} if pw is not None else {}
+    info = doc_call(ctx.doc.open, str(inp.path), **kw)
+    outline = doc_call(ctx.doc.outline, str(inp.path), **kw)
     headings = outline.get("headings", [])
     tables = outline.get("tables", [])
     places = outline.get("places", [])
@@ -632,7 +637,7 @@ register(Tool(
                 "fillable places with their addresses, and whether a draft "
                 "exists. Start every task here.",
     group="read",
-    input_schema=_obj({"path": S_PATH}, ["path"]),
+    input_schema=_obj({"path": S_PATH, "password": S_PASSWORD}, ["path"]),
     output_schema=_out({**O_DOCREF, "headings": {"type": "array"},
                         "tables": {"type": "array"}, "places": {"type": "array"},
                         "personOnly": {"type": "array"}, "draft": {}}),

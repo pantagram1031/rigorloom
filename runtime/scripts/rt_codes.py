@@ -168,6 +168,8 @@ DOC_CORE_CODES = frozenset({
     "expect_mismatch",
     "ambiguous_match",
     "conflict",
+    "password_required",
+    "wrong_password",
     "engine_timeout",
     "engine_unavailable",
     "engine_protocol",
