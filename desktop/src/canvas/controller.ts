@@ -17,6 +17,18 @@ export interface DecisionUndoEntry {
   prev: DecisionRecord | undefined;
 }
 
+export interface FindOptions {
+  matchCase: boolean;
+  wholeWord: boolean;
+  useRegex: boolean;
+}
+
+export const DEFAULT_FIND_OPTIONS: FindOptions = {
+  matchCase: false,
+  wholeWord: false,
+  useRegex: false,
+};
+
 export interface CanvasDocSlice {
   view: PageViewMode;
   selectedChangeId: string | null;
@@ -36,8 +48,10 @@ export interface CanvasDocSlice {
   findRequest: "find" | "replace" | 1 | -1 | null;
   findQuery: string;
   replaceQuery: string;
+  findOptions: FindOptions;
   activeFindIndex: number;
   activeFindCellKey: string | null;
+  activeFindOffset: number | null;
   drying: boolean;
   statusNotice: string | null;
   narrowReadZoom: boolean;
@@ -62,8 +76,10 @@ export const INITIAL_CANVAS_SLICE: CanvasDocSlice = {
   findRequest: null,
   findQuery: "",
   replaceQuery: "",
+  findOptions: { ...DEFAULT_FIND_OPTIONS },
   activeFindIndex: 0,
   activeFindCellKey: null,
+  activeFindOffset: null,
   drying: false,
   statusNotice: null,
   narrowReadZoom: false,
@@ -361,7 +377,9 @@ function findTarget(container: HTMLElement, opts: ScrollTarget): HTMLElement | n
     targetEl = container.querySelector<HTMLElement>(`[data-cell-key="${esc(opts.cellKey)}"]`);
   }
   if (!targetEl && opts.atPara !== undefined && opts.atPara !== null) {
-    targetEl = container.querySelector<HTMLElement>(`[data-para-key="${opts.atPara}"]`);
+    targetEl =
+      container.querySelector<HTMLElement>(`[data-para-key="p:${opts.atPara}"]`) ??
+      container.querySelector<HTMLElement>(`[data-para-key="${opts.atPara}"]`);
   }
   return targetEl;
 }

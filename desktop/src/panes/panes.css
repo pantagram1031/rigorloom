@@ -345,6 +345,59 @@
   border-color: var(--focus);
 }
 
+.rl-find-options {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.rl-find-opt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ctl);
+  height: var(--ctl);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  line-height: 1;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.rl-find-opt-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.rl-find-opt-btn--active,
+.rl-find-opt-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
+}
+
+.rl-find-opt-btn--active:hover,
+.rl-find-opt-btn[aria-pressed="true"]:hover {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.rl-find-opt-btn:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.rl-find-error {
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--fact);
+}
+
 .rl-find-nav-row {
   display: flex;
   align-items: center;

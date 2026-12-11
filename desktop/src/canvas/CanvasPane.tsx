@@ -277,7 +277,9 @@ export function CanvasPane() {
               narrowReadZoom={slice.narrowReadZoom}
               drying={slice.drying}
               findQuery={slice.findQuery}
+              findOptions={slice.findOptions}
               activeFindCellKey={slice.activeFindCellKey}
+              activeFindOffset={slice.activeFindOffset}
               language={language}
               scrollContainerRef={scrollRef}
               scrollRequestNonce={scrollReq.nonce}

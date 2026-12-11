@@ -24,17 +24,20 @@ import { buildRegionTextMap } from "../workspace/externalPlan";
 import { deriveBlankCellLabel } from "../workspace/fieldLabels";
 import { useCanvasChanges } from "../canvas/changes";
 import {
-  findTextPattern,
+  collectTextMatches,
+  compileFindPattern,
   replaceAllFindMatches,
   replaceFindMatch,
   type FindMatchItem,
 } from "../canvas/actions";
 import {
+  DEFAULT_FIND_OPTIONS,
   usePublishedKnownPages,
   scrollCanvasToTarget,
   setCanvasSlice,
   useCanvasSlice,
   usePublishedPageSource,
+  type FindOptions,
 } from "../canvas/controller";
 import "./panes.css";
 
@@ -55,6 +58,8 @@ export function FindPane() {
 
   const changes = useCanvasChanges(session?.sessionId ?? null, textMap);
 
+  const findOptions: FindOptions = slice.findOptions ?? DEFAULT_FIND_OPTIONS;
+
   const cellEffectiveChanges = useMemo(() => {
     const map = new Map<string, CanvasChangeRef>();
     for (const ch of changes) {
@@ -66,12 +71,27 @@ export function FindPane() {
     return map;
   }, [changes]);
 
+  const paraEffectiveChanges = useMemo(() => {
+    const map = new Map<string, CanvasChangeRef>();
+    for (const ch of changes) {
+      if (ch.atPara === undefined || ch.decision === "rejected") continue;
+      if (ch.opKind === "set_run") {
+        map.set(`p:${ch.atPara}#${ch.run ?? 0}`, ch);
+      }
+    }
+    return map;
+  }, [changes]);
+
+  const compiledPattern = useMemo(
+    () => compileFindPattern(slice.findQuery, findOptions),
+    [slice.findQuery, findOptions],
+  );
+  const regexError = compiledPattern.error;
+
   const matches = useMemo<FindMatchItem[]>(() => {
-    const query = slice.findQuery.trim();
-    if (!inspect || !query) return [];
-    const pattern = findTextPattern(query);
+    const pattern = compiledPattern.pattern;
+    if (!inspect || !pattern) return [];
     const out: FindMatchItem[] = [];
-    const coveredStrings = new Set<string>();
 
     const knownPages =
       pageSource?.kind === "engine" ? knownPagesMap : null;
@@ -88,10 +108,9 @@ export function FindPane() {
           textMap[key]?.text ??
           cell.textPreview ??
           "";
-        if (text.trim()) coveredStrings.add(text.trim());
-        const match = text.matchAll(pattern).next().value;
-        if (match?.index === undefined) continue;
-        const label =
+        const spans = collectTextMatches(text, pattern);
+        if (spans.length === 0) continue;
+        const baseLabel =
           deriveBlankCellLabel(
             inspect,
             textMap,
@@ -109,52 +128,75 @@ export function FindPane() {
           );
         const cellAddr = formatCellAddress(tbl.index, cell.addr.row, cell.addr.col);
         const cellPage = knownPages?.get(key) ?? knownPages?.get(cellAddr) ?? null;
-        out.push({
-          id: key,
-          targetType: "cell",
-          cellKey: key,
-          table: tbl.index,
-          row: cell.addr.row,
-          col: cell.addr.col,
-          label,
-          locationLabel: formatSeatLocation(
-            cellPage,
-            tbl.index,
-            cell.addr.row,
-            cell.addr.col,
-            language,
-          ),
-          text,
-          matchStart: match.index,
-          matchEnd: match.index + match[0].length,
-        });
+        const locationLabel = formatSeatLocation(
+          cellPage,
+          tbl.index,
+          cell.addr.row,
+          cell.addr.col,
+          language,
+        );
+        for (let i = 0; i < spans.length; i += 1) {
+          const span = spans[i];
+          const label =
+            spans.length > 1 ? `${baseLabel} (${i + 1}/${spans.length})` : baseLabel;
+          out.push({
+            id: `${key}@${span.index}`,
+            targetType: "cell",
+            cellKey: key,
+            table: tbl.index,
+            row: cell.addr.row,
+            col: cell.addr.col,
+            label,
+            locationLabel,
+            text,
+            matchStart: span.index,
+            matchEnd: span.index + span.length,
+          });
+        }
       }
     }
 
     for (const para of inspect.graph.paragraphs) {
       const pKey = `p:${para.at_para}`;
-      const text = textMap[pKey]?.text ?? para.text ?? "";
-      if (!text.trim() || coveredStrings.has(text.trim())) continue;
-      const match = text.matchAll(pattern).next().value;
-      if (match?.index === undefined) continue;
+      const effectiveChange = paraEffectiveChanges.get(`${pKey}#0`);
+      const text = effectiveChange?.after ?? textMap[pKey]?.text ?? para.text ?? "";
+      if (!text.trim()) continue;
+      const spans = collectTextMatches(text, pattern);
+      if (spans.length === 0) continue;
       const paraAddr = formatParaAddress(para.at_para);
       const paraPage = knownPages?.get(pKey) ?? knownPages?.get(paraAddr) ?? null;
-      out.push({
-        id: pKey,
-        targetType: "para",
-        atPara: para.at_para,
-        run: 0,
-        label: text.slice(0, 24),
-        locationLabel:
-          paraPage !== null ? wp3t("outline_page_header", language, [paraPage]) : "",
-        text,
-        matchStart: match.index,
-        matchEnd: match.index + match[0].length,
-      });
+      const baseLabel = text.slice(0, 24);
+      const locationLabel =
+        paraPage !== null ? wp3t("outline_page_header", language, [paraPage]) : "";
+      for (let i = 0; i < spans.length; i += 1) {
+        const span = spans[i];
+        const label =
+          spans.length > 1 ? `${baseLabel} (${i + 1}/${spans.length})` : baseLabel;
+        out.push({
+          id: `${pKey}@${span.index}`,
+          targetType: "para",
+          atPara: para.at_para,
+          run: 0,
+          label,
+          locationLabel,
+          text,
+          matchStart: span.index,
+          matchEnd: span.index + span.length,
+        });
+      }
     }
 
     return out;
-  }, [inspect, slice.findQuery, cellEffectiveChanges, textMap, language, pageSource, knownPagesMap]);
+  }, [
+    inspect,
+    compiledPattern.pattern,
+    cellEffectiveChanges,
+    paraEffectiveChanges,
+    textMap,
+    language,
+    pageSource,
+    knownPagesMap,
+  ]);
 
   const safeIndex =
     matches.length === 0
@@ -166,14 +208,20 @@ export function FindPane() {
     const nextKey =
       activeMatch?.cellKey ??
       (activeMatch?.atPara !== undefined ? `p:${activeMatch.atPara}` : null);
+    const nextOffset = activeMatch ? activeMatch.matchStart : null;
     setCanvasSlice((prev) => {
-      if (prev.activeFindCellKey === nextKey && prev.activeFindIndex === safeIndex) {
+      if (
+        prev.activeFindCellKey === nextKey &&
+        prev.activeFindIndex === safeIndex &&
+        prev.activeFindOffset === nextOffset
+      ) {
         return prev;
       }
       return {
         ...prev,
         activeFindIndex: safeIndex,
         activeFindCellKey: nextKey,
+        activeFindOffset: nextOffset,
       };
     });
   }, [activeMatch, safeIndex]);
@@ -187,6 +235,7 @@ export function FindPane() {
     setCanvasSlice({
       activeFindIndex: next,
       activeFindCellKey: nextKey,
+      activeFindOffset: target.matchStart,
     });
     scrollCanvasToTarget({
       cellKey: target.cellKey ?? null,
@@ -216,11 +265,26 @@ export function FindPane() {
     setCanvasSlice({
       activeFindIndex: index,
       activeFindCellKey: nextKey,
+      activeFindOffset: target.matchStart,
       selectedSeatKey: target.cellKey ?? null,
     });
     scrollCanvasToTarget({
       cellKey: target.cellKey ?? null,
       atPara: target.atPara ?? null,
+    });
+  };
+
+  const toggleFindOption = (optionKey: keyof FindOptions) => {
+    setCanvasSlice((prev) => {
+      const current = prev.findOptions ?? DEFAULT_FIND_OPTIONS;
+      return {
+        ...prev,
+        findOptions: {
+          ...current,
+          [optionKey]: !current[optionKey],
+        },
+        activeFindIndex: 0,
+      };
     });
   };
 
@@ -238,13 +302,17 @@ export function FindPane() {
     if (e.nativeEvent.isComposing || e.keyCode === 229 || composingRef.current) {
       return;
     }
-    if (e.key === "Enter" && activeMatch) {
+    if (e.key === "Enter" && activeMatch && !regexError) {
       e.preventDefault();
-      void replaceFindMatch(activeMatch, slice.findQuery, slice.replaceQuery);
+      void replaceFindMatch(
+        activeMatch,
+        slice.findQuery,
+        slice.replaceQuery,
+        findOptions,
+      );
     }
   };
 
-  const replaceableCount = matches.filter((m) => m.cellKey !== undefined).length;
   const trimmedQuery = slice.findQuery.trim();
 
   return (
@@ -264,6 +332,7 @@ export function FindPane() {
             value={slice.findQuery}
             placeholder={wp3t("find_input_placeholder", language)}
             aria-label={wp3t("find_input_placeholder", language)}
+            aria-invalid={regexError ? "true" : undefined}
             onCompositionStart={() => {
               composingRef.current = true;
             }}
@@ -275,6 +344,60 @@ export function FindPane() {
             }
             onKeyDown={handleFindKeyDown}
           />
+          <div
+            className="rl-find-options"
+            role="group"
+            aria-label={wp3t("find_options_label", language)}
+          >
+            <button
+              type="button"
+              className={`rl-find-opt-btn${
+                findOptions.matchCase ? " rl-find-opt-btn--active" : ""
+              }`}
+              data-testid="find-opt-case"
+              aria-pressed={findOptions.matchCase}
+              aria-label={wp3t("find_opt_match_case", language)}
+              title={wp3t("find_opt_match_case", language)}
+              onClick={() => toggleFindOption("matchCase")}
+            >
+              Aa
+            </button>
+            <button
+              type="button"
+              className={`rl-find-opt-btn${
+                findOptions.wholeWord ? " rl-find-opt-btn--active" : ""
+              }`}
+              data-testid="find-opt-word"
+              aria-pressed={findOptions.wholeWord}
+              aria-label={wp3t("find_opt_whole_word", language)}
+              title={wp3t("find_opt_whole_word", language)}
+              onClick={() => toggleFindOption("wholeWord")}
+            >
+              W
+            </button>
+            <button
+              type="button"
+              className={`rl-find-opt-btn${
+                findOptions.useRegex ? " rl-find-opt-btn--active" : ""
+              }`}
+              data-testid="find-opt-regex"
+              aria-pressed={findOptions.useRegex}
+              aria-label={wp3t("find_opt_regex", language)}
+              title={wp3t("find_opt_regex", language)}
+              onClick={() => toggleFindOption("useRegex")}
+            >
+              .*
+            </button>
+          </div>
+          {regexError ? (
+            <div
+              className="rl-find-error"
+              data-testid="find-regex-error"
+              role="alert"
+            >
+              {wp3t("find_invalid_regex", language)}
+            </div>
+          ) : null}
         </div>
 
         <div className="rl-find-nav-row">
@@ -330,13 +453,14 @@ export function FindPane() {
               type="button"
               className="rl-pane-btn"
               data-testid="replace-one-btn"
-              disabled={!activeMatch || !trimmedQuery}
+              disabled={!activeMatch || !trimmedQuery || regexError !== null}
               onClick={() => {
-                if (!activeMatch) return;
+                if (!activeMatch || regexError !== null) return;
                 void replaceFindMatch(
                   activeMatch,
                   slice.findQuery,
                   slice.replaceQuery,
+                  findOptions,
                 );
               }}
             >
@@ -346,12 +470,14 @@ export function FindPane() {
               type="button"
               className="rl-pane-btn"
               data-testid="replace-all-btn"
-              disabled={replaceableCount === 0 || !trimmedQuery}
+              disabled={matches.length === 0 || !trimmedQuery || regexError !== null}
               onClick={() => {
+                if (regexError !== null) return;
                 void replaceAllFindMatches(
                   matches,
                   slice.findQuery,
                   slice.replaceQuery,
+                  findOptions,
                 );
               }}
             >
@@ -361,7 +487,7 @@ export function FindPane() {
         </div>
       </div>
 
-      {trimmedQuery.length > 0 && matches.length === 0 ? (
+      {trimmedQuery.length > 0 && regexError === null && matches.length === 0 ? (
         <div className="rl-pane-empty" data-testid="find-empty">
           {wp3t("find_no_matches", language, [trimmedQuery])}
         </div>
