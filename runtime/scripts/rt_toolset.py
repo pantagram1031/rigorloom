@@ -2459,7 +2459,9 @@ def _run_guide(ctx: Context, args: dict) -> dict:
     if topic == OPS_TOPIC:
         return {"topic": OPS_TOPIC, "text": _ops_guide()}
     if not topics:
-        raise ToolError("capability_unavailable", "설치한 프로그램에 문서 작성 안내가 없습니다.")
+        raise ToolError("capability_unavailable", "설치한 프로그램에 문서 작성 안내가 없습니다.",
+                        hint=f"편집 작업 안내는 guide {OPS_TOPIC}로 확인할 수 있습니다.",
+                        candidates=[OPS_TOPIC])
     if topic not in topics:
         raise ToolError("not_found", f"'{topic}' 주제의 작성 안내가 없습니다.",
                         hint="주제를 빼고 guide를 실행해 주제 목록을 확인하세요.",

@@ -90,15 +90,24 @@ def test_confirm_reads_a_yes_only_from_a_console(monkeypatch):
 
 
 
-def test_help_descriptions_start_at_one_column():
-    from rt_cli_product import HELP_SECTIONS, HELP_USAGE_COLUMNS, help_text
+def test_help_descriptions_start_at_one_column(monkeypatch, tmp_path):
+    from rt_cli_product import HELP_USAGE_COLUMNS, help_sections, help_text
+    import rt_toolset
 
-    text = help_text().splitlines()
-    for _, rows in HELP_SECTIONS:
-        for usage, what in rows:
-            assert what, usage  # every verb says what it does
-            line = next(x for x in text if x.startswith("  " + usage + " "))
-            assert width(line[: line.index(what)]) == HELP_USAGE_COLUMNS + 4, line
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    populated = tmp_path / "populated"
+    populated.mkdir()
+    (populated / "gongmun.md").write_text("# 공문\n", encoding="utf-8")
+
+    for knowledge_dir in (empty, populated):
+        monkeypatch.setattr(rt_toolset, "KNOWLEDGE_DIR", knowledge_dir)
+        text = help_text().splitlines()
+        for _, rows in help_sections():
+            for usage, what in rows:
+                assert what, usage  # every verb says what it does
+                line = next(x for x in text if x.startswith("  " + usage + " "))
+                assert width(line[: line.index(what)]) == HELP_USAGE_COLUMNS + 4, line
 
 
 @pytest.mark.parametrize("name,posix,windows", [
