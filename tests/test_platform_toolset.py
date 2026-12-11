@@ -1703,12 +1703,87 @@ def test_every_edit_op_is_named_and_its_fields_are_in_the_ops_topic(env, monkeyp
     assert set(rt_toolset.OP_NOTES) == set(rt_toolset.OP_FIELDS)   # every op says what its fields hold
     for name in doc.TABLE_SHAPE_OPS:
         assert rt_toolset.OP_NOTES[name].endswith(rt_toolset._OWNS_TABLE), name
-    err(call(env.ctx(), "guide", {"topic": "gongmun"}), "capability_unavailable")
+    e = err(call(env.ctx(), "guide", {"topic": "gongmun"}), "capability_unavailable")
+    assert e["candidates"] == ["ops"] and "ops" in (e.get("hint") or "")
 
     (empty / "gongmun.md").write_text("# 공문\n", encoding="utf-8")
     assert ok(call(env.ctx(), "guide", {}))["topics"] == ["gongmun", "ops"]
     assert err(call(env.ctx(), "guide", {"topic": "없는주제"}), "not_found")["candidates"] \
         == ["gongmun", "ops"]
+
+
+def test_cli_guide_help_and_fallback_follow_installed_topics(monkeypatch, tmp_path):
+    # 1. Missing KNOWLEDGE_DIR and underscore-only KNOWLEDGE_DIR both expose only `ops`.
+    missing = tmp_path / "missing"
+    underscore_only = tmp_path / "underscore_only"
+    underscore_only.mkdir()
+    (underscore_only / "_index.md").write_text("placeholder\n", encoding="utf-8")
+
+    for knowledge_dir in (missing, underscore_only):
+        monkeypatch.setattr(rt_toolset, "KNOWLEDGE_DIR", knowledge_dir)
+
+        code, top_help, errs = _cli(["--help"], monkeypatch)
+        assert code == 0 and errs == ""
+        assert "편집 작업(ops) 안내" in top_help
+        assert "공문·보고서·양식" not in top_help
+
+        code, guide_help, errs = _cli(["guide", "--help"], monkeypatch)
+        assert code == 0 and errs == ""
+        assert "ops" in guide_help
+        assert "rigorloom guide ops" in guide_help
+        for missing_topic in ("gongmun", "report", "forms", "layout", "writing", "workflow"):
+            assert missing_topic not in guide_help
+        guide_help.encode("cp949")
+
+        code, out, errs = _cli(["guide", "gongmun"], monkeypatch)
+        assert code == 3 and out == ""
+        assert "설치한 프로그램에 문서 작성 안내가 없습니다." in errs
+        assert "guide ops" in errs
+        errs.encode("cp949")
+
+        code, out, errs = _cli(["guide", "gongmun", "--json"], monkeypatch)
+        assert code == 3 and errs == ""
+        payload = json.loads(out)
+        assert payload["ok"] is False
+        assert payload["error"]["code"] == "capability_unavailable"
+        assert payload["error"]["candidates"] == ["ops"]
+        assert "ops" in payload["error"]["hint"]
+
+        code, out, errs = _cli(["guide", "ops"], monkeypatch)
+        assert code == 0 and errs == "" and "Ops for `edit`" in out
+
+    # 2. Custom topic file without a GUIDE_TOPICS label is listed and used as an example.
+    custom_dir = tmp_path / "custom"
+    custom_dir.mkdir()
+    (custom_dir / "custom.md").write_text("# 사용자 안내\n", encoding="utf-8")
+    monkeypatch.setattr(rt_toolset, "KNOWLEDGE_DIR", custom_dir)
+
+    code, top_help, errs = _cli(["--help"], monkeypatch)
+    assert code == 0 and errs == ""
+    assert "문서 작성·편집 작업(ops) 안내" in top_help
+
+    code, guide_help, errs = _cli(["guide", "--help"], monkeypatch)
+    assert code == 0 and errs == ""
+    assert "custom, ops" in guide_help
+    assert "rigorloom guide custom" in guide_help
+    assert "rigorloom guide ops" in guide_help
+    assert "gongmun" not in guide_help
+    guide_help.encode("cp949")
+
+    code, out, errs = _cli(["guide", "custom"], monkeypatch)
+    assert code == 0 and errs == "" and "# 사용자 안내" in out
+
+    # 3. Populated KNOWLEDGE_DIR with gongmun.md lists all topics and runs gongmun.
+    (custom_dir / "gongmun.md").write_text("# 공문 작성 안내\n", encoding="utf-8")
+    code, guide_help, errs = _cli(["guide", "--help"], monkeypatch)
+    assert code == 0 and errs == ""
+    assert "custom, gongmun, ops" in guide_help
+    assert "rigorloom guide gongmun" in guide_help
+    assert "rigorloom guide ops" in guide_help
+    guide_help.encode("cp949")
+
+    code, out, errs = _cli(["guide", "gongmun"], monkeypatch)
+    assert code == 0 and errs == "" and "# 공문 작성 안내" in out
 
 
 def test_a_substituted_font_is_named_or_called_another_font():

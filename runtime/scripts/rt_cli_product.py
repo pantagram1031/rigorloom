@@ -95,9 +95,47 @@ HELP_TAIL = """\
 HELP_USAGE_COLUMNS = 22
 
 
+def _guide_help() -> tuple[list[str], str, str, str, tuple[str, ...]]:
+    """Build dynamic guide help from installed writing guides and OPS_TOPIC.
+
+    Returns ``(topics, row_summary, verb_summary, description, examples)``.
+    """
+    ops = rt_toolset.OPS_TOPIC
+    installed = [t for t in sorted(rt_toolset._topics()) if t != ops]
+    topics = sorted([*installed, ops])
+    if installed:
+        example_topic = "gongmun" if "gongmun" in installed else installed[0]
+        return (
+            topics,
+            f"문서 작성·편집 작업({ops}) 안내",
+            "작성·편집 안내",
+            f"설치된 문서 작성 안내와 편집 작업({ops}) 안내를 봅니다. "
+            "주제 없이 실행하면 주제 목록이 나옵니다.",
+            ("rigorloom guide", f"rigorloom guide {example_topic}", f"rigorloom guide {ops}"),
+        )
+    return (
+        topics,
+        f"편집 작업({ops}) 안내",
+        "편집 작업 안내",
+        f"편집 작업({ops}) 안내를 봅니다. 주제 없이 실행하면 주제 목록이 나옵니다.",
+        ("rigorloom guide", f"rigorloom guide {ops}"),
+    )
+
+
+def help_sections() -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...]:
+    _, guide_row, _, _, _ = _guide_help()
+    return tuple(
+        (title, tuple(
+            (usage, guide_row if usage == "guide [주제]" else what)
+            for usage, what in rows
+        ))
+        for title, rows in HELP_SECTIONS
+    )
+
+
 def help_text() -> str:
     lines = ["rigorloom — 에이전트와 함께 한글·워드·마크다운 문서를 편집하는 도구", ""]
-    for title, rows in HELP_SECTIONS:
+    for title, rows in help_sections():
         lines.append(title)
         for usage, what in rows:
             lines.append(f"  {pad(usage, HELP_USAGE_COLUMNS)}  {what}".rstrip())
@@ -189,9 +227,13 @@ class _Help(argparse.RawDescriptionHelpFormatter):
         return "\n".join(out)
 
 
-def _verb(sub, name: str, summary: str) -> argparse.ArgumentParser:
-    what, examples = VERB_HELP[name]
-    epilog = "예:\n" + "\n".join(f"  {line}" for line in examples)
+def _verb(sub, name: str, summary: str, *,
+          description: str | None = None,
+          examples: tuple[str, ...] | None = None) -> argparse.ArgumentParser:
+    default_what, default_examples = VERB_HELP[name]
+    what = default_what if description is None else description
+    shown_examples = default_examples if examples is None else examples
+    epilog = "예:\n" + "\n".join(f"  {line}" for line in shown_examples)
     return sub.add_parser(name, help=summary, description=what, epilog=epilog,
                           formatter_class=_Help, add_help=False)
 
@@ -359,8 +401,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="OUT이 있으면 덮어씀 (이전 내용은 저장 기록에 보관)")
     _common(p)
 
-    p = _verb(sub, "guide", "작성 안내")
-    p.add_argument("topic", nargs="?", metavar="주제", help="gongmun, report, forms, layout, writing, workflow")
+    guide_topics, _, guide_summary, guide_desc, guide_examples = _guide_help()
+    p = _verb(sub, "guide", guide_summary, description=guide_desc, examples=guide_examples)
+    p.add_argument("topic", nargs="?", metavar="주제", help=", ".join(guide_topics))
     _common(p)
     return root
 
