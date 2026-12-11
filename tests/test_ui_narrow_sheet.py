@@ -338,3 +338,145 @@ def test_narrow_settings_dialog_is_touch_sized_and_keeps_its_buttons(tmp_path: P
             browser.close()
     finally:
         _stop_ui_server(proc)
+
+
+def test_narrow_320px_parity_settings_reflow_and_200pct_text_resize(tmp_path: Path) -> None:
+    """WCAG 2.2 SC 1.4.10 (320px/320x256 reflow) and SC 1.4.4 (200% text resize)."""
+    sync_playwright = _import_playwright()
+    if not _bundle_has_shell():
+        no_browser("runtime/scripts/ui_dist predates the v2 shell; rebuild with `npm run build:web`")
+
+    proc, base_url = _start_ui_server(tmp_path)
+    try:
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            context = browser.new_context(viewport={"width": 1280, "height": 800})
+            page = context.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda e: page_errors.append(str(e)))
+            page.goto(editor_v2_url(base_url), wait_until="domcontentloaded")
+            page.wait_for_selector('[data-testid="start-sample-0"]', timeout=60000)
+
+            # 1) 320px narrow Start tab: palette button, StatusBar, .sh-start-exts, no horizontal scroll.
+            page.set_viewport_size({"width": 320, "height": 640})
+            page.wait_for_function(
+                "document.querySelector('[data-testid=shell]').dataset.breakpoint === 'narrow'"
+            )
+            palette_btn = page.get_by_test_id("palette-field")
+            palette_btn.wait_for(state="visible")
+            palette_box = palette_btn.bounding_box()
+            assert palette_box is not None and palette_box["width"] >= 43.5 and palette_box["height"] >= 43.5, palette_box
+
+            exts = page.locator(".sh-start-exts")
+            exts.wait_for(state="visible")
+            exts_box = exts.bounding_box()
+            assert exts_box is not None and exts_box["width"] > 0 and exts_box["height"] > 0, exts_box
+
+            statusbar = page.get_by_test_id("statusbar")
+            statusbar.wait_for(state="visible")
+            page.get_by_test_id("status-engine").wait_for(state="visible")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+            # Clicking Command Palette trigger in narrow mode opens the palette.
+            palette_btn.click()
+            page.get_by_test_id("palette").wait_for(state="visible")
+            page.keyboard.press("Escape")
+            assert page.get_by_test_id("palette").count() == 0
+
+            # 2) 320px narrow Document tab: palette button, StatusBar items (engine, agent, saved), no overflow.
+            page.click('[data-testid="start-sample-0"]')
+            page.wait_for_selector('[data-testid="strip-host"]', timeout=60000)
+            palette_btn.wait_for(state="visible")
+            statusbar.wait_for(state="visible")
+            page.get_by_test_id("status-engine").wait_for(state="visible")
+            page.get_by_test_id("status-agent").wait_for(state="visible")
+            page.get_by_test_id("status-saved").wait_for(state="visible")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+            # 3) 320x256 narrow Settings dialog: unified scroll, wrapping .sh-seg, stacked .field, focus trap.
+            page.set_viewport_size({"width": 320, "height": 256})
+            page.get_by_test_id("app-menu").click()
+            page.locator(".sh-drawer-foot button").first.click()
+            dialog = page.get_by_test_id("settings-dialog")
+            dialog.wait_for(state="visible")
+
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            for sel in (".sh-dialog-body", ".sh-settings-content", ".sh-seg"):
+                assert dialog.locator(sel).first.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), sel
+
+            # Verify keyboard Tab / Shift+Tab stays trapped inside the dialog.
+            for _ in range(12):
+                page.keyboard.press("Tab")
+                assert page.evaluate(
+                    "Boolean(document.activeElement && document.activeElement.closest('[data-testid=\"settings-dialog\"]'))"
+                ), "Tab escaped settings dialog focus trap"
+            page.keyboard.press("Shift+Tab")
+            assert page.evaluate(
+                "Boolean(document.activeElement && document.activeElement.closest('[data-testid=\"settings-dialog\"]'))"
+            ), "Shift+Tab escaped settings dialog focus trap"
+
+            # Agent section: .field labels stack above inputs with zero horizontal overflow.
+            page.get_by_test_id("settings-nav-settings-agent").click()
+            field_stacked = dialog.locator(".field").first.evaluate(
+                """el => {
+                    const label = el.querySelector('span')?.getBoundingClientRect();
+                    const ctrl = el.querySelector('input, select')?.getBoundingClientRect();
+                    return Boolean(label && ctrl && ctrl.top >= label.bottom - 1);
+                }"""
+            )
+            assert field_stacked, ".field label did not stack above input at 320px"
+            assert dialog.locator(".sh-dialog-body").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+            # Folders section: no horizontal overflow at 320x256.
+            page.get_by_test_id("settings-nav-folders").click()
+            assert dialog.locator(".sh-dialog-body").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+            page.get_by_test_id("settings-close").click()
+
+            # 4) 1280x800 at 200% root font size: chrome typography and controls scale proportionally without clipping.
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.wait_for_function(
+                "document.querySelector('[data-testid=shell]').dataset.breakpoint === 'medium'"
+            )
+            # Open Find pane so .rl-find-input and .rl-pane-btn are mounted and measured.
+            page.get_by_test_id("toggle-left").click()
+            page.get_by_test_id("pane-tab-find").click()
+            page.locator(".rl-find-input").first.wait_for(state="visible")
+
+            measure_js = """() => {
+                const m = (sel) => {
+                    const el = document.querySelector(sel);
+                    if (!el) return null;
+                    const cs = getComputedStyle(el);
+                    const r = el.getBoundingClientRect();
+                    return {
+                        fontSize: parseFloat(cs.fontSize),
+                        height: r.height,
+                        scrollH: el.scrollHeight,
+                        clientH: el.clientHeight,
+                    };
+                };
+                return {
+                    tab: m('.sh-tab'),
+                    status: m('.sh-status'),
+                    findInput: m('.rl-find-input'),
+                    paneBtn: m('.rl-pane-btn'),
+                };
+            }"""
+            at_100 = page.evaluate(measure_js)
+            page.evaluate("document.documentElement.style.fontSize = '200%'")
+            at_200 = page.evaluate(measure_js)
+
+            for key in ("tab", "status", "findInput", "paneBtn"):
+                assert at_100[key] is not None and at_200[key] is not None, (key, at_100, at_200)
+                ratio = at_200[key]["fontSize"] / at_100[key]["fontSize"]
+                assert 1.85 <= ratio <= 2.15, (key, at_100[key], at_200[key])
+                assert at_200[key]["height"] > at_100[key]["height"] * 1.4, (key, at_100[key], at_200[key])
+                assert at_200[key]["scrollH"] <= at_200[key]["clientH"] + 2, (key, at_200[key])
+
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert page_errors == [], page_errors
+            context.close()
+            browser.close()
+    finally:
+        _stop_ui_server(proc)
+

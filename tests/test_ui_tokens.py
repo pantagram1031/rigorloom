@@ -36,11 +36,11 @@ J1_SECTION_4_VERBATIM = """\
   /* type: chrome */
   --font-sans: "Pretendard Variable", -apple-system, BlinkMacSystemFont, "Malgun Gothic", system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Cascadia Mono", monospace; /* 자세히, extensions */
-  --text-xs: 11px;  --lh-xs: 14px;      /* keycaps and counters only */
-  --text-sm: 12px;  --lh-sm: 16px;      /* status bar, tags, secondary */
-  --text-base: 13px; --lh-base: 18px;
-  --text-lg: 15px;  --lh-lg: 22px;      /* sheet and dialog titles */
-  --text-display: 20px; --lh-display: 28px; /* Start only */
+  --text-xs: 0.6875rem;  --lh-xs: 1.2727;      /* keycaps and counters only */
+  --text-sm: 0.75rem;  --lh-sm: 1.3333;      /* status bar, tags, secondary */
+  --text-base: 0.8125rem; --lh-base: 1.3846;
+  --text-lg: 0.9375rem;  --lh-lg: 1.4667;      /* sheet and dialog titles */
+  --text-display: 1.25rem; --lh-display: 1.4; /* Start only */
   --weight-regular: 400; --weight-semibold: 600;
   --leading-ui: 1.4;
 
@@ -55,9 +55,9 @@ J1_SECTION_4_VERBATIM = """\
   --s-4: 4px; --s-8: 8px; --s-12: 12px; --s-16: 16px; --s-24: 24px; --s-32: 32px; --s-48: 48px; --s-64: 64px;
 
   /* sizes */
-  --h-titlebar: 36px; --h-strip: 32px; --h-tabrow: 32px; --h-status: 24px;
-  --row-tree: 28px; --row: 32px; --row-change: 52px;
-  --ctl: 28px; --ctl-lg: 32px; --ctl-touch: 44px;
+  --h-titlebar: 2.25rem; --h-strip: 2rem; --h-tabrow: 2rem; --h-status: 1.5rem;
+  --row-tree: 1.75rem; --row: 2rem; --row-change: 3.25rem;
+  --ctl: 1.75rem; --ctl-lg: 2rem; --ctl-touch: 2.75rem;
   --w-left: 240px; --w-right: 360px;
 
   /* radii and borders */
@@ -748,11 +748,11 @@ def test_all_v1_and_v2_tokens_resolve_without_cycles() -> None:
         assert _resolve_var("--bg-paper", tmap).upper() == "#FFFFFF"
         assert _resolve_var("--paper-ink", tmap).upper() == "#111111"
         assert _resolve_var("--seat", tmap).upper() == "#F5F2E8"
-        assert _resolve_var("--text-xs", tmap) == "11px"
-        assert _resolve_var("--text-sm", tmap) == "12px"
-        assert _resolve_var("--text-base", tmap) == "13px"
-        assert _resolve_var("--text-lg", tmap) == "15px"
-        assert _resolve_var("--text-display", tmap) == "20px"
+        assert _resolve_var("--text-xs", tmap) == "0.6875rem"
+        assert _resolve_var("--text-sm", tmap) == "0.75rem"
+        assert _resolve_var("--text-base", tmap) == "0.8125rem"
+        assert _resolve_var("--text-lg", tmap) == "0.9375rem"
+        assert _resolve_var("--text-display", tmap) == "1.25rem"
         assert _resolve_var("--weight-regular", tmap) == "400"
         assert _resolve_var("--weight-semibold", tmap) == "600"
         assert _resolve_var("--radius-0", tmap) == "0"
@@ -1169,7 +1169,7 @@ def test_tokens_resolve_in_chromium_without_cycles_and_meet_contrast() -> None:
                             f"{bg_tok}({bg_css}) = {ratio:.2f}:1 (< 3.0)"
                         )
                     vals = result["values"]
-                    assert vals["--text-xs"] == "11px", f"{mode_label}: --text-xs={vals['--text-xs']}"
+                    assert vals["--text-xs"] == "0.6875rem", f"{mode_label}: --text-xs={vals['--text-xs']}"
                     if expect_dark:
                         assert vals["--line"].upper() == "#26272B"
                         assert vals["--border-subtle"].upper() == "#26272B"

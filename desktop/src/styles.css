@@ -2770,14 +2770,15 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
 
 .field {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s1) var(--s3);
   margin-top: var(--s2);
 }
 
 .field > span {
-  flex: none;
-  width: 110px;
+  flex: 0 1 7rem;
+  min-width: 0;
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
@@ -2816,6 +2817,11 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
 
 /* The capability table. Four columns, and the third is the adapter's own
    reason — the part that makes a `모름` informative rather than a shrug. */
+.caps-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .caps {
   width: 100%;
   margin-top: var(--s2);
@@ -2827,8 +2833,8 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   text-align: left;
   font-weight: var(--weight-body);
   color: var(--fg-muted);
-  white-space: nowrap;
-  width: 96px;
+  white-space: normal;
+  width: 6rem;
 }
 
 .caps th,
@@ -2836,9 +2842,69 @@ button.tool-value:disabled { opacity: 0.55; cursor: default; }
   padding: var(--s1) var(--s2) var(--s1) 0;
   border-bottom: 1px solid var(--line);
   vertical-align: baseline;
+  overflow-wrap: anywhere;
 }
 
 .caps td.tiny { color: var(--fg-faint); line-height: var(--leading-body); }
+
+@media (max-width: 599px) {
+  .field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--s1);
+  }
+  .field > span {
+    flex: none;
+    width: auto;
+  }
+  .field input,
+  .field select {
+    width: 100%;
+  }
+  .caps thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .caps,
+  .caps tbody,
+  .caps tr,
+  .caps th,
+  .caps td {
+    display: block;
+    width: auto;
+    max-width: 100%;
+  }
+  .caps tr {
+    padding: var(--s2) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .caps th {
+    padding: 0 0 var(--s1);
+    border-bottom: 0;
+    font-weight: var(--weight-emph);
+    color: var(--fg);
+  }
+  .caps td {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.125rem 0.5rem;
+    padding: 2px 0;
+    border-bottom: 0;
+  }
+  .caps td::before {
+    content: attr(data-label);
+    color: var(--fg-muted);
+    font-weight: var(--weight-body);
+    flex: none;
+  }
+}
 
 .sheet .sheet-body pre {
   margin: var(--s2) 0 0;

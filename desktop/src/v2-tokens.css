@@ -3,13 +3,13 @@
   --font-sans: "Pretendard Variable", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", sans-serif;
   --font-mono: "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace;
 
-  --text-sm: 11.5px;
-  --text-base: 12.5px; --lh-base: 17px;
-  --text-lg: 14px; --lh-lg: 20px;
-  --text-display: 16px; --lh-display: 22px;
-  --h-titlebar: 28px; --h-tabrow: 26px; --h-status: 22px; --h-ruler: 20px;
-  --row-tree: 22px; --row: 26px; --row-change: 48px;
-  --ctl: 24px; --ctl-lg: 28px;
+  --text-sm: 0.71875rem;
+  --text-base: 0.78125rem; --lh-base: 1.36;
+  --text-lg: 0.875rem; --lh-lg: 1.4286;
+  --text-display: 1rem; --lh-display: 1.375;
+  --h-titlebar: 1.75rem; --h-tabrow: 1.625rem; --h-status: 1.375rem; --h-ruler: 1.25rem;
+  --row-tree: 1.375rem; --row: 1.625rem; --row-change: 3rem;
+  --ctl: 1.5rem; --ctl-lg: 1.75rem;
   --w-left: 208px; --w-right: 388px;
   --radius-sm: 2px; --radius-md: 4px;
 

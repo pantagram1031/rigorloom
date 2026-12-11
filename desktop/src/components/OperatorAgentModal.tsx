@@ -729,29 +729,31 @@ function OperatorCredentialsTab({
             <p className="tiny" data-testid="credential-verdict">
               {`${t("operator_cap_verdict_label", language)}: ${t(verdictVocab, language)}`}
             </p>
-            <table className="caps">
-              <thead>
-                <tr>
-                  <th>{t("operator_cap_th_capability", language)}</th>
-                  <th>{t("operator_cap_th_supported", language)}</th>
-                  <th>{t("operator_cap_th_reason", language)}</th>
-                  <th>{t("operator_cap_th_source", language)}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {CAPABILITY_ROWS.map(([name, labelKey]) => {
-                  const row = profile.capabilities[name];
-                  return (
-                    <tr key={name} data-testid={`cap-${name}`}>
-                      <th>{t(labelKey, language)}</th>
-                      <td>{capStateText(row?.state ?? "unknown", language)}</td>
-                      <td className="tiny">{row?.reason ?? "-"}</td>
-                      <td className="tiny mono">{row?.declaredBy ?? "-"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="caps-wrap">
+              <table className="caps">
+                <thead>
+                  <tr>
+                    <th>{t("operator_cap_th_capability", language)}</th>
+                    <th>{t("operator_cap_th_supported", language)}</th>
+                    <th>{t("operator_cap_th_reason", language)}</th>
+                    <th>{t("operator_cap_th_source", language)}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {CAPABILITY_ROWS.map(([name, labelKey]) => {
+                    const row = profile.capabilities[name];
+                    return (
+                      <tr key={name} data-testid={`cap-${name}`}>
+                        <th>{t(labelKey, language)}</th>
+                        <td data-label={t("operator_cap_th_supported", language)}>{capStateText(row?.state ?? "unknown", language)}</td>
+                        <td className="tiny" data-label={t("operator_cap_th_reason", language)}>{row?.reason ?? "-"}</td>
+                        <td className="tiny mono" data-label={t("operator_cap_th_source", language)}>{row?.declaredBy ?? "-"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : null}
       </section>

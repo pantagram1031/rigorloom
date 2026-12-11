@@ -6,7 +6,7 @@
 
 .sh-root {
   display: grid;
-  grid-template-rows: var(--h-titlebar, 36px) minmax(0, 1fr) var(--h-status, 24px);
+  grid-template-rows: minmax(var(--h-titlebar, 2.25rem), auto) minmax(0, 1fr) minmax(var(--h-status, 1.5rem), auto);
   height: 100vh;
   height: 100dvh;
   background: var(--chrome);
@@ -19,7 +19,8 @@
 }
 
 .sh-root[data-breakpoint="narrow"] {
-  display: block;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 .sh-root :where(button, a, [role="tab"], [tabindex="0"]):focus-visible,
@@ -49,16 +50,16 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 16px;
-  height: 16px;
+  min-width: 1rem;
+  min-height: 1rem;
   padding: 0 4px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm, 4px);
   background: var(--field);
   color: var(--text-3);
   font-family: var(--font-sans);
-  font-size: 11px;
-  line-height: 14px;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
   font-weight: 400;
 }
 
@@ -66,8 +67,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  min-width: var(--ctl, 1.75rem);
+  min-height: var(--ctl, 1.75rem);
   border-radius: var(--radius-sm, 4px);
   color: var(--text-2);
   flex: none;
@@ -83,19 +84,22 @@
 }
 
 .sh-iconbtn--touch {
-  width: var(--ctl-touch);
-  height: var(--ctl-touch);
+  min-width: var(--ctl-touch);
+  min-height: var(--ctl-touch);
 }
 
 .sh-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 6px;
-  height: var(--ctl, 28px);
-  padding: 0 12px;
+  min-height: var(--ctl, 1.75rem);
+  padding: 0.25rem 0.75rem;
   border-radius: var(--radius-sm, 4px);
-  font-size: 13px;
-  white-space: nowrap;
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  white-space: normal;
   color: var(--ink);
 }
 
@@ -152,7 +156,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: var(--h-titlebar, 36px);
+  min-height: var(--h-titlebar, 2.25rem);
   padding-left: 4px;
   background: var(--chrome);
   border-bottom: 1px solid var(--line);
@@ -161,8 +165,8 @@
 }
 
 .sh-mark {
-  width: 32px;
-  height: 28px;
+  min-width: 2rem;
+  min-height: var(--ctl, 1.75rem);
   color: var(--ink);
 }
 
@@ -192,12 +196,12 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: var(--h-titlebar);
+  min-height: var(--h-titlebar);
   min-width: 112px;
   max-width: 224px;
   flex: 0 1 224px;
   margin-bottom: -1px;
-  padding: 0 4px 0 12px;
+  padding: 0.125rem 4px 0.125rem 12px;
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: 0;
@@ -236,7 +240,7 @@
 .sh-tab-state[data-attn] {
   flex: none;
   color: var(--attn);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .sh-tab-close {
@@ -264,7 +268,7 @@
 .sh-tab-add {
   align-self: center;
   margin-left: 2px;
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .sh-drag {
@@ -334,8 +338,8 @@
   justify-content: space-between;
   gap: 16px;
   width: 100%;
-  height: var(--row, 32px);
-  padding: 0 8px;
+  min-height: var(--row, 2rem);
+  padding: 0.125rem 8px;
   border-radius: var(--radius-sm, 4px);
   text-align: left;
   color: var(--ink);
@@ -410,19 +414,20 @@
 
 .sh-pane-tabs {
   display: flex;
-  gap: 14px;
-  height: var(--h-tabrow, 32px);
+  flex-wrap: wrap;
+  gap: 0.125rem 14px;
+  min-height: var(--h-tabrow, 2rem);
   padding: 0 12px;
   border-bottom: 1px solid var(--line);
   flex: none;
 }
 
 .sh-pane-tab {
-  height: var(--h-tabrow, 32px);
-  padding: 0 1px;
+  min-height: var(--h-tabrow, 2rem);
+  padding: 0.125rem 1px;
   border-bottom: 2px solid transparent;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-base);
 }
 
 .sh-pane-tab:hover {
@@ -437,7 +442,7 @@
 
 .sh-pane-tab--touch {
   position: relative;
-  height: var(--ctl-touch);
+  min-height: var(--ctl-touch);
   padding-inline: 8px;
 }
 
@@ -460,7 +465,7 @@
 /* The row holds touch-height tabs in the narrow drawer; at the desktop
    row height their labels were cut off along the bottom. */
 .sh-pane-tabs:has(.sh-pane-tab--touch) {
-  height: var(--ctl-touch);
+  min-height: var(--ctl-touch);
   /* The 14 px gap and the tabs' own 1 px move into each tab's padding
      (8 px a side) so the hit area widens and the labels stay where they
      were: first label 13 px in, 16 px between labels. */
@@ -587,8 +592,8 @@
 
 .sh-message-text {
   margin: 0;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
 }
 
 .sh-message-sub {
@@ -606,7 +611,7 @@
   margin: 12px 0 0;
   padding: 8px 12px;
   border-left: 2px solid var(--line-strong);
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-2);
   user-select: text;
 }
@@ -645,30 +650,40 @@
 
 .sh-status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  height: var(--h-status, 24px);
-  padding: 0 12px;
+  gap: 2px 16px;
+  min-height: var(--h-status, 1.5rem);
+  padding: 2px 12px;
   background: var(--chrome);
   border-top: 1px solid var(--line);
   color: var(--text-3);
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
   min-width: 0;
 }
 
 .sh-status-side {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 2px 16px;
   min-width: 0;
-  overflow: hidden;
+}
+
+.sh-status-side:empty {
+  display: none;
 }
 
 .sh-status-side--end {
   justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.sh-status-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .sh-status-item[data-attn] {
@@ -747,12 +762,13 @@
 .sh-start-cmd {
   flex-basis: 100%;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-sm);
   user-select: text;
 }
 
 .sh-start-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -760,8 +776,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: var(--ctl-lg);
-  padding-inline: 6px;
+  min-height: var(--ctl-lg);
+  max-width: 100%;
+  padding: 0.25rem 6px;
   border: var(--border-strong-line);
   border-radius: var(--radius-sm);
   color: var(--ink);
@@ -777,23 +794,25 @@
 
 .sh-start-row-main {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 12px;
+  gap: 2px 12px;
   min-width: 0;
+  text-align: left;
 }
 
 .sh-start-exts {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .sh-start-filter {
   display: block;
   width: 100%;
   min-width: 0;
-  height: var(--ctl-lg);
+  min-height: var(--ctl-lg);
   margin-block-start: 9px;
-  padding-inline: 8px;
+  padding: 0.25rem 8px;
   border: 1px solid var(--line-control);
   border-inline-start: 2px solid var(--review-accent);
   border-radius: var(--radius-sm);
@@ -871,8 +890,8 @@
 .sh-start-item-meta {
   margin-inline-start: auto;
   color: var(--text-3);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -887,8 +906,8 @@
 
 .sh-start-item-state {
   color: var(--text-2);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
 }
 
 /* --- files pane ----------------------------------------------------------------- */
@@ -900,8 +919,8 @@
 .sh-tree-head {
   margin: 12px 0 4px;
   padding: 0 12px;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
   font-weight: 400;
   color: var(--text-3);
 }
@@ -916,8 +935,8 @@
   display: flex;
   align-items: center;
   width: 100%;
-  height: var(--row-tree, 28px);
-  padding: 0 12px;
+  min-height: var(--row-tree, 1.75rem);
+  padding: 0.125rem 12px;
   text-align: left;
   color: var(--ink);
   min-width: 0;
@@ -939,7 +958,7 @@
   margin: 0;
   padding: 4px 12px;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 /* --- overlays: palette, dialog, drawer ------------------------------------------- */
@@ -971,14 +990,14 @@
 }
 
 .sh-palette-input {
-  height: 44px;
-  padding: 0 16px;
+  min-height: 2.75rem;
+  padding: 0.25rem 16px;
   border: none;
   border-bottom: 1px solid var(--line);
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-lg);
   outline: none;
   flex: none;
 }
@@ -996,8 +1015,8 @@
 
 .sh-palette-head {
   padding: 8px 8px 4px;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
   color: var(--text-3);
 }
 
@@ -1005,8 +1024,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  height: var(--row, 32px);
-  padding: 0 8px;
+  min-height: var(--row, 2rem);
+  padding: 0.125rem 8px;
   border-radius: var(--radius-sm, 4px);
   cursor: default;
 }
@@ -1029,7 +1048,7 @@
 
 .sh-palette-sub {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .sh-palette-empty {
@@ -1039,13 +1058,14 @@
 
 .sh-palette-foot {
   display: flex;
-  gap: 16px;
-  height: 28px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-height: 1.75rem;
   align-items: center;
-  padding: 0 12px;
+  padding: 0.25rem 12px;
   border-top: 1px solid var(--line);
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-sm);
   flex: none;
 }
 
@@ -1074,16 +1094,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 48px;
-  padding: 0 8px 0 20px;
+  gap: 8px;
+  min-height: 3rem;
+  padding: 0.25rem 8px 0.25rem 20px;
   border-bottom: 1px solid var(--line);
   flex: none;
 }
 
 .sh-dialog-title {
   margin: 0;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--text-lg);
+  line-height: var(--lh-lg);
   font-weight: 600;
 }
 
@@ -1103,8 +1124,8 @@
 }
 
 .sh-settings-navrow {
-  height: var(--row, 32px);
-  padding: 0 10px;
+  min-height: var(--row, 2rem);
+  padding: 0.25rem 10px;
   border-radius: var(--radius-sm, 4px);
   text-align: left;
   color: var(--text-2);
@@ -1160,7 +1181,7 @@
 
 .sh-settings-note {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .sh-settings-note--refused {
@@ -1169,50 +1190,58 @@
 
 .sh-settings-inline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 4px;
+  min-width: 0;
 }
 
 .sh-path {
-  flex: 1;
+  flex: 1 1 8rem;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-2);
   user-select: text;
 }
 
 .sh-settings-error {
   color: var(--attn);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .sh-input {
   flex: 1;
-  height: var(--ctl, 28px);
-  padding: 0 8px;
+  min-width: 0;
+  min-height: var(--ctl, 1.75rem);
+  padding: 0.25rem 8px;
   border: 1px solid var(--line-control);
   border-radius: var(--radius-sm, 4px);
   background: var(--field);
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
 }
 
 .sh-seg {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm, 4px);
   overflow: hidden;
 }
 
 .sh-seg-item {
-  height: 26px;
-  padding: 0 12px;
+  min-height: 1.625rem;
+  padding: 0.25rem 12px;
   color: var(--text-2);
+  white-space: normal;
+  text-align: center;
 }
 
 .sh-seg-item + .sh-seg-item {
@@ -1238,14 +1267,25 @@
     --row-h: var(--ctl-touch);
     --ctl-h: var(--ctl-touch);
   }
+  .sh-seg {
+    display: flex;
+    width: 100%;
+  }
   .sh-seg-item {
-    height: var(--ctl-touch);
+    min-height: var(--ctl-touch);
+    flex: 1 1 auto;
   }
   /* The agent section's fields (styles.css .field) are sized by padding,
      not by a token, so they take the touch height here directly. */
   .sh-dialog .field input,
   .sh-dialog .field select {
     min-height: var(--ctl-touch);
+  }
+  .sh-dialog pre {
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -1255,18 +1295,25 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
+  min-height: 0;
 }
 
 .sh-narrow-bar {
   display: flex;
-  min-height: 48px;
+  min-height: 3rem;
   align-items: center;
   gap: 4px;
   padding: 0 4px;
   background: var(--chrome);
   border-bottom: 1px solid var(--line);
+}
+
+.sh-narrow-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
 }
 
 .sh-narrow-title {
@@ -1285,8 +1332,8 @@
 
 .sh-narrow-sub {
   color: var(--text-3);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
 }
 
 .sh-narrow-main {
@@ -1327,7 +1374,7 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: var(--ctl-lg, 28px);
+  min-height: var(--ctl-lg, 1.75rem);
   padding: 0;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -1463,7 +1510,7 @@
 }
 
 .sh-drawer-add-mark {
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .sh-drawer .sh-pane-body {
@@ -1514,7 +1561,7 @@
 
 @media (min-width: 600px) and (max-width: 860px) {
   .sh-root:has(> .sh-titlebar[data-merged]) {
-    grid-template-rows: auto minmax(0, 1fr) var(--h-status);
+    grid-template-rows: auto minmax(0, 1fr) minmax(var(--h-status), auto);
   }
   .sh-titlebar[data-merged] {
     height: auto;
@@ -1522,7 +1569,7 @@
     row-gap: 0;
   }
   .sh-titlebar[data-merged] .sh-tabs {
-    height: var(--h-titlebar);
+    min-height: var(--h-titlebar);
     max-width: 55vw;
   }
   .sh-titlebar[data-merged] .sh-strip {
@@ -1535,18 +1582,35 @@
 }
 
 @media (max-width: 599px) {
+  .sh-dialog {
+    width: calc(100vw - 0.5rem);
+    height: calc(100vh - 0.5rem);
+    height: calc(100dvh - 0.5rem);
+    max-height: calc(100dvh - 0.5rem);
+    border-radius: var(--radius-sm, 4px);
+  }
+  .sh-dialog-head {
+    padding: 0.25rem 8px 0.25rem 12px;
+  }
   .sh-dialog-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
   }
   .sh-settings-nav {
     flex-direction: row;
+    flex-wrap: wrap;
+    flex: none;
     border-right: 0;
     border-bottom: 1px solid var(--line);
-    overflow-x: auto;
+    overflow-x: visible;
   }
   .sh-settings-content {
-    padding: 12px 16px;
+    overflow: visible;
+    flex: 1 0 auto;
+    padding: 12px;
   }
   .sh-settings-row {
     flex-wrap: wrap;
@@ -1557,10 +1621,21 @@
   .sh-settings-row--stack {
     flex-wrap: nowrap;
   }
+  .sh-status {
+    padding: 0.25rem 0.75rem;
+    gap: 0.25rem 0.75rem;
+  }
+  .sh-status-side {
+    gap: 0.25rem 0.75rem;
+  }
+  .sh-status-side--end {
+    justify-content: flex-start;
+    margin-inline-start: 0;
+  }
   .sh-start-col { padding: 8px; }
-  .sh-start-exts { display: none; }
-  .sh-start-item { gap: 4px; min-height: 36px; }
-  .sh-start-item-meta { font-size: 10px; max-width: 96px; }
+  .sh-start-row-main { gap: 2px 8px; }
+  .sh-start-item { gap: 4px; min-height: 2.25rem; }
+  .sh-start-item-meta { font-size: var(--text-xs); max-width: 96px; }
   .sh-start-item-title { white-space: normal; }
   .sh-narrow[data-merged] .sh-narrow-bar {
     display: grid;

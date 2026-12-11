@@ -20,11 +20,11 @@
   /* type: chrome */
   --font-sans: "Pretendard Variable", -apple-system, BlinkMacSystemFont, "Malgun Gothic", system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Cascadia Mono", monospace; /* 자세히, extensions */
-  --text-xs: 11px;  --lh-xs: 14px;      /* keycaps and counters only */
-  --text-sm: 12px;  --lh-sm: 16px;      /* status bar, tags, secondary */
-  --text-base: 13px; --lh-base: 18px;
-  --text-lg: 15px;  --lh-lg: 22px;      /* sheet and dialog titles */
-  --text-display: 20px; --lh-display: 28px; /* Start only */
+  --text-xs: 0.6875rem;  --lh-xs: 1.2727;      /* keycaps and counters only */
+  --text-sm: 0.75rem;  --lh-sm: 1.3333;      /* status bar, tags, secondary */
+  --text-base: 0.8125rem; --lh-base: 1.3846;
+  --text-lg: 0.9375rem;  --lh-lg: 1.4667;      /* sheet and dialog titles */
+  --text-display: 1.25rem; --lh-display: 1.4; /* Start only */
   --weight-regular: 400; --weight-semibold: 600;
   --leading-ui: 1.4;
 
@@ -39,9 +39,9 @@
   --s-4: 4px; --s-8: 8px; --s-12: 12px; --s-16: 16px; --s-24: 24px; --s-32: 32px; --s-48: 48px; --s-64: 64px;
 
   /* sizes */
-  --h-titlebar: 36px; --h-strip: 32px; --h-tabrow: 32px; --h-status: 24px;
-  --row-tree: 28px; --row: 32px; --row-change: 52px;
-  --ctl: 28px; --ctl-lg: 32px; --ctl-touch: 44px;
+  --h-titlebar: 2.25rem; --h-strip: 2rem; --h-tabrow: 2rem; --h-status: 1.5rem;
+  --row-tree: 1.75rem; --row: 2rem; --row-change: 3.25rem;
+  --ctl: 1.75rem; --ctl-lg: 2rem; --ctl-touch: 2.75rem;
   --w-left: 240px; --w-right: 360px;
 
   /* radii and borders */
@@ -142,7 +142,7 @@
    which otherwise cycle when data-theme is unset (theme="auto"). Specificity (0,1,1) beats
    styles.css :root (0,1,0) while staying below [data-theme] / :not(...) selectors (0,2,0). */
 html:root {
-  --text-xs: 11px;
+  --text-xs: 0.6875rem;
   --line: #E0DED8;
   --line-strong: #CCC9C1;
   --accent-line: #BFC9E8;

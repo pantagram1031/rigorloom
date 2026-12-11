@@ -324,8 +324,8 @@
 
 .rl-find-input {
   width: 100%;
-  height: var(--ctl);
-  padding: 0 var(--s-8);
+  min-height: var(--ctl);
+  padding: 0.25rem var(--s-8);
   border: 1px solid var(--line-control);
   border-radius: var(--radius-sm);
   background: var(--field);
@@ -369,8 +369,8 @@
 }
 
 .rl-pane-btn {
-  height: var(--ctl);
-  padding: 0 var(--s-8);
+  min-height: var(--ctl);
+  padding: 0.25rem var(--s-8);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   background: var(--field);
@@ -379,6 +379,7 @@
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
   font-weight: var(--weight-regular);
+  white-space: normal;
   cursor: pointer;
 }
 

@@ -109,6 +109,7 @@ export function Shell() {
     return (
       <div className="sh-root" data-testid={TID.shell} data-breakpoint={bp}>
         <NarrowShell tab={tab} />
+        <StatusBar sessionId={sessionId} rightDocked={docked.right} />
         <Palette />
         <SettingsDialog />
         {dragOver ? <DropOutline lang={lang} /> : null}
