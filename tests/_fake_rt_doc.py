@@ -999,7 +999,7 @@ def _apply(s: _Session, i: int, op: dict, done: list[int]) -> dict:
 
 
 @_public
-def edit(path, ops, *, base, out=None, in_place=False, preview=False) -> dict:
+def edit(path, ops, *, base, out=None, in_place=False, preview=False, picture_base_dir=None) -> dict:
     src = _path(path)
     base_doc, data = _load(src)
     if in_place:
