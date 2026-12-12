@@ -1,0 +1,490 @@
+{
+  "headroom": {
+    "ink_delta_abs": 0.002,
+    "render_check_metric": 0.01,
+    "scoreboard_metric": 0.01
+  },
+  "notes": "Committed CI regression floors for Linux bundled-OFL-font runs (engine/references/fonts/family-map/). Refresh after intentional renderer improvements via: python engine/scripts/render_ci_gate.py --update-floors",
+  "render_check": {
+    "document": "render-check-01.hwpx",
+    "dpi": 96,
+    "expected_candidate_pages": 10,
+    "expected_reference_pages": 9,
+    "features": {
+      "F01": {
+        "ink_delta_abs_max": 0.0156,
+        "iou_min": 0.2996,
+        "label": "정렬 — 왼쪽 (align LEFT)",
+        "min_verdict": "close",
+        "ssim_min": 0.6725
+      },
+      "F02": {
+        "ink_delta_abs_max": 0.0156,
+        "iou_min": 0.3137,
+        "label": "정렬 — 가운데 (align CENTER)",
+        "min_verdict": "close",
+        "ssim_min": 0.6649
+      },
+      "F03": {
+        "ink_delta_abs_max": 0.0157,
+        "iou_min": 0.3309,
+        "label": "정렬 — 오른쪽 (align RIGHT)",
+        "min_verdict": "close",
+        "ssim_min": 0.6752
+      },
+      "F04": {
+        "ink_delta_abs_max": 0.0163,
+        "iou_min": 0.3059,
+        "label": "정렬 — 양쪽 (align JUSTIFY)",
+        "min_verdict": "close",
+        "ssim_min": 0.6683
+      },
+      "F05": {
+        "ink_delta_abs_max": 0.0166,
+        "iou_min": 0.3139,
+        "label": "정렬 — 배분 (align DISTRIBUTE)",
+        "min_verdict": "close",
+        "ssim_min": 0.6632
+      },
+      "F06": {
+        "ink_delta_abs_max": 0.0228,
+        "iou_min": 0.3047,
+        "label": "줄간격 — 130% (PERCENT)",
+        "min_verdict": "differs",
+        "ssim_min": 0.5476
+      },
+      "F07": {
+        "ink_delta_abs_max": 0.02,
+        "iou_min": 0.3062,
+        "label": "줄간격 — 160% (PERCENT)",
+        "min_verdict": "differs",
+        "ssim_min": 0.5982
+      },
+      "F08": {
+        "ink_delta_abs_max": 0.0233,
+        "iou_min": 0.2464,
+        "label": "줄간격 — 200% (PERCENT)",
+        "min_verdict": "differs",
+        "ssim_min": 0.6499
+      },
+      "F09": {
+        "ink_delta_abs_max": 0.0047,
+        "iou_min": 0.1726,
+        "label": "줄간격 — 고정 24pt (FIXED)",
+        "min_verdict": "differs",
+        "ssim_min": 0.7296
+      },
+      "F10": {
+        "ink_delta_abs_max": 0.0155,
+        "iou_min": 0.2906,
+        "label": "첫줄 들여쓰기 (first-line indent)",
+        "min_verdict": "close",
+        "ssim_min": 0.6692
+      },
+      "F11": {
+        "ink_delta_abs_max": 0.016,
+        "iou_min": 0.2881,
+        "label": "내어쓰기 (hanging indent)",
+        "min_verdict": "differs",
+        "ssim_min": 0.6533
+      },
+      "F12": {
+        "ink_delta_abs_max": 0.0161,
+        "iou_min": 0.3136,
+        "label": "좌우 여백 (left/right margin)",
+        "min_verdict": "close",
+        "ssim_min": 0.6717
+      },
+      "F13": {
+        "ink_delta_abs_max": 0.0186,
+        "iou_min": 0.3368,
+        "label": "자간 (hh:spacing −15 / 0 / +30)",
+        "min_verdict": "differs",
+        "ssim_min": 0.6353
+      },
+      "F14": {
+        "ink_delta_abs_max": 0.0157,
+        "iou_min": 0.2969,
+        "label": "장평 (hh:ratio 50 / 100 / 150)",
+        "min_verdict": "differs",
+        "ssim_min": 0.6257
+      },
+      "F15": {
+        "ink_delta_abs_max": 0.0133,
+        "iou_min": 0.167,
+        "label": "상대 크기 (hh:relSz 60 / 100 / 140)",
+        "min_verdict": "differs",
+        "ssim_min": 0.598
+      },
+      "F16": {
+        "ink_delta_abs_max": 0.0169,
+        "iou_min": 0.1678,
+        "label": "글자 위치 (hh:offset +40 / 0 / −40)",
+        "min_verdict": "differs",
+        "ssim_min": 0.5699
+      },
+      "F17": {
+        "ink_delta_abs_max": 0.0288,
+        "iou_min": 0.0981,
+        "label": "진하게 (bold)",
+        "min_verdict": "differs",
+        "ssim_min": 0.7825
+      },
+      "F18": {
+        "ink_delta_abs_max": 0.0109,
+        "iou_min": 0.3537,
+        "label": "기울임 (italic)",
+        "min_verdict": "close",
+        "ssim_min": 0.7746
+      },
+      "F19": {
+        "ink_delta_abs_max": 0.016,
+        "iou_min": 0.343,
+        "label": "밑줄 (underline)",
+        "min_verdict": "close",
+        "ssim_min": 0.7723
+      },
+      "F20": {
+        "ink_delta_abs_max": 0.0152,
+        "iou_min": 0.1386,
+        "label": "취소선 (strikeout)",
+        "min_verdict": "differs",
+        "ssim_min": 0.7713
+      },
+      "F21": {
+        "ink_delta_abs_max": 0.0065,
+        "iou_min": 0.3789,
+        "label": "위첨자 (superscript)",
+        "min_verdict": "close",
+        "ssim_min": 0.8713
+      },
+      "F22": {
+        "ink_delta_abs_max": 0.0074,
+        "iou_min": 0.4277,
+        "label": "아래첨자 (subscript)",
+        "min_verdict": "close",
+        "ssim_min": 0.9
+      },
+      "F23": {
+        "ink_delta_abs_max": 0.013,
+        "iou_min": 0.3481,
+        "label": "글꼴 — 바탕 (declared face 바탕)",
+        "min_verdict": "close",
+        "ssim_min": 0.7676
+      },
+      "F24": {
+        "ink_delta_abs_max": 0.0094,
+        "iou_min": 0.3907,
+        "label": "글꼴 — 돋움 (declared face 돋움)",
+        "min_verdict": "close",
+        "ssim_min": 0.7574
+      },
+      "F25": {
+        "ink_delta_abs_max": 0.0048,
+        "iou_min": 0.367,
+        "label": "글꼴 — 궁서 (declared face 궁서)",
+        "min_verdict": "close",
+        "ssim_min": 0.762
+      },
+      "F26": {
+        "ink_delta_abs_max": 0.0082,
+        "iou_min": 0.275,
+        "label": "글자 크기 8 / 10 / 12 / 14 / 18 / 24 pt",
+        "min_verdict": "differs",
+        "ssim_min": 0.8054
+      },
+      "F27": {
+        "ink_delta_abs_max": 0.0179,
+        "iou_min": 0.2541,
+        "label": "표 — 기본 격자 (plain grid 3×3)",
+        "min_verdict": "differs",
+        "ssim_min": 0.7599
+      },
+      "F28": {
+        "ink_delta_abs_max": 0.0263,
+        "iou_min": 0.0942,
+        "label": "표 — 셀 병합 (colSpan 2 + rowSpan 2)",
+        "min_verdict": "differs",
+        "ssim_min": 0.7719
+      },
+      "F29": {
+        "ink_delta_abs_max": 0.0084,
+        "iou_min": 0.4697,
+        "label": "표 — 셀 음영 (cell shading #D9D9D9)",
+        "min_verdict": "close",
+        "ssim_min": 0.7563
+      },
+      "F30": {
+        "ink_delta_abs_max": 0.0094,
+        "iou_min": 0.4537,
+        "label": "캡션 — 표 (table caption)",
+        "min_verdict": "close",
+        "ssim_min": 0.8807
+      },
+      "F31": {
+        "ink_delta_abs_max": 0.0191,
+        "iou_min": 0.3431,
+        "label": "표 — 테두리 종류 (SOLID / DASH / DOT / DOUBLE / 굵기)",
+        "min_verdict": "close",
+        "ssim_min": 0.7115
+      },
+      "F32": {
+        "ink_delta_abs_max": 0.007,
+        "iou_min": 0.4235,
+        "label": "표 — 셀 세로 정렬 (TOP / CENTER / BOTTOM)",
+        "min_verdict": "close",
+        "ssim_min": 0.8251
+      },
+      "F33": {
+        "ink_delta_abs_max": 0.0046,
+        "iou_min": 0.2291,
+        "label": "그림 — 본문 안 (inline, treatAsChar)",
+        "min_verdict": "differs",
+        "ssim_min": 0.801
+      },
+      "F34": {
+        "ink_delta_abs_max": 0.0079,
+        "iou_min": 0.3597,
+        "label": "캡션 — 그림 (image caption)",
+        "min_verdict": "close",
+        "ssim_min": 0.8165
+      },
+      "F35": {
+        "ink_delta_abs_max": 0.0201,
+        "iou_min": 0.115,
+        "label": "그림 — 어울림 TOP_AND_BOTTOM (anchored, text wrap)",
+        "min_verdict": "differs",
+        "ssim_min": 0.6201
+      },
+      "F36": {
+        "ink_delta_abs_max": 0.0055,
+        "iou_min": 0.382,
+        "label": "수식 — 분수 (fraction)",
+        "min_verdict": "close",
+        "ssim_min": 0.9314
+      },
+      "F37": {
+        "ink_delta_abs_max": 0.0055,
+        "iou_min": 0.2743,
+        "label": "수식 — 근호 (sqrt)",
+        "min_verdict": "differs",
+        "ssim_min": 0.9189
+      },
+      "F38": {
+        "ink_delta_abs_max": 0.0091,
+        "iou_min": 0.2521,
+        "label": "수식 — 총합·상하한 (sum with limits)",
+        "min_verdict": "differs",
+        "ssim_min": 0.8712
+      },
+      "F39": {
+        "ink_delta_abs_max": 0.0051,
+        "iou_min": 0.2789,
+        "label": "수식 — 행렬 (matrix)",
+        "min_verdict": "differs",
+        "ssim_min": 0.9323
+      },
+      "F40": {
+        "ink_delta_abs_max": 0.0084,
+        "iou_min": 0.2403,
+        "label": "개요 번호 — 3수준 (numbered outline, 1. / 1.1 / 1.1.1)",
+        "min_verdict": "differs",
+        "ssim_min": 0.8325
+      },
+      "F41": {
+        "ink_delta_abs_max": 0.0045,
+        "iou_min": 0.3032,
+        "label": "글머리표 (bullets)",
+        "min_verdict": "close",
+        "ssim_min": 0.848
+      },
+      "F42": {
+        "ink_delta_abs_max": 0.0087,
+        "iou_min": 0.3217,
+        "label": "각주 (footnote)",
+        "min_verdict": "close",
+        "ssim_min": 0.8134
+      },
+      "F43": {
+        "ink_delta_abs_max": 0.0085,
+        "iou_min": 0.3113,
+        "label": "미주 (endnote)",
+        "min_verdict": "close",
+        "ssim_min": 0.8277
+      },
+      "F44": {
+        "ink_delta_abs_max": 0.0154,
+        "iou_min": 0.3722,
+        "label": "하이퍼링크 (hyperlink field)",
+        "min_verdict": "close",
+        "ssim_min": 0.8197
+      },
+      "F45": {
+        "ink_delta_abs_max": 0.0089,
+        "iou_min": 0.1228,
+        "label": "글상자 / 그리기 개체 사각형 (text box)",
+        "min_verdict": "unsupported",
+        "ssim_min": 0.8951
+      },
+      "F46": {
+        "ink_delta_abs_max": 0.0132,
+        "iou_min": 0.3882,
+        "label": "쪽 나누기 (page break, pageBreakBefore)",
+        "min_verdict": "close",
+        "ssim_min": 0.7654
+      },
+      "F47": {
+        "ink_delta_abs_max": 0.0024,
+        "iou_min": 0.3867,
+        "label": "표 — 쪽을 넘기는 표 (table split across a page)",
+        "min_verdict": "close",
+        "ssim_min": 0.9816
+      },
+      "F48": {
+        "ink_delta_abs_max": 0.004,
+        "iou_min": 0.2306,
+        "label": "구역 나누기 — 가로 용지 + 다른 여백 (section break, landscape)",
+        "min_verdict": "differs",
+        "ssim_min": 0.9332
+      },
+      "F49": {
+        "ink_delta_abs_max": 0.0062,
+        "iou_min": 0.1449,
+        "label": "다단 — 2단 구역 (two-column section)",
+        "min_verdict": "differs",
+        "ssim_min": 0.8168
+      },
+      "F50": {
+        "ink_delta_abs_max": 0.0063,
+        "iou_min": 0.1266,
+        "label": "머리말 (header)",
+        "min_verdict": "differs",
+        "ssim_min": 0.9316
+      },
+      "F51": {
+        "ink_delta_abs_max": 0.0034,
+        "iou_min": 0.1329,
+        "label": "꼬리말 + 쪽 번호 (footer with page number)",
+        "min_verdict": "unsupported",
+        "ssim_min": 0.9625
+      }
+    },
+    "reference_pdf": "render-check-01.pdf"
+  },
+  "schema_version": 1,
+  "scoreboard": {
+    "documents": {
+      "admrul-gajokdolbom-hyuga-sinchengseo.hwpx": {
+        "document_class": "petition",
+        "expected_candidate_pages": 1,
+        "expected_reference_pages": 1,
+        "ink_delta_abs_max": 0.0027,
+        "page_count_exact": true,
+        "ssim_inked_min": 0.4558,
+        "ssim_min": 0.904,
+        "text_line_iou_mean_min": 0.5771,
+        "text_line_pair_rate_mean_min": 0.4186
+      },
+      "gianmun-byeolji-1ho.hwpx": {
+        "document_class": "gongmun",
+        "expected_candidate_pages": 1,
+        "expected_reference_pages": 1,
+        "ink_delta_abs_max": 0.0025,
+        "page_count_exact": true,
+        "ssim_inked_min": 0.225,
+        "ssim_min": 0.9211,
+        "text_line_iou_mean_min": 0.805,
+        "text_line_pair_rate_mean_min": 0.99
+      },
+      "gianmun-byeolji-2ho.hwpx": {
+        "document_class": "gongmun",
+        "expected_candidate_pages": 1,
+        "expected_reference_pages": 1,
+        "ink_delta_abs_max": 0.0058,
+        "page_count_exact": true,
+        "ssim_inked_min": 0.0571,
+        "ssim_min": 0.8982,
+        "text_line_iou_mean_min": 0.6304,
+        "text_line_pair_rate_mean_min": 0.7726
+      },
+      "jeongbo-gonggae-cheongguseo.hwpx": {
+        "document_class": "petition",
+        "expected_candidate_pages": 1,
+        "expected_reference_pages": 1,
+        "ink_delta_abs_max": 0.0068,
+        "page_count_exact": true,
+        "ssim_inked_min": 0.2419,
+        "ssim_min": 0.7399,
+        "text_line_iou_mean_min": 0.7954,
+        "text_line_pair_rate_mean_min": 0.99
+      },
+      "jumin-deungchobon-sinchengseo.hwpx": {
+        "document_class": "petition",
+        "expected_candidate_pages": 3,
+        "expected_reference_pages": 3,
+        "ink_delta_abs_max": 0.0128,
+        "page_count_exact": true,
+        "ssim_inked_min": 0.1024,
+        "ssim_min": 0.5483,
+        "text_line_iou_mean_min": 0.7335,
+        "text_line_pair_rate_mean_min": 0.99
+      },
+      "kstartup-jiwon-sincheongseo-saeopgyehoekseo.hwpx": {
+        "document_class": "grant",
+        "expected_candidate_pages": 21,
+        "expected_reference_pages": 22,
+        "ink_delta_abs_max": 0.0342,
+        "page_count_exact": false,
+        "ssim_inked_min": 0.0187,
+        "ssim_min": 0.6312,
+        "text_line_iou_mean_min": 0.2655,
+        "text_line_pair_rate_mean_min": 0.78
+      },
+      "moel-pyojun-geunrogyeyakseo-2013.hwpx": {
+        "document_class": "hr",
+        "expected_candidate_pages": 7,
+        "expected_reference_pages": 7,
+        "ink_delta_abs_max": 0.0101,
+        "page_count_exact": true,
+        "ssim_inked_min": 0.0173,
+        "ssim_min": 0.5662,
+        "text_line_iou_mean_min": 0.5028,
+        "text_line_pair_rate_mean_min": 0.6589
+      },
+      "moel-pyojun-geunrogyeyakseo-2025.hwpx": {
+        "document_class": "hr",
+        "expected_candidate_pages": 7,
+        "expected_reference_pages": 7,
+        "ink_delta_abs_max": 0.0068,
+        "page_count_exact": true,
+        "ssim_inked_min": 0.0798,
+        "ssim_min": 0.7054,
+        "text_line_iou_mean_min": 0.5429,
+        "text_line_pair_rate_mean_min": 0.6956
+      },
+      "nrf-gyeolgwa-bogoseo-yangsik.hwpx": {
+        "document_class": "research",
+        "expected_candidate_pages": 4,
+        "expected_reference_pages": 4,
+        "ink_delta_abs_max": 0.0091,
+        "page_count_exact": true,
+        "ssim_inked_min": 0.001,
+        "ssim_min": 0.7729,
+        "text_line_iou_mean_min": 0.7681,
+        "text_line_pair_rate_mean_min": 0.99
+      },
+      "saeopja-deungnok-sinchengseo.hwpx": {
+        "document_class": "petition",
+        "expected_candidate_pages": 6,
+        "expected_reference_pages": 6,
+        "ink_delta_abs_max": 0.0203,
+        "page_count_exact": true,
+        "ssim_inked_min": 0.0545,
+        "ssim_min": 0.6313,
+        "text_line_iou_mean_min": 0.8234,
+        "text_line_pair_rate_mean_min": 0.9761
+      }
+    },
+    "dpi": 144
+  }
+}
