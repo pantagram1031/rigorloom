@@ -193,16 +193,35 @@ jobs:
           PY
       # Prove clone-and-go on both operating systems (COM-free by design).
       - run: python scripts/bootstrap.py --profile-root "${{ runner.temp }}/ci-profile" --workspace-root "${{ runner.temp }}/ci-ws"
+      - name: Render corpus scoreboard and feature-block gate (Linux)
+        # Blocking regression gate against committed 1:1 Hancom reference PDFs using
+        # Rigorloom's own bundled-OFL-font renderer (no Hancom, no Windows COM).
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python engine/scripts/render_ci_gate.py \
+            --out "${{ runner.temp }}/render-ci-gate"
+      - name: Upload render CI gate artifacts on failure (Linux)
+        if: failure() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-ci-gate-${{ matrix.module-set }}
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/render-ci-gate
 
   render-smoke:
     runs-on: ubuntu-latest
     continue-on-error: false
     steps:
+      - uses: actions/checkout@v4
       - name: Install LibreOffice render dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libreoffice-writer libreoffice-java-common default-jre-headless poppler-utils
+            libreoffice-writer libreoffice-java-common default-jre-headless poppler-utils fontconfig
+          mkdir -p "$HOME/.local/share/fonts/rigorloom"
+          cp engine/references/fonts/family-map/*.ttf "$HOME/.local/share/fonts/rigorloom/"
+          fc-cache -f "$HOME/.local/share/fonts/rigorloom"
 
       - name: Install H2Orestart
         shell: bash
@@ -351,3 +370,59 @@ jobs:
             --outdir "$smoke_dir" "$smoke_dir/render-smoke.hwpx"
           test -s "$smoke_dir/render-smoke.pdf"
           pdftotext "$smoke_dir/render-smoke.pdf" - | grep -F "render smoke"
+
+      - name: Render committed corpus fixtures
+        # Verify LibreOffice + H2Orestart against real committed corpus forms
+        # (single-page official form + 4-page multi-page report) with exact page
+        # counts matching the committed 1:1 Hancom reference PDFs and Korean
+        # text extraction. Synthetic feature-probe fixtures (render-check-01,
+        # table-break-probe) crash H2Orestart 0.8.1 with "Unspecified Application
+        # Error" and are gated by engine/scripts/render_ci_gate.py in `test`.
+        shell: bash
+        run: |
+          set -euo pipefail
+          lo_profile="$RUNNER_TEMP/lo-profile"
+          fixture_dir="$RUNNER_TEMP/hwpx-render-corpus-smoke"
+          mkdir -p "$fixture_dir"
+
+          check_fixture() {
+            local hwpx="$1"
+            local ref_pdf="$2"
+            shift 2
+            local stem
+            stem="$(basename "$hwpx" .hwpx)"
+            local out_pdf="$fixture_dir/$stem.pdf"
+            local txt="$fixture_dir/$stem.txt"
+            soffice --headless "-env:UserInstallation=file://$lo_profile" \
+              --convert-to pdf:writer_pdf_Export \
+              --outdir "$fixture_dir" "$hwpx"
+            if [[ ! -s "$out_pdf" ]]; then
+              echo "::error::$stem conversion produced no PDF output" >&2
+              exit 1
+            fi
+            local ref_pages out_pages
+            ref_pages="$(pdfinfo "$ref_pdf" | awk '/^Pages:/ {print $2}')"
+            out_pages="$(pdfinfo "$out_pdf" | awk '/^Pages:/ {print $2}')"
+            echo "$stem: converted=$out_pages pages, reference=$ref_pages pages"
+            if [[ "$out_pages" -ne "$ref_pages" ]]; then
+              echo "::error::$stem page count mismatch: converted=$out_pages reference=$ref_pages" >&2
+              exit 1
+            fi
+            pdftotext "$out_pdf" "$txt"
+            for marker in "$@"; do
+              if ! grep -Fq -- "$marker" "$txt"; then
+                echo "::error::$stem PDF missing expected text marker: $marker" >&2
+                exit 1
+              fi
+            done
+          }
+
+          check_fixture \
+            tests/corpus/forms/converted/gianmun-byeolji-1ho.hwpx \
+            tests/corpus/forms/render/gianmun-byeolji-1ho.pdf \
+            "별지 제1호서식" "기안자" "결재권자"
+
+          check_fixture \
+            tests/corpus/forms/converted/nrf-gyeolgwa-bogoseo-yangsik.hwpx \
+            tests/corpus/forms/render/nrf-gyeolgwa-bogoseo-yangsik.pdf \
+            "결과보고서 제출안내" "결과보고서 작성요령"
