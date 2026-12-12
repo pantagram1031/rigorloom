@@ -193,16 +193,35 @@ jobs:
           PY
       # Prove clone-and-go on both operating systems (COM-free by design).
       - run: python scripts/bootstrap.py --profile-root "${{ runner.temp }}/ci-profile" --workspace-root "${{ runner.temp }}/ci-ws"
+      - name: Render corpus scoreboard and feature-block gate (Linux)
+        # Blocking regression gate against committed 1:1 Hancom reference PDFs using
+        # Rigorloom's own bundled-OFL-font renderer (no Hancom, no Windows COM).
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python engine/scripts/render_ci_gate.py \
+            --out "${{ runner.temp }}/render-ci-gate"
+      - name: Upload render CI gate artifacts on failure (Linux)
+        if: failure() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-ci-gate-${{ matrix.module-set }}
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/render-ci-gate
 
   render-smoke:
     runs-on: ubuntu-latest
     continue-on-error: false
     steps:
+      - uses: actions/checkout@v4
       - name: Install LibreOffice render dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libreoffice-writer libreoffice-java-common default-jre-headless poppler-utils
+            libreoffice-writer libreoffice-java-common default-jre-headless poppler-utils fontconfig
+          mkdir -p "$HOME/.local/share/fonts/rigorloom"
+          cp engine/references/fonts/family-map/*.ttf "$HOME/.local/share/fonts/rigorloom/"
+          fc-cache -f "$HOME/.local/share/fonts/rigorloom"
 
       - name: Install H2Orestart
         shell: bash
@@ -351,3 +370,50 @@ jobs:
             --outdir "$smoke_dir" "$smoke_dir/render-smoke.hwpx"
           test -s "$smoke_dir/render-smoke.pdf"
           pdftotext "$smoke_dir/render-smoke.pdf" - | grep -F "render smoke"
+
+      - name: Render committed render-check fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          lo_profile="$RUNNER_TEMP/lo-profile"
+          fixture_dir="$RUNNER_TEMP/hwpx-render-check-smoke"
+          mkdir -p "$fixture_dir"
+
+          check_fixture() {
+            local hwpx="$1"
+            local ref_pdf="$2"
+            shift 2
+            local stem
+            stem="$(basename "$hwpx" .hwpx)"
+            local out_pdf="$fixture_dir/$stem.pdf"
+            local txt="$fixture_dir/$stem.txt"
+            soffice --headless "-env:UserInstallation=file://$lo_profile" \
+              --convert-to pdf:writer_pdf_Export \
+              --outdir "$fixture_dir" "$hwpx"
+            test -s "$out_pdf"
+            local ref_pages out_pages
+            ref_pages="$(pdfinfo "$ref_pdf" | awk '/^Pages:/ {print $2}')"
+            out_pages="$(pdfinfo "$out_pdf" | awk '/^Pages:/ {print $2}')"
+            echo "$stem: converted=$out_pages pages, reference=$ref_pages pages"
+            if [[ "$out_pages" -ne "$ref_pages" ]]; then
+              echo "::error::$stem page count mismatch: converted=$out_pages reference=$ref_pages" >&2
+              exit 1
+            fi
+            pdftotext "$out_pdf" "$txt"
+            for marker in "$@"; do
+              if ! grep -Fq -- "$marker" "$txt"; then
+                echo "::error::$stem PDF missing expected text marker: $marker" >&2
+                exit 1
+              fi
+            done
+          }
+
+          check_fixture \
+            tests/corpus/render-check/render-check-01.hwpx \
+            tests/corpus/render-check/render-check-01.pdf \
+            "[F01]" "[F25]" "[F49]"
+
+          check_fixture \
+            tests/corpus/render-check/table-break-probe.hwpx \
+            tests/corpus/render-check/table-break-probe.pdf \
+            "[T01]" "[T11]" "T01 R01 C1" "T11 R01 C1"
