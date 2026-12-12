@@ -371,12 +371,18 @@ jobs:
           test -s "$smoke_dir/render-smoke.pdf"
           pdftotext "$smoke_dir/render-smoke.pdf" - | grep -F "render smoke"
 
-      - name: Render committed render-check fixtures
+      - name: Render committed corpus fixtures
+        # Verify LibreOffice + H2Orestart against real committed corpus forms
+        # (single-page official form + 4-page multi-page report) with exact page
+        # counts matching the committed 1:1 Hancom reference PDFs and Korean
+        # text extraction. Synthetic feature-probe fixtures (render-check-01,
+        # table-break-probe) crash H2Orestart 0.8.1 with "Unspecified Application
+        # Error" and are gated by engine/scripts/render_ci_gate.py in `test`.
         shell: bash
         run: |
           set -euo pipefail
           lo_profile="$RUNNER_TEMP/lo-profile"
-          fixture_dir="$RUNNER_TEMP/hwpx-render-check-smoke"
+          fixture_dir="$RUNNER_TEMP/hwpx-render-corpus-smoke"
           mkdir -p "$fixture_dir"
 
           check_fixture() {
@@ -390,7 +396,10 @@ jobs:
             soffice --headless "-env:UserInstallation=file://$lo_profile" \
               --convert-to pdf:writer_pdf_Export \
               --outdir "$fixture_dir" "$hwpx"
-            test -s "$out_pdf"
+            if [[ ! -s "$out_pdf" ]]; then
+              echo "::error::$stem conversion produced no PDF output" >&2
+              exit 1
+            fi
             local ref_pages out_pages
             ref_pages="$(pdfinfo "$ref_pdf" | awk '/^Pages:/ {print $2}')"
             out_pages="$(pdfinfo "$out_pdf" | awk '/^Pages:/ {print $2}')"
@@ -409,11 +418,11 @@ jobs:
           }
 
           check_fixture \
-            tests/corpus/render-check/render-check-01.hwpx \
-            tests/corpus/render-check/render-check-01.pdf \
-            "[F01]" "[F25]" "[F49]"
+            tests/corpus/forms/converted/gianmun-byeolji-1ho.hwpx \
+            tests/corpus/forms/render/gianmun-byeolji-1ho.pdf \
+            "별지 제1호서식" "기안자" "결재권자"
 
           check_fixture \
-            tests/corpus/render-check/table-break-probe.hwpx \
-            tests/corpus/render-check/table-break-probe.pdf \
-            "[T01]" "[T11]" "T01 R01 C1" "T11 R01 C1"
+            tests/corpus/forms/converted/nrf-gyeolgwa-bogoseo-yangsik.hwpx \
+            tests/corpus/forms/render/nrf-gyeolgwa-bogoseo-yangsik.pdf \
+            "결과보고서 제출안내" "결과보고서 작성요령"
