@@ -105,6 +105,14 @@ def help_text() -> str:
     return "\n".join(lines) + "\n" + HELP_TAIL
 
 
+def _edit_ops_help() -> str:
+    parts = []
+    for name, spec in rt_toolset.OP_SPECS.items():
+        summary = spec.get("summary") or ""
+        parts.append(f"{name}({summary})" if summary else name)
+    return ", ".join(parts)
+
+
 #: Each verb's own --help: what it does, then two command lines to copy.
 VERB_HELP = {
     "open": ("쪽, 글꼴, 제목, 표, 채울 칸과 그 주소를 확인합니다.",
@@ -118,18 +126,7 @@ VERB_HELP = {
              ("rigorloom find 보고서.hwpx 예산",
               'rigorloom find 계약서.hwpx "제[0-9]+조" --regex')),
     "edit": ("초안을 고칩니다. 원본 파일은 save 전까지 그대로입니다.\n"
-             "작업: set, replace, insert_after, delete, table.set_cells, table.add_row, "
-             "table.delete_row, style, char_shape(글자 모양), para_shape(문단 모양), "
-             "numbering(개요·문단 번호, 글머리표), table.merge·table.split(셀 합치기·나누기), "
-             "table.add_col·table.delete_col(칸 넣기·지우기), table.size(셀 너비·높이), "
-             "page_setup(편집 용지·쪽 테두리·시작 쪽 번호), columns(다단), break(쪽·단·구역 나누기), "
-             "header(머리말·꼬리말), page_number(쪽 번호 매기기), "
-             "hide(감추기), new_number(새 번호로 시작), "
-             "table.cell_style(셀 테두리·배경·정렬·여백·제목 셀), table.style(제목 줄 반복, 쪽 경계에서 나눔), "
-             "table.formula(표 계산식), "
-             "style.create(스타일 추가: 이름, 바탕 스타일, 글자 모양, 문단 모양), "
-             "note(각주·미주), caption(표 캡션), "
-             "bookmark(책갈피), link(하이퍼링크), toc(차례 만들기), picture(그림 크기·위치·배치)",
+             "작업: " + _edit_ops_help(),
              ("""rigorloom edit 보고서.hwpx --op '{"op":"replace","at":"p3","find":"사본하여","with":"복사하여"}'""",
               """rigorloom edit 보고서.hwpx --op '{"op":"set","at":"p0","text":"2027년 업무계획"}' -o 보고서-수정.hwpx""")),
     "fill": ("양식의 빈칸을 채웁니다. 서명·날인·결재일 칸은 비워 두고 어떤 칸인지 알려 줍니다.",

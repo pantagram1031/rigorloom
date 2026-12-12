@@ -1715,3 +1715,122 @@ def test_installed_wheel_serves_guide_instructions_and_preview_without_pymupdf(
         proc.kill()
         raise
     assert proc.finish() == 0
+
+
+def test_mcp_edit_schema_and_guide_expose_insert_ops(env):
+    s = env.session()
+    s.handshake()
+    tools = s.call("tools/list")["result"]["tools"]
+    edit_tool = next(t for t in tools if t["name"] == "edit")
+    assert len(edit_tool["description"]) < 700
+    op_enum = edit_tool["inputSchema"]["properties"]["ops"]["items"]["properties"]["op"]["enum"]
+    for name in ("insert_table", "insert_picture", "insert_equation"):
+        assert name in op_enum
+    ops_guide = s.tool("guide", {"topic": "ops"})
+    assert ops_guide["isError"] is False
+    text = ops_guide["content"][0]["text"]
+    for name in ("insert_table", "insert_picture", "insert_equation"):
+        assert rt_toolset._op_signature(name) in text
+        assert rt_toolset.OP_EXAMPLES[name] in text
+    assert s.close() == 0
+
+
+def test_mcp_insert_picture_enforces_root_confinement_before_doc_edit(env, monkeypatch):
+    s = env.session()
+    s.handshake()
+    doc = env.doc()
+    opened = s.tool("open", {"path": str(doc)})
+    assert opened["isError"] is False
+    rev = opened["structuredContent"]["rev"]
+
+    outside_img = env.outside / "secret.png"
+    outside_img.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    called = []
+    monkeypatch.setattr(fake, "edit", lambda *a, **kw: called.append((a, kw)))
+
+    for bad_path, expected in (
+        ("https://example.com/a.png", "invalid_params"),
+        ("file:///etc/passwd", "invalid_params"),
+        (str(env.work / "does-not-exist.png"), "not_found"),
+        (str(outside_img), "outside_roots"),
+    ):
+        r = s.tool("edit", {"path": str(doc), "base": rev, "ops": [
+            {"op": "insert_picture", "at": "p1", "path": bad_path}]})
+        assert r["isError"] is True
+        assert r["structuredContent"]["error"]["code"] == expected, (bad_path, r)
+
+    link = env.work / "escape.png"
+    try:
+        os.symlink(outside_img, link)
+    except (OSError, NotImplementedError):
+        pass
+    else:
+        r = s.tool("edit", {"path": str(doc), "base": rev, "ops": [
+            {"op": "insert_picture", "at": "p1", "path": str(link)}]})
+        assert r["isError"] is True
+        assert r["structuredContent"]["error"]["code"] == "outside_roots"
+
+    assert called == []
+    assert s.close() == 0
+
+
+def test_mcp_insert_table_picture_equation_e2e_against_kit_api(tmp_path, monkeypatch):
+    import shutil
+    import struct
+    import zipfile
+    import zlib
+    engine_dir = os.environ.get("RIGORLOOM_HWP_ENGINE", "").strip()
+    if not engine_dir or not (Path(engine_dir) / "kit_api.py").is_file():
+        pytest.skip("RIGORLOOM_HWP_ENGINE not configured")
+    pytest.importorskip("fontTools")
+    import rt_doc as D
+
+    def make_png(dest: Path):
+        def chunk(tag, data):
+            return (struct.pack(">I", len(data)) + tag + data
+                    + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+        ihdr = struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0)
+        idat = zlib.compress(b"\x00\xff\x00\x00\x00\xff\x00")
+        dest.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+                         + chunk(b"IDAT", idat) + chunk(b"IEND", b""))
+
+    home = tmp_path / "home"
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setenv("RIGORLOOM_HOME", str(home))
+    monkeypatch.setattr(rt_tools, "load_doc", lambda: D)
+
+    doc = work / "before.hwpx"
+    shutil.copyfile(REPO / "examples" / "guard" / "before.hwpx", doc)
+    img = work / "fig.png"
+    make_png(img)
+
+    s = Session(allow=[work], home=home, cwd=work)
+    try:
+        s.handshake()
+        opened = s.tool("open", {"path": str(doc)})
+        assert opened["isError"] is False, opened
+        rev = opened["structuredContent"]["rev"]
+        for op in (
+            {"op": "insert_table", "at": "p0", "data": [["구분", "값"], ["항목", "42"]]},
+            {"op": "insert_picture", "at": "p0", "path": str(img), "width_mm": 25},
+            {"op": "insert_equation", "at": "p0", "latex": r"\frac{a}{b}"},
+        ):
+            r = s.tool("edit", {"path": str(doc), "base": rev, "ops": [op]})
+            assert r["isError"] is False, (op, r)
+            rev = r["structuredContent"]["rev"]
+        import rt_drafts
+        store = rt_drafts.DraftStore(home)
+        draft_path = store.input_for(store.ref(doc), use_draft=True).path
+        with zipfile.ZipFile(draft_path) as zf:
+            sec = zf.read("Contents/section0.xml").decode("utf-8")
+            assert "구분" in sec and "42" in sec
+            assert "<hp:pic " in sec
+            assert "<hp:equation " in sec
+            bins = [n for n in zf.namelist() if n.startswith("BinData/")]
+            assert any(zf.read(n) == img.read_bytes() for n in bins)
+        assert not any((home / "pictures").glob("*/*"))
+    finally:
+        assert s.close() == 0
+        D.close()

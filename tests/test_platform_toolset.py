@@ -1633,6 +1633,7 @@ def test_insert_after_refuses_a_table_it_would_write_as_text(env):
         {"op": "insert_after", "at": "p1",
          "markdown": "| 구분 | 결과 |\n| --- | --- |\n| 시료 | 42건 |"}]}), "invalid_params")
     assert e["message"].startswith("ops[0]: insert_after는 각 줄을 일반 문단으로 넣습니다.")
+    assert "insert_table" in e["hint"]
     # a line with a dash in it is not a table
     ok(call(env.ctx(), "edit", {"path": str(path), "base": rev, "ops": [
         {"op": "insert_after", "at": "p1", "markdown": "기간: 11. 3. - 11. 5."}]}))
@@ -1688,8 +1689,17 @@ def test_every_edit_op_is_named_and_its_fields_are_in_the_ops_topic(env, monkeyp
     for name, example in rt_toolset.OP_EXAMPLES.items():
         assert rt_toolset._op_signature(name) in text and example in text, name
         rt_toolset._check_ops([json.loads(example)])   # each example passes the op check
-    # Every op the document layer checks `expect` on takes it here too.
+    # Every op the document layer declares is exposed by the toolset and CLI help.
     doc = rt_tools.sibling("rt_doc")
+    assert set(rt_toolset.OP_FIELDS) == set(doc.OPS)
+    assert len(rt_toolset.OP_FIELDS) == 40
+    for name in ("insert_table", "insert_picture", "insert_equation"):
+        assert name in rt_toolset.OP_FIELDS
+        assert rt_toolset._op_signature(name) in text
+        assert rt_toolset.OP_EXAMPLES[name] in text
+    edit_help = rt_cli_product.VERB_HELP["edit"][0]
+    for name in doc.OPS:
+        assert name in edit_help, name
     for name in doc.EXPECT_OPS:
         assert "expect" in rt_toolset.OP_FIELDS[name][1], name
     rt_toolset._check_ops([{"op": "table.delete_row", "at": "t0/r2", "expect": "합계\t120"}])
@@ -1737,3 +1747,183 @@ def test_a_table_that_changed_shape_is_compared_whole():
     fidelity = rt_tools.sibling("rt_fidelity")
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1"], ["합계", "2"]]) is None
     assert rt_toolset._cell_changes(fidelity, "t0", [["금액", "1"]], [["금액", "1", "2"]]) is None
+
+
+def test_insert_equation_requires_exactly_one_of_latex_or_hwpeqn(env):
+    path = env.doc()
+    rev = ok(call(env.ctx(), "open", {"path": str(path)}))["rev"]
+    for bad_op in (
+        {"op": "insert_equation", "at": "p1"},
+        {"op": "insert_equation", "at": "p1", "latex": r"\frac{a}{b}", "hwpeqn": "{a}over{b}"},
+    ):
+        e = err(call(env.ctx(), "edit", {"path": str(path), "base": rev, "ops": [bad_op]}),
+                "invalid_params")
+        assert e["at"] == "ops[0]" and e["candidates"] == ["latex", "hwpeqn"]
+    rt_toolset._check_ops([{"op": "insert_equation", "at": "p1", "latex": "x^2"}])
+    rt_toolset._check_ops([{"op": "insert_equation", "at": "p1", "hwpeqn": "x^2"}])
+
+
+def test_edit_insert_picture_stages_verified_copy_and_cleans_up(env, monkeypatch):
+    path = env.doc()
+    rev = ok(call(env.ctx(), "open", {"path": str(path)}))["rev"]
+    img = env.work / "fig.png"
+    img_bytes = b"\x89PNG\r\n\x1a\nfake-bytes"
+    img.write_bytes(img_bytes)
+
+    seen = []
+    real_edit = fake.edit
+
+    def spy_edit(in_path, ops, *, base, out=None, in_place=False, preview=False,
+                 picture_base_dir=None):
+        staged_path = Path(ops[0]["path"])
+        base_dir = Path(picture_base_dir)
+        assert base_dir.is_dir()
+        assert staged_path.is_file()
+        assert staged_path.resolve().is_relative_to(base_dir.resolve())
+        assert staged_path.resolve() != img.resolve()
+        assert staged_path.read_bytes() == img_bytes
+        seen.append((staged_path, base_dir))
+        return real_edit(in_path, [{"op": "set", "at": "p1", "text": "staged"}],
+                         base=base, out=out, in_place=in_place, preview=preview)
+
+    monkeypatch.setattr(fake, "edit", spy_edit)
+    ok(call(env.ctx(), "edit", {"path": str(path), "base": rev, "ops": [
+        {"op": "insert_picture", "at": "p1", "path": "fig.png", "width_mm": 40}]}))
+    assert len(seen) == 1
+    assert not seen[0][0].exists() and not seen[0][1].exists()
+    assert not any((env.home / "pictures").glob("*/*"))
+
+    # Staging folder is also cleaned up when doc.edit fails.
+    rev2 = ok(call(env.ctx(), "open", {"path": str(path)}))["rev"]
+
+    def failing_edit(in_path, ops, *, base, out=None, in_place=False, preview=False,
+                     picture_base_dir=None):
+        seen.append((Path(ops[0]["path"]), Path(picture_base_dir)))
+        return {"ok": False, "error": {"code": "bad_input", "message": "boom", "retryable": False}}
+
+    monkeypatch.setattr(fake, "edit", failing_edit)
+    err(call(env.ctx(), "edit", {"path": str(path), "base": rev2, "ops": [
+        {"op": "insert_picture", "at": "p1", "path": str(img)}]}), "invalid_params")
+    assert len(seen) == 2
+    assert not seen[1][0].exists() and not seen[1][1].exists()
+
+
+def test_edit_insert_picture_rejects_unsafe_paths_before_doc_edit(env, tmp_path, monkeypatch):
+    import os
+    path = env.doc()
+    rev = ok(call(env.ctx(), "open", {"path": str(path)}))["rev"]
+    outside = tmp_path / "secret.png"
+    outside.write_bytes(b"\x89PNG\r\n\x1a\n")
+    subdir = env.work / "subdir"
+    subdir.mkdir()
+
+    called = []
+    monkeypatch.setattr(fake, "edit", lambda *a, **kw: called.append((a, kw)))
+
+    for bad_path, expected_code in (
+        ("https://example.com/pic.png", "invalid_params"),
+        ("file:///etc/passwd", "invalid_params"),
+        ("data:image/png;base64,AA==", "invalid_params"),
+        ("   ", "invalid_params"),
+        (str(env.work / "missing.png"), "not_found"),
+        (str(subdir), "invalid_params"),
+        (str(outside), "outside_roots"),
+    ):
+        err(call(env.ctx(), "edit", {"path": str(path), "base": rev, "ops": [
+            {"op": "insert_picture", "at": "p1", "path": bad_path}]}), expected_code)
+
+    link = env.work / "escape.png"
+    try:
+        os.symlink(outside, link)
+    except (OSError, NotImplementedError):
+        pass
+    else:
+        err(call(env.ctx(), "edit", {"path": str(path), "base": rev, "ops": [
+            {"op": "insert_picture", "at": "p1", "path": str(link)}]}), "outside_roots")
+
+    assert called == []
+
+
+def test_rt_doc_engine_apply_passes_base_dir_via_call_opt_and_falls_back(tmp_path, monkeypatch):
+    import rt_doc as D
+    D._NO_OPT.clear()
+    calls = []
+
+    class FakeEngine:
+        def call(self, fn, *args, **kw):
+            calls.append((fn, args, dict(kw)))
+            if fn == "edit" and "base_dir" in kw:
+                return {"ok": False, "error": {"code": "bad_input",
+                                               "message": "unknown option(s) base_dir"}}
+            return {"ok": True, "page_list": []}
+
+    eng = FakeEngine()
+    monkeypatch.setattr(D, "_ENGINE_KEY", "test-old-engine")
+    try:
+        r = D._call_opt(eng, "edit", ("in.hwpx", []), {"out": "out.hwpx"},
+                        {"base_dir": str(tmp_path)})
+        assert r["ok"] is True
+        assert calls[0][2]["base_dir"] == str(tmp_path)
+        assert "base_dir" not in calls[1][2]
+        assert ("test-old-engine", "edit", ("base_dir",)) in D._NO_OPT
+        # Subsequent call skips base_dir directly without retrying.
+        calls.clear()
+        r2 = D._call_opt(eng, "edit", ("in.hwpx", []), {"out": "out.hwpx"},
+                         {"base_dir": str(tmp_path)})
+        assert r2["ok"] is True and len(calls) == 1 and "base_dir" not in calls[0][2]
+    finally:
+        D._NO_OPT.clear()
+
+
+def test_edit_insert_table_picture_equation_e2e_against_kit_api(tmp_path):
+    import os
+    import shutil
+    import struct
+    import zipfile
+    import zlib
+    engine_dir = os.environ.get("RIGORLOOM_HWP_ENGINE", "").strip()
+    if not engine_dir or not (Path(engine_dir) / "kit_api.py").is_file():
+        pytest.skip("RIGORLOOM_HWP_ENGINE not configured")
+    pytest.importorskip("fontTools")
+    import rt_doc as D
+
+    def make_png(dest: Path):
+        def chunk(tag, data):
+            return (struct.pack(">I", len(data)) + tag + data
+                    + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+        ihdr = struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0)
+        idat = zlib.compress(b"\x00\xff\x00\x00\x00\xff\x00")
+        dest.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+                         + chunk(b"IDAT", idat) + chunk(b"IEND", b""))
+
+    work = tmp_path / "work"
+    work.mkdir()
+    home = tmp_path / "home"
+    doc = work / "before.hwpx"
+    shutil.copyfile(ROOT / "examples" / "guard" / "before.hwpx", doc)
+    img = work / "fig.png"
+    make_png(img)
+
+    ctx = Context(client="mcp:test", roots=Roots.of([work]), source="draft",
+                  _doc=D, _drafts=DraftStore(home))
+    try:
+        rev = ok(call(ctx, "open", {"path": str(doc)}))["rev"]
+        r1 = ok(call(ctx, "edit", {"path": str(doc), "base": rev, "ops": [
+            {"op": "insert_table", "at": "p0", "data": [["항목", "내용"], ["기간", "2026년"]]}]}))
+        r2 = ok(call(ctx, "edit", {"path": str(doc), "base": r1["rev"], "ops": [
+            {"op": "insert_picture", "at": "p0", "path": str(img), "width_mm": 30}]}))
+        r3 = ok(call(ctx, "edit", {"path": str(doc), "base": r2["rev"], "ops": [
+            {"op": "insert_equation", "at": "p0", "latex": r"\frac{a}{b}"}]}))
+        assert r3["rev"] != rev
+        ref = ctx.drafts.ref(doc)
+        draft_path = ctx.drafts.input_for(ref, use_draft=True).path
+        with zipfile.ZipFile(draft_path) as zf:
+            sec = zf.read("Contents/section0.xml").decode("utf-8")
+            assert "항목" in sec and "2026년" in sec
+            assert "<hp:pic " in sec
+            assert "<hp:equation " in sec
+            bins = [n for n in zf.namelist() if n.startswith("BinData/")]
+            assert any(zf.read(n) == img.read_bytes() for n in bins)
+        assert not any((home / "pictures").glob("*/*"))
+    finally:
+        D.close()

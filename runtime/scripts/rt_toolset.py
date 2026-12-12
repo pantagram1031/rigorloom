@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 try:  # installed as rigorloom_runtime
-    from . import rt_commit
+    from . import rt_commit, rt_doc
     from .rt_drafts import Input, Ref, is_virtual, rev_of, source_missing, summary
     from .rt_paths import (PathRefused, canonical, check_readable, mark_state, private_dir,
                            sha256_file)
@@ -38,6 +38,7 @@ try:  # installed as rigorloom_runtime
     from .rt_tools import Context, Tool, ToolError, doc_call, register, sibling
 except ImportError:  # a checkout, runtime/scripts on sys.path
     import rt_commit
+    import rt_doc
     from rt_drafts import Input, Ref, is_virtual, rev_of, source_missing, summary
     from rt_paths import (PathRefused, canonical, check_readable, mark_state, private_dir,
                           sha256_file)
@@ -899,260 +900,22 @@ register(Tool(
 # edit / fill (both stage into the draft)
 # ---------------------------------------------------------------------------
 
-#: op -> required keys (beyond "op"), optional keys. From doc-core-api.md.
+#: Authoritative op specs from rt_doc; all edit schema, validation, guide, and CLI help derive from this.
+OP_SPECS: dict[str, dict[str, Any]] = rt_doc.OP_SPECS
+#: A table shape op owns its table for the edit (rt_doc.TABLE_SHAPE_OPS).
+_OWNS_TABLE: str = rt_doc._OWNS_TABLE
+#: op -> required keys (beyond "op"), optional keys. Derived from rt_doc.OP_SPECS.
 OP_FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "set": (("at", "text"), ("expect",)),
-    "replace": (("find", "with"), ("at", "all", "expect")),
-    "insert_after": (("at", "markdown"), ("like",)),
-    "delete": (("at",), ("expect",)),
-    "table.set_cells": (("at", "grid"), ()),
-    "table.add_row": (("at", "after"), ("like",)),
-    "table.delete_row": (("at",), ("expect",)),
-    "fill": (("place", "text"), ("expect",)),
-    "style": (("at", "style"), ()),
-    "char_shape": (("at", "set"), ("expect",)),
-    "para_shape": (("at", "set"), ("expect",)),
-    "numbering": (("at", "set"), ("expect",)),
-    "table.merge": (("at", "to"), ()),
-    "table.split": (("at",), ("rows", "cols")),
-    "table.add_col": (("at",), ("after", "like")),
-    "table.delete_col": (("at",), ("col", "expect")),
-    "table.size": (("at",), ("width_mm", "height_mm", "col_widths_mm", "row_heights_mm")),
-    "page_setup": (("at", "set"), ()),
-    "columns": (("at", "set"), ("split",)),
-    "break": (("at", "kind"), ("expect",)),
-    "header": (("at", "text"), ("kind", "apply", "expect")),
-    "page_number": (("at",), ("pos", "format", "side_char")),
-    "table.cell_style": (("at", "set"), ("to",)),
-    "table.style": (("at", "set"), ()),
-    "style.create": (("name",), ("eng_name", "kind", "based_on", "char", "para")),
-    "note": (("at", "text"), ("kind", "after", "expect")),
-    "caption": (("at", "text"), ("side",)),
-    "bookmark": (("at", "name"), ("after",)),
-    "link": (("at", "phrase", "target"), ()),
-    "toc": (("at",), ("levels", "leader")),
-    "hide": (("at",), ("header", "footer", "page_num", "border", "fill", "master_page")),
-    "new_number": (("at", "kind", "num"), ()),
-    "picture": (("at", "set"), ("index",)),
-    "table.formula": (("at",), ("func", "from", "formula")),
-    "memo": (("at", "text"), ("on", "author", "expect")),
-    "insert_shape": (("at", "shape"), ("width_mm", "height_mm", "wrap", "vert_rel", "horz_rel", "x_mm", "y_mm",
-                                       "line_color", "fill_color", "text")),
-    "insert_chart": (("at", "type", "series"), ("categories", "title", "width_mm", "height_mm")),
+    name: (spec["required"], spec["optional"]) for name, spec in OP_SPECS.items()
 }
-
-
 #: One correct op of each kind, shown when an op is missing or misnames a field.
-OP_EXAMPLES = {
-    "set": '{"op":"set","at":"p1","text":"새 문장"}',
-    "replace": '{"op":"replace","at":"p1","find":"옛말","with":"새말"}',
-    "insert_after": '{"op":"insert_after","at":"p1","markdown":"덧붙일 문단"}',
-    "delete": '{"op":"delete","at":"p1"}',
-    "table.set_cells": '{"op":"table.set_cells","at":"t0/r1/c0","grid":[["값"]]}',
-    "table.add_row": '{"op":"table.add_row","at":"t0","after":2}',
-    "table.delete_row": '{"op":"table.delete_row","at":"t0/r2"}',
-    "fill": '{"op":"fill","place":"성명","text":"홍길동"}',
-    "style": '{"op":"style","at":"p1","style":"개요 1"}',
-    "char_shape": '{"op":"char_shape","at":"p1:0-6","set":{"bold":true,"size":12}}',
-    "para_shape": '{"op":"para_shape","at":"p1","set":{"align":"CENTER","after":6}}',
-    "numbering": '{"op":"numbering","at":"p1","set":{"kind":"outline","level":2}}',
-    "table.merge": '{"op":"table.merge","at":"t0/r1/c0","to":"t0/r2/c1"}',
-    "table.split": '{"op":"table.split","at":"t0/r1/c1","cols":2}',
-    "table.add_col": '{"op":"table.add_col","at":"t0","after":1}',
-    "table.delete_col": '{"op":"table.delete_col","at":"t0/r0/c2"}',
-    "table.size": '{"op":"table.size","at":"t0","col_widths_mm":[30,null,45]}',
-    "page_setup": '{"op":"page_setup","at":"p0","set":{"paper":"A4","margins":{"left":20,"right":20}}}',
-    "columns": '{"op":"columns","at":"p0","set":{"count":2,"gap_mm":8,"line":true}}',
-    "break": '{"op":"break","at":"p12","kind":"page"}',
-    "header": '{"op":"header","at":"p0","kind":"footer","text":"- {page} / {pages} -"}',
-    "page_number": '{"op":"page_number","at":"p0","pos":"BOTTOM_CENTER","format":"DIGIT"}',
-    "table.cell_style": '{"op":"table.cell_style","at":"t0/r0","set":{"fill":"#D9D9D9","header":true,'
-                        '"border":{"bottom":{"type":"DOUBLE_SLIM","width":0.5}}}}',
-    "table.style": '{"op":"table.style","at":"t0","set":{"repeat_header":true}}',
-    "style.create": '{"op":"style.create","name":"보고서 본문","based_on":"바탕글",'
-                    '"char":{"size":11,"bold":false},"para":{"align":"JUSTIFY","after":4}}',
-    "note": '{"op":"note","at":"p1","kind":"foot","after":"2026년","text":"각주 설명"}',
-    "caption": '{"op":"caption","at":"t0","side":"top","text":"연도별 예산 현황"}',
-    "bookmark": '{"op":"bookmark","at":"p1","after":"2026년","name":"시작"}',
-    "link": '{"op":"link","at":"p2","phrase":"메타데이터","target":"#시작"}',
-    "toc": '{"op":"toc","at":"p0","levels":2,"leader":"DASH"}',
-    "hide": '{"op":"hide","at":"p0","header":true,"page_num":true}',
-    "new_number": '{"op":"new_number","at":"p4","kind":"PAGE","num":1}',
-    "picture": '{"op":"picture","at":"p2","set":{"width_mm":60,"wrap":"SQUARE","x_mm":10}}',
-    "table.formula": '{"op":"table.formula","at":"t0/r0/c3","func":"SUM","from":"t0/r0/c0"}',
-    "memo": '{"op":"memo","at":"p1","on":"2026년","text":"일정 확인","author":"홍길동"}',
-    "insert_shape": '{"op":"insert_shape","at":"p2","shape":"textbox","width_mm":60,"height_mm":20,"text":"참고"}',
-    "insert_chart": '{"op":"insert_chart","at":"p3","type":"column","title":"측정 결과","categories":["1회","2회"],'
-                    '"series":[{"name":"A","values":[3,5]}]}',
-}
+OP_EXAMPLES: dict[str, str] = {name: spec["example"] for name, spec in OP_SPECS.items()}
 #: Field names people and agents reach for first, and the one each op uses.
 OP_ALIASES = {"old": "find", "from": "find", "search": "find", "new": "with",
               "to": "with", "replace": "with", "replacement": "with", "value": "text",
               "content": "text", "address": "at", "where": "at", "md": "markdown"}
-#: A table shape op owns its table for the edit (rt_doc.TABLE_SHAPE_OPS).
-_OWNS_TABLE = "; any other op on that table in the same edit is a conflict"
 #: What an op's fields mean where their names do not say: the `ops` guide topic.
-OP_NOTES = {
-    "set": "the new text of a paragraph, a range in one (p3:2-5) or a cell",
-    "replace": "`find` is plain text; without `all: true` it must match once, otherwise "
-               "ambiguous_match lists every match to pass as `at`",
-    "insert_after": "one plain paragraph per line; list markers and # are dropped and tables "
-                    "are refused; `like` copies another paragraph's style",
-    "delete": "removes a paragraph or a table, or empties a cell",
-    "table.set_cells": "`grid` is rows of cell texts written from the cell `at` names (from "
-                       "r0/c0 for a whole table); null leaves a cell as it is",
-    "table.add_row": "`after` is the row the new one goes under; `like` is the row whose look "
-                     "it copies, that row or the next",
-    "table.delete_row": "`at` is the row (t0/r2); `expect` is that row's text, its cells "
-                        "joined by a tab",
-    "fill": "`place` is a place id from open (the fill tool takes several at once); "
-            "`expect` is the value the place holds now",
-    "style": "`style` is a paragraph style name this document has",
-    "char_shape": "`at` is a paragraph, a range in one (p3:5-9), a cell, a row or a table; "
-                  "`set` holds only what changes; size is in pt, ratio (장평), spacing (자간), "
-                  "rel_size, offset and shadow_offset in %, char_border width in mm",
-    "para_shape": "`at` is a paragraph, a cell, a row or a table, never a range; `set` holds "
-                  "only what changes; lengths, tab positions and border offsets are in pt, "
-                  "border width in mm, and an indent below 0 is 내어쓰기",
-    "numbering": "`at` is a paragraph or a cell (all its paragraphs), never a range; `set` "
-                 "keys: kind (outline, number, bullet or none), level (1 to 7; outline "
-                 "defaults to 1), char (bullet: one character), start (number: 1 to 9999) "
-                 "or restart (number: true); style and numbering on one paragraph in one "
-                 "edit are a conflict",
-    "table.merge": "`at` is a cell and `to` the cell at the block's other corner; the top-left "
-                   "cell takes the block and the text of every merged cell" + _OWNS_TABLE,
-    "table.split": "`at` is a cell; `rows` and `cols` are 1 to 20, not both 1; a cell that "
-                   "spans several rows or columns splits along its grid lines, so the count "
-                   "must divide the span" + _OWNS_TABLE,
-    "table.add_col": "`after` is the column the new one goes after and `like` the column whose "
-                     "look it copies (default `after`), as in table.add_row; `at` a cell puts "
-                     "it after that cell's last column" + _OWNS_TABLE,
-    "table.delete_col": "`col`, or `at` a cell, names the column; `expect` is the column's "
-                        "cells joined by a newline" + _OWNS_TABLE,
-    "table.size": "millimetres, 1 to 1000: `width_mm` / `height_mm` for the column or row of "
-                  "the cell `at` names (`height_mm` also at a row); the `col_widths_mm` / "
-                  "`row_heights_mm` lists go on the table address only, null keeping one"
-                  + _OWNS_TABLE,
-    "page_setup": "`at` is a body paragraph; its section's 편집 용지 changes. `set` keys: "
-                  "paper (A3, A4, A5, B4, B5, LETTER, LEGAL) or width_mm / height_mm (50 to "
-                  "1000), landscape, margins {left, right, top, bottom, header, footer, gutter} "
-                  "in mm (0 to 500; left out keeps the value), gutter_type (LEFT_ONLY, "
-                  "LEFT_RIGHT, TOP_BOTTOM), start_page (시작 쪽 번호, 1 to 65535), "
-                  "border (쪽 테두리·배경: false to reset, or {type (NONE: background only), width, "
-                  "color, fill?: #RRGGBB or null, offset_mm?: [left, right, top, bottom] or one "
-                  "number in mm 0 to 500, apply?: BOTH|ODD|EVEN, text_border?: PAPER|CONTENT, "
-                  "header_inside?: bool, footer_inside?: bool}); margins must leave room on the "
-                  "page; one page_setup per section per edit, and none on the section of a "
-                  "section break",
-    "columns": "`at` is a body paragraph; without `split` the 다단 definition that governs it "
-               "changes (and with it every paragraph under it), and with `split: true` (다단 "
-               "설정 나누기) a new definition starts at `at` (not on a section's first paragraph "
-               "or one that already starts a column definition; no address changes). `set` keys: "
-               "count (1 to 255), gap_mm (0 to 100), widths_mm (단 너비 따로: `count` widths, "
-               "5 to 1000 mm each), gaps_mm (`count - 1` gaps, 0 to 100 mm each; requires "
-               "widths_mm, not with gap_mm, defaults to gap_mm or 0), line (구분선, bool), "
-               "kind (NEWSPAPER, BALANCED_NEWSPAPER, PARALLEL), layout (LEFT, RIGHT, MIRROR); "
-               "one columns per section per edit, and none on the section of a section break",
-    "break": "`at` is a body paragraph that starts a page, a column or a section (`kind` page, "
-             "column or section); `expect` is that paragraph's text. A section break goes in "
-             "the last section, not on its first paragraph, one per edit; any other op on a "
-             "paragraph it moves is a conflict; a text op and a page or column break on one "
-             "paragraph both apply",
-    "header": "`at` is a body paragraph; its section's own 머리말 (`kind` header, the default) "
-              "or 꼬리말 (footer) for `apply` BOTH (default), ODD or EVEN is replaced; `text` "
-              "up to 1000 characters, \\n starts a line, `{page}` and `{pages}` insert 쪽 번호 "
-              "and 전체 쪽수 (`{{` and `}}` for literal braces); `expect` is the replaced one's "
-              "text, with its page fields as `{page}` / `{pages}` (\"\" when the section has "
-              "none); one per section, kind and apply per edit",
-    "page_number": "`at` is a body paragraph; its section's 쪽 번호 is replaced: `pos` "
-                   "(BOTTOM_CENTER default, TOP_/BOTTOM_ LEFT/RIGHT/CENTER, OUTSIDE_/INSIDE_ "
-                   "TOP/BOTTOM, or NONE), `format` (번호 모양: DIGIT default, ROMAN_CAPITAL, "
-                   "CIRCLED_DIGIT, HANGUL_SYLLABLE, ...), `side_char` (`-` default, \"\" for "
-                   "none); one per section per edit",
-    "table.cell_style": "`at` is a cell, a row or a table, or a cell with `to` the block's other "
-                        "corner (the block grows to whole merged cells); `set`: border (one line "
-                        "{type, width, color} or \"none\" for every side, or {all, left, right, "
-                        "top, bottom}; width 0.1 to 5.0 mm, color #RRGGBB), fill (#RRGGBB or "
-                        "\"none\"), valign (TOP, CENTER, BOTTOM), margin_mm (0 to 50, one number "
-                        "or per side), header (제목 셀); a border also sets the neighbour's side "
-                        "across a shared edge; two on one table may not overlap or share a "
-                        "bordered edge",
-    "table.style": "`at` is a table; `set`: repeat_header (제목 줄 반복 for the rows of 제목 셀) and "
-                   "page_break (CELL, TABLE or NONE); one per table per edit; a row or shape op "
-                   "on the same table is a conflict",
-    "style.create": "no `at`: a new paragraph (`kind` para, default) or character (char) style for "
-                    "the whole document; `name` 1 to 64 characters, new to the document (as name, "
-                    "English name or id); `based_on` an existing style (default 바탕글); `char` the "
-                    "char_shape keys except markpen, `para` the para_shape keys (para styles only); "
-                    "a `style` op cannot apply it in the same edit",
-    "note": "`at` is a paragraph; inserts a 각주 (`kind` foot, default) or 미주 (end) with `text` "
-            "(1 to 2000 characters, \\n starts a line) after `after` (text occurring once in the "
-            "paragraph; default end of paragraph); `expect` is the paragraph's text; one per "
-            "paragraph per edit; notes do not shift paragraph numbering of the body; if the "
-            "document has no 각주 or 미주 style, one is added from its first style (body size, not "
-            "Hancom's smaller 각주 default) and reported in warnings",
-    "caption": "`at` is a table without a caption; attaches a 캡션 on `side` (bottom default, top, "
-               "left, right) with `text` (1 to 500 characters on one line, after Hancom's 표 N ); "
-               "one per table per edit; captions do not shift paragraph numbering of the body",
-    "bookmark": "`at` is a paragraph; inserts a point 책갈피 with `name` (1 to 64 characters, no "
-                "control characters, new to the document) at the end of the paragraph or right "
-                "after `after` (text occurring once in the paragraph); one per paragraph per edit; "
-                "bookmarks do not shift paragraph numbering of the body",
-    "link": "`at` is a paragraph; turns `phrase` (text occurring once in the paragraph) into a "
-            "하이퍼링크 to `target` (an http(s):// or mailto: URL, or `#name` of a bookmark in the "
-            "document or created by an earlier `bookmark` op in the same edit); one per paragraph "
-            "per edit; paragraph text and numbering do not change",
-    "toc": "`at` is a body paragraph; inserts Hancom's 제목 차례 after it for 개요 headings up to "
-           "`levels` (1 to 3, default 2) with tab `leader` (DASH default, DOT, SOLID, NONE); adds "
-           "top-level paragraphs so later body addresses shift in `remap`; one per edit, on a "
-           "document without a TABLEOFCONTENTS field; the page numbers come from rigorloom's "
-           "layout; 한글's 차례 새로 고침 updates them",
-    "hide": "`at` is a body paragraph; hides elements on the page that paragraph starts on "
-            "(`header`, `footer`, `page_num`, `border`, `fill`, `master_page`: booleans, at "
-            "least one true); refuses a paragraph that already has a pageHiding control; one "
-            "per paragraph per edit; no address changes",
-    "new_number": "`at` is a body paragraph; restarts numbering (`kind`: PAGE, FOOTNOTE, ENDNOTE, "
-                  "PICTURE, TABLE or EQUATION) at `num` (1 to 65535) from that paragraph; refuses "
-                  "a paragraph that already has a newNum control of that kind; one per paragraph "
-                  "per edit; no address changes",
-    "picture": "`at` is a body or cell paragraph that holds an `hp:pic` (never a range); `index` "
-               "picks which of the paragraph's own pictures in XML order (default 0; required when "
-               "the paragraph holds more than one); `set` keys: `width_mm`, `height_mm` (1 to 1000; "
-               "one alone keeps aspect ratio unless `keep_ratio` is false), `keep_ratio` (bool), "
-               "`inline` (true for 글자처럼 취급; refuses wrap and offsets), `wrap` (SQUARE, TIGHT, "
-               "THROUGH, TOP_AND_BOTTOM, BEHIND_TEXT, IN_FRONT_OF_TEXT; floats the picture), "
-               "`vert_rel` (PARA, PAGE, PAPER), `horz_rel` (COLUMN, PARA, PAGE, PAPER), `x_mm`, "
-               "`y_mm` (-1000 to 1000; vert_rel, horz_rel, x_mm and y_mm require the picture to be "
-               "floating after the op), `effect` (그림 효과: original, gray, black_white), `bright`, "
-               "`contrast` (밝기·대비, whole numbers -100 to 100); one `picture` op per picture per edit; no address changes",
-    "table.formula": "`at` is an empty target cell (no text or controls); give either `func` "
-                     "(SUM, AVG or PRODUCT) with `from` (the first cell of an unmerged block in "
-                     "the same row left of `at` or the same column above `at`, which writes the "
-                     "relative FORMULA field and the result text from each source cell's leading "
-                     "number, 0 when none) or `formula` (`=` followed by an expression up to 200 "
-                     "characters, which writes the FORMULA field without result text, as "
-                     "Hancom's own file has none); one per target cell per edit; no "
-                     "address changes",
-    "memo": "`at` is a non-empty body or cell paragraph; attaches a 메모 (`MEMO` field) with `text` "
-            "(1 to 1000 characters on one line) and optional `author` (up to 64 characters, no / \\ ; or control "
-            "characters, default \"\") to `on` (text occurring once in the paragraph; default the whole paragraph text), "
-            "refusing when the anchor overlaps an existing field in that paragraph; `expect` is the "
-            "paragraph's visible text; one per paragraph per edit; paragraph text and addresses do "
-            "not change",
-    "insert_shape": "`at` is a body paragraph (not a table cell); anchors a floating `shape` (rect, ellipse, "
-                    "line or textbox) at its start; `width_mm`, `height_mm` (1 to 1000), `wrap`, `vert_rel`, "
-                    "`horz_rel`, `x_mm`, `y_mm` as in `picture` (default SQUARE, PARA, COLUMN, 0); "
-                    "`line_color`, `fill_color` (#RRGGBB; no fill on a line); `text` (required for a textbox, 1 to 1000 "
-                    "characters, \\n starts a paragraph) can only be written at insert: the box's text has "
-                    "no address and read and find do not show it; one per paragraph per edit; no address "
-                    "changes",
-    "insert_chart": "a new paragraph after the body paragraph `at` (not a table cell) holding only an inline "
-                    "chart; `type` column, line, pie or scatter (no horizontal bar yet); `categories` (1 to 50 "
-                    "labels; not for scatter); `series` [{name, values}] (1 to 8; pie 1; values one number per "
-                    "category, no negatives in a pie; scatter: {name, x, values}); `title`; `width_mm`, "
-                    "`height_mm` (1 to 1000); .hwpx only (.hwp would lose it); the chart's data is not "
-                    "readable or editable afterwards; the preview shows a labelled box, not the chart",
-}
+OP_NOTES: dict[str, str] = {name: spec["note"] for name, spec in OP_SPECS.items()}
 #: Ops whose `set` keys the document layer defines: op -> the rt_doc table of them.
 OP_SET_KEYS = {"char_shape": "CHAR_SHAPE", "para_shape": "PARA_SHAPE"}
 #: The ops the edit description spells out: the text ops (P7 agents sent set,
@@ -1259,20 +1022,75 @@ def _check_ops(ops: list) -> None:
                             f"{where}: {kind} 작업에 쓸 수 없는 항목입니다('{extra[0]}').",
                             hint="예: " + OP_EXAMPLES[kind],
                             at=where, candidates=sorted(allowed - {"op"}))
+        if kind == "insert_equation":
+            has_latex = op.get("latex") is not None
+            has_hwpeqn = op.get("hwpeqn") is not None
+            if has_latex == has_hwpeqn:
+                raise ToolError("invalid_params",
+                                f"{where}: insert_equation 작업에는 'latex'와 'hwpeqn' 중 하나만 지정해야 합니다.",
+                                hint="예: " + OP_EXAMPLES["insert_equation"],
+                                at=where, candidates=["latex", "hwpeqn"])
         if kind == "insert_after" and _GFM_TABLE.search(str(op.get("markdown") or "")):
             # The layer adds one plain paragraph per line: a pipe table would
             # land in the document as its own pipes and dashes.
             raise ToolError("invalid_params",
                             f"{where}: insert_after는 각 줄을 일반 문단으로 넣습니다. 표는 만들 수 없습니다.",
-                            hint="new로 문서를 만들 때 마크다운 표를 넣으세요. 기존 표에는 table.add_row로 "
-                                 "행을 추가하거나 table.set_cells로 셀 값을 입력하세요.",
+                            hint="기존 문서에 새 표를 넣으려면 insert_table 작업을 사용하세요. "
+                                 "기존 표에는 table.add_row로 행을 추가하거나 table.set_cells로 셀 값을 입력하세요.",
                             at=f"{where}.markdown")
 
 
-def _stage(ctx: Context, ref: Ref, base: str | None, ops: list, kind: str) -> dict:
+def _gate_edit_pictures(ctx: Context, ref: Ref, ops: list) -> tuple[list, Path | None]:
+    """Check every insert_picture path against the roots and copy its bytes into a
+    private staging folder so the engine reads the exact verified bytes (TOCTOU-safe)."""
+    if not any(op.get("op") == "insert_picture" for op in ops):
+        return ops, None
+    base = ref.source.parent if ref.source is not None else None
+    staging: Path | None = None
+    rewritten: list[dict] = []
+    count = 0
+    try:
+        for index, op in enumerate(ops):
+            if op.get("op") != "insert_picture":
+                rewritten.append(op)
+                continue
+            where = f"ops[{index}].path"
+            raw = op.get("path")
+            if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
+                raise ToolError("invalid_params",
+                                f"{where}: 그림 파일 경로가 비어 있거나 올바르지 않습니다.",
+                                hint=_PICTURE_HINT, at=where)
+            if _is_address(raw.strip()):
+                raise ToolError("invalid_params",
+                                f"그림을 파일 경로 대신 주소로 지정했습니다({raw}).",
+                                hint="허용한 폴더에 그림을 내려받고 그 파일의 경로를 입력하세요.",
+                                at=where)
+            try:
+                path = (ctx.roots.check(raw, base=base) if ctx.roots is not None
+                        else canonical(raw, base=base))
+                check_readable(path)
+            except PathRefused as exc:
+                raise ToolError(exc.code, f"이 그림 경로는 사용할 수 없습니다({raw}).",
+                                hint=exc.hint or _PICTURE_HINT, at=exc.path) from exc
+            if staging is None:
+                staging = _picture_folder(ctx)
+            count += 1
+            copy, _ = _copy_picture(path, staging, count)
+            rewritten.append({**op, "path": str(copy)})
+    except BaseException:
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return rewritten, staging
+
+
+def _stage(ctx: Context, ref: Ref, base: str | None, ops: list, kind: str,
+           *, picture_base_dir: Path | None = None) -> dict:
     def apply(in_path: Path, in_rev: str, out_path: Path) -> dict:
-        return doc_call(ctx.doc.edit, str(in_path), ops, base=in_rev,
-                        out=str(out_path))
+        kw: dict[str, Any] = {"base": in_rev, "out": str(out_path)}
+        if picture_base_dir is not None:
+            kw["picture_base_dir"] = str(picture_base_dir)
+        return doc_call(ctx.doc.edit, str(in_path), ops, **kw)
     staged = ctx.drafts.stage(ref, base=base, ops=ops, author=ctx.client,
                               provenance=_provenance(ctx), apply=apply, kind=kind)
     cs = staged["changeset"]
@@ -1323,7 +1141,13 @@ def _run_edit(ctx: Context, args: dict) -> dict:
     # insert_after's markdown is text: the document layer embeds no picture
     # from it (rt_doc._md_lines), so there is no file to check and nothing to
     # rewrite. ![설명](경로) stays as the person or agent wrote it.
-    return _stage(ctx, ref, args["base"], ops, "edit")
+    gated_ops, picture_staging = _gate_edit_pictures(ctx, ref, ops)
+    try:
+        return _stage(ctx, ref, args["base"], gated_ops, "edit",
+                      picture_base_dir=picture_staging)
+    finally:
+        if picture_staging is not None:
+            shutil.rmtree(picture_staging, ignore_errors=True)
 
 
 def _refuse_person_seats(ctx: Context, ref: Ref, ops: list) -> None:
