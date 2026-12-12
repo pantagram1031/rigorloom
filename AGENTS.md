@@ -33,6 +33,23 @@ or generated reports to this repository. Before review, run
 (0 HARD findings; the sha256-pinned corpus allowlist at
 `tests/corpus/forms/manifest.json` is auto-detected).
 
+## Render corpus CI gate
+
+To run the blocking corpus scoreboard and feature-block regression gate locally
+(matches `ubuntu-latest` CI):
+
+```bash
+python engine/scripts/render_ci_gate.py --out /tmp/render-ci-gate
+```
+
+After an intentional renderer or layout improvement, refresh the committed floor
+thresholds in `tests/corpus/render-cert/floors.json` and commit the diff in the
+same PR:
+
+```bash
+python engine/scripts/render_ci_gate.py --update-floors
+```
+
 ## Local desktop native checks (Windows)
 
 To match `.github/workflows/desktop-native.yml` locally on Windows:
