@@ -206,24 +206,22 @@ jobs:
 
       - name: Install H2Orestart
         shell: bash
+        env:
+          H2ORESTART_DEB: libreoffice-h2orestart_0.7.2-1_all.deb
+          H2ORESTART_SHA256: 79da951027e294c72aa5e9aba4765536ad22b3b45244efab1bfd496ac11acd81
         run: |
           # Do NOT use the distro package: Ubuntu 24.04 ships
           # libreoffice-h2orestart 0.6.1, whose bundled build aborts the Java
           # HWPX import filter under LibreOffice 24.2 (LO then reports a generic
           # "Unspecified Application Error"). H2Orestart >= 0.7 fixes HWPX
-          # import, so install the newest build straight from the Debian pool.
-          # (The .deb keeps apt dependency resolution and the dpkg-based
-          # install guard in the render step working.)
+          # import, so install a pinned Debian 13 (trixie) stable .deb and
+          # verify its SHA-256 against Debian's signed Packages metadata before
+          # installing as root. (The .deb keeps apt dependency resolution and
+          # the dpkg-based install guard in the render step working.)
           pool=https://deb.debian.org/debian/pool/main/h/h2orestart
-          deb_name="$(curl -fsSL "$pool/" \
-            | grep -oE 'libreoffice-h2orestart_[^"/]+_all\.deb' \
-            | sort -Vu | tail -n 1 || true)"
-          if [[ -z "$deb_name" ]]; then
-            echo "::error::no libreoffice-h2orestart .deb found in the Debian pool" >&2
-            exit 1
-          fi
-          echo "Installing $deb_name"
-          curl -fsSL "$pool/$deb_name" -o "$RUNNER_TEMP/h2orestart.deb"
+          echo "Installing $H2ORESTART_DEB"
+          curl -fsSL --retry 3 "$pool/$H2ORESTART_DEB" -o "$RUNNER_TEMP/h2orestart.deb"
+          printf '%s  %s\n' "$H2ORESTART_SHA256" "$RUNNER_TEMP/h2orestart.deb" | sha256sum -c -
           sudo apt-get install -y "$RUNNER_TEMP/h2orestart.deb"
 
       - name: Warm up LibreOffice profile and extension registration
