@@ -93,6 +93,7 @@ except ImportError:  # run from a checkout with runtime/scripts on sys.path
     import rt_codes as _codes  # type: ignore
 
 ENGINE_ENV = "RIGORLOOM_HWP_ENGINE"
+CHILD_PYTHON_ENV = _codes.CHILD_PYTHON_ENV
 TIMEOUT_ENV = "RIGORLOOM_DOC_ENGINE_TIMEOUT"
 DEFAULT_TIMEOUT_S = 180.0
 ENGINE_API = 1          #: the kit_api envelope version this module speaks
@@ -484,6 +485,72 @@ def _publish_many(items, check=None):
 
 
 # ============================================================================ engine
+_FIND_ENGINE_CODE = (
+    "import importlib.util, json, os\n"
+    "from pathlib import Path\n"
+    "try:\n"
+    "    spec = importlib.util.find_spec('hwp_engine')\n"
+    "except (ImportError, ValueError):\n"
+    "    spec = None\n"
+    "if spec is None:\n"
+    "    print(json.dumps({'dir': None, 'why': 'engine_not_configured'}))\n"
+    "else:\n"
+    "    locs = list(spec.submodule_search_locations or []) + ("
+    "[str(Path(spec.origin).parent)] if spec.origin else [])\n"
+    "    found = next((os.path.abspath(loc) for loc in locs if (Path(loc) / 'kit_api.py').is_file()), None)\n"
+    "    print(json.dumps({'dir': found, 'why': None if found else 'engine_package_without_kit_api'}))\n"
+)
+
+
+def _child_python(env=None) -> str:
+    """Resolve the Python interpreter for engine children (RIGORLOOM_CHILD_PYTHON, else sys.executable)."""
+    env = os.environ if env is None else env
+    override = (env.get(CHILD_PYTHON_ENV) or "").strip()
+    return os.path.expanduser(override) if override else sys.executable
+
+
+def _is_same_python(candidate: str, env=None) -> bool:
+    """True when candidate refers to sys.executable without dereferencing venv symlinks."""
+    cand = candidate
+    if os.path.sep not in cand and (os.altsep is None or os.altsep not in cand):
+        path_val = (os.environ if env is None else env).get("PATH")
+        cand = shutil.which(cand, path=path_val) or cand
+    return os.path.normcase(os.path.abspath(cand)) == os.path.normcase(os.path.abspath(sys.executable))
+
+
+def _find_hwp_engine_in_python(python: str, env=None):
+    """Discover hwp_engine's kit_api.py directory inside a separate child Python interpreter."""
+    probe_env = dict(os.environ if env is None else env)
+    probe_env["PYTHONIOENCODING"] = "utf-8"
+    probe_env["PYTHONUTF8"] = "1"
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    try:
+        completed = subprocess.run(
+            [python, "-c", _FIND_ENGINE_CODE],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            env=probe_env,
+            timeout=15,
+            check=False,
+            creationflags=flags,
+        )
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None, "engine_not_configured"
+    if completed.returncode != 0:
+        return None, "engine_not_configured"
+    try:
+        payload = json.loads(completed.stdout.decode("utf-8", errors="replace"))
+    except ValueError:
+        return None, "engine_not_configured"
+    if not isinstance(payload, dict):
+        return None, "engine_not_configured"
+    found = payload.get("dir")
+    if isinstance(found, str) and (Path(found) / "kit_api.py").is_file():
+        return Path(os.path.abspath(found)), None
+    why = payload.get("why")
+    return None, why if isinstance(why, str) and why else "engine_not_configured"
+
+
 def _engine_dir(env=None):
     """(absolute engine folder, None) or (None, why). A relative RIGORLOOM_HWP_ENGINE is taken from the current
     folder once, here, so the worker's own working directory cannot change what it means."""
@@ -492,6 +559,9 @@ def _engine_dir(env=None):
     if raw:
         d = Path(os.path.abspath(os.path.expanduser(raw)))
         return (d, None) if (d / "kit_api.py").is_file() else (None, "engine_path_missing")
+    py = _child_python(env)
+    if not _is_same_python(py, env):
+        return _find_hwp_engine_in_python(py, env)
     try:
         spec = importlib.util.find_spec("hwp_engine")
     except (ImportError, ValueError):
@@ -519,12 +589,14 @@ class _Worker:
     A writer thread feeds stdin so a worker that stops reading can never block a caller past its deadline; a
     reader thread hands answers to their waiting callers by id and wakes every caller when the pipe closes."""
 
-    def __init__(self, kit_dir: Path):
+    def __init__(self, kit_dir: Path, python: str | None = None):
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"       # the worker reads sys.stdin with its default encoding
         env["PYTHONUTF8"] = "1"
+        exe = os.path.expanduser(python.strip()) if isinstance(python, str) and python.strip() else _child_python(env)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0   # no console flash
-        self.proc = subprocess.Popen([sys.executable, str(kit_dir / "kit_api.py"), "serve", "--threads", "4"],
+        self.python = exe
+        self.proc = subprocess.Popen([exe, str(kit_dir / "kit_api.py"), "serve", "--threads", "4"],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=str(kit_dir), env=env,
                                      creationflags=flags)
         self.ids = itertools.count(1)
@@ -657,8 +729,10 @@ class _Engine:
     the request and waiting for the answer. A failure retires only the generation that failed, so a late failure
     of an old worker never stops a newer one. Failed starts back off (0.5 s, doubling, at most 30 s)."""
 
-    def __init__(self, kit_dir: Path):
+    def __init__(self, kit_dir: Path, python: str | None = None):
         self.dir = Path(os.path.abspath(kit_dir))
+        self.python = (os.path.expanduser(python.strip())
+                       if isinstance(python, str) and python.strip() else _child_python())
         self.lock = threading.Lock()
         self.start_lock = threading.Lock()
         self.worker = None
@@ -688,7 +762,7 @@ class _Engine:
                 raise _Transport("the engine worker failed to start a moment ago; retry shortly")
             w = None
             try:
-                w = _Worker(self.dir)
+                w = _Worker(self.dir, python=self.python)
                 with self.lock:
                     self.worker = w
                 w.handshake(deadline)
@@ -745,12 +819,13 @@ def _engine():
     """The process's engine, or None when none is configured."""
     global _ENGINE, _ENGINE_KEY
     d, _why = _engine_dir()
-    key = str(d) if d else None
+    py = _child_python()
+    key = (str(d), py) if d else None
     old = None
     with _ENGINE_LOCK:
         if key != _ENGINE_KEY:
             old = _ENGINE
-            _ENGINE = _Engine(d) if d else None
+            _ENGINE = _Engine(d, python=py) if d else None
             _ENGINE_KEY = key
         e = _ENGINE
     if old is not None:

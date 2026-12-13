@@ -170,6 +170,7 @@ def test_doctor_no_engine_root_contract():
         "child_python",
         "wheel_builder",
         "engine",
+        "hwp_engine",
     ]
     assert by_id["runtime_python"]["state"] == "pass"
     assert by_id["child_python"]["state"] == "pass"
@@ -182,6 +183,9 @@ def test_doctor_no_engine_root_contract():
             "message": "No --engine-root was configured; installed-engine checks were not run.",
         },
     }
+    assert by_id["hwp_engine"]["required"] is False
+    assert by_id["hwp_engine"]["state"] == "unavailable"
+    assert by_id["hwp_engine"]["reason"]["code"] == "hwp_engine_not_configured"
 
 
 def test_capabilities_contract(tmp_path: Path):
