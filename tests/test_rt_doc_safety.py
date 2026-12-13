@@ -982,3 +982,108 @@ def test_windows_a_file_open_without_delete_sharing_is_locked(no_engine, tmp_pat
     finally:
         k32.CloseHandle(h)
     assert e["code"] == "locked" and e["retryable"] is True
+
+
+def test_worker_honors_child_python_env_and_fallback(tmp_path, monkeypatch):
+    seen = []
+
+    def fake_popen(argv, **kwargs):
+        seen.append(list(argv))
+        raise OSError("stop here")
+
+    custom_py = str(tmp_path / "venv" / "bin" / "python")
+    monkeypatch.setenv(D.CHILD_PYTHON_ENV, custom_py)
+    with patch.object(D.subprocess, "Popen", side_effect=fake_popen):
+        with pytest.raises(OSError):
+            D._Worker(tmp_path)
+    assert seen[-1][0] == custom_py
+    assert seen[-1][1:] == [str(tmp_path / "kit_api.py"), "serve", "--threads", "4"]
+
+    monkeypatch.setenv(D.CHILD_PYTHON_ENV, "   ")
+    with patch.object(D.subprocess, "Popen", side_effect=fake_popen):
+        with pytest.raises(OSError):
+            D._Worker(tmp_path)
+    assert seen[-1][0] == sys.executable
+
+
+def test_engine_cache_restarts_worker_when_child_python_changes(tmp_path, monkeypatch):
+    import venv
+
+    venv_dir = tmp_path / "child-venv"
+    venv.create(venv_dir, symlinks=(os.name != "nt"), with_pip=False)
+    venv_python = (
+        venv_dir / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else venv_dir / "bin" / "python"
+    )
+    stub_body = (
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    r = json.loads(line)\n"
+        "    if r['fn'] == 'ping':\n"
+        "        out = {'id': r['id'], 'api': 1, 'ok': True, 'prefix': sys.prefix}\n"
+        "    elif r['fn'] == 'who':\n"
+        "        out = {'id': r['id'], 'api': 1, 'ok': True, 'prefix': sys.prefix}\n"
+        "    else:\n"
+        "        out = {'id': r['id'], 'api': 1, 'ok': False, 'error': {'code': 'unsupported', 'message': 'no'}}\n"
+        "    print(json.dumps(out), flush=True)\n"
+    )
+    d = _stub(tmp_path, stub_body, "engine-py")
+    monkeypatch.setenv(D.ENGINE_ENV, str(d))
+    monkeypatch.delenv(D.CHILD_PYTHON_ENV, raising=False)
+    D.close()
+    try:
+        e1 = D._engine()
+        assert e1 is not None
+        assert e1.python == sys.executable
+        r1 = e1.call("who")
+        assert r1["ok"] and Path(r1["prefix"]).resolve() == Path(sys.prefix).resolve()
+
+        monkeypatch.setenv(D.CHILD_PYTHON_ENV, str(venv_python))
+        e2 = D._engine()
+        assert e2 is not None and e2 is not e1
+        assert e2.python == str(venv_python)
+        assert e1.worker is None
+        r2 = e2.call("who")
+        assert r2["ok"] and Path(r2["prefix"]).resolve() == venv_dir.resolve()
+    finally:
+        D.close()
+
+
+def test_engine_dir_discovers_hwp_engine_in_child_python_venv(tmp_path, monkeypatch):
+    import venv
+
+    venv_dir = tmp_path / "engine-venv"
+    venv.create(venv_dir, symlinks=(os.name != "nt"), with_pip=False)
+    venv_python = (
+        venv_dir / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else venv_dir / "bin" / "python"
+    )
+    site_dir = Path(
+        subprocess.check_output(
+            [str(venv_python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+            text=True,
+        ).strip()
+    )
+    pkg_dir = site_dir / "hwp_engine"
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_dir / "kit_api.py").write_text("# stub kit_api\n", encoding="utf-8")
+
+    # Without RIGORLOOM_HWP_ENGINE, child Python venv discovers hwp_engine.
+    found, why = D._engine_dir({D.CHILD_PYTHON_ENV: str(venv_python)})
+    assert why is None
+    assert found is not None and found.resolve() == pkg_dir.resolve()
+
+    # RIGORLOOM_HWP_ENGINE takes precedence over child Python's hwp_engine package.
+    override_dir = tmp_path / "override-engine"
+    override_dir.mkdir()
+    (override_dir / "kit_api.py").write_text("# override\n", encoding="utf-8")
+    found_override, why_override = D._engine_dir({
+        D.ENGINE_ENV: str(override_dir),
+        D.CHILD_PYTHON_ENV: str(venv_python),
+    })
+    assert why_override is None
+    assert found_override == Path(os.path.abspath(str(override_dir)))
+

@@ -342,3 +342,260 @@ def test_doctor_spawns_only_python_facts_and_installed_probe(tmp_path):
         "render_probe", "win32com",
     ):
         assert forbidden not in flattened
+
+
+def _make_venv_python(venv_dir: Path) -> Path:
+    import venv
+
+    venv.create(venv_dir, symlinks=(os.name != "nt"), with_pip=False)
+    return (
+        venv_dir / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else venv_dir / "bin" / "python"
+    )
+
+
+def _site_packages_dir(venv_dir: Path, venv_python: Path) -> Path:
+    out = subprocess.check_output(
+        [str(venv_python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+        text=True,
+    ).strip()
+    return Path(out)
+
+
+def _sample_hwp_engine_doctor_payload(*, ready: bool = True) -> dict:
+    return {
+        "schema": doctor.HWP_ENGINE_DOCTOR_SCHEMA,
+        "ready": ready,
+        "checks": [
+            {
+                "id": "hancom_fonts",
+                "required": True,
+                "state": "pass" if ready else "unavailable",
+                "facts": {"faces": {"함초롬바탕": "installed" if ready else "missing"}},
+                **(
+                    {}
+                    if ready
+                    else {
+                        "reason": {"code": "hancom_fonts_missing", "message": "Missing Hancom font."},
+                        "remediation": {
+                            "summary": "Install Hancom fonts or set HNC_FONT_DIRS.",
+                            "commands": ["fc-cache -f"],
+                            "env": {"HNC_FONT_DIRS": "/path/to/fonts"},
+                        },
+                    }
+                ),
+            },
+            {
+                "id": "pypdfium2",
+                "required": False,
+                "state": "pass",
+                "facts": {"available": True, "version": "4.30.0"},
+            },
+            {
+                "id": "python_docx",
+                "required": False,
+                "state": "unavailable",
+                "facts": {"available": False},
+                "remediation": {
+                    "summary": "Install python-docx for .docx conversion.",
+                    "commands": ['pip install "hwp-engine[docx]"'],
+                },
+            },
+            {
+                "id": "eqn",
+                "required": False,
+                "state": "pass",
+                "facts": {"available": True},
+            },
+            {
+                "id": "node_rhwp",
+                "required": False,
+                "state": "unavailable",
+                "facts": {"available": False},
+            },
+            {
+                "id": "pdftoppm",
+                "required": False,
+                "state": "unavailable",
+                "facts": {"available": False},
+            },
+            {
+                "id": "rust_backend",
+                "required": False,
+                "state": "pass",
+                "facts": {"module": True, "binary": False, "available": True},
+            },
+        ],
+    }
+
+
+def test_hwp_engine_unconfigured_is_optional_unavailable():
+    env = dict(os.environ)
+    env.pop(doctor.HWP_ENGINE_ENV, None)
+    env.pop(doctor.CHILD_PYTHON_ENV, None)
+    result, code = doctor.run_doctor(environ=env)
+
+    assert code == 0
+    assert result["schema"] == doctor.DOCTOR_SCHEMA
+    assert result["requiredPassed"] is True
+    row = next(item for item in result["checks"] if item["id"] == "hwp_engine")
+    assert row["required"] is False
+    assert row["state"] == "unavailable"
+    assert row["reason"]["code"] == "hwp_engine_not_configured"
+    assert doctor.HWP_ENGINE_ENV in row["facts"]["setupHint"]
+
+
+def test_hwp_engine_delegates_to_kit_api_doctor_and_forwards_env(tmp_path):
+    engine_dir = tmp_path / "hwp-engine"
+    engine_dir.mkdir()
+    observed_env_file = tmp_path / "observed-env.json"
+    payload = _sample_hwp_engine_doctor_payload(ready=False)
+    (engine_dir / "kit_api.py").write_text(
+        "import json, os, sys\n"
+        f"assert sys.argv[1:] == ['doctor', '--json'], sys.argv\n"
+        f"open({str(observed_env_file)!r}, 'w', encoding='utf-8').write("
+        "json.dumps(dict(os.environ)))\n"
+        f"print(json.dumps({payload!r}, ensure_ascii=False))\n",
+        encoding="utf-8",
+    )
+
+    forwarded = {
+        "RIGORLOOM_HWP_ENGINE": str(engine_dir),
+        "HNC_FONT_DIRS": str(tmp_path / "fonts"),
+        "HNC_SYSTEM_FALLBACK": "1",
+        "HNC_EQN_PATH": str(tmp_path / "eqn.py"),
+        "HNC_RS_BIN": str(tmp_path / "hnc"),
+        "HNC_RS_PATH": str(tmp_path / "hnc_rs.so"),
+        "KIT_BACKEND": "rust",
+        "KIT_BACKEND_STRICT": "1",
+    }
+    env = dict(os.environ)
+    env.update(forwarded)
+    env["UNRELATED_SECRET_SHOULD_NOT_LEAK"] = "nope"
+
+    result, code = doctor.run_doctor(environ=env)
+
+    assert code == 0
+    assert result["requiredPassed"] is True
+    row = next(item for item in result["checks"] if item["id"] == "hwp_engine")
+    assert row["required"] is False
+    assert row["state"] == "unavailable"
+    assert row["facts"]["doctorSchema"] == doctor.HWP_ENGINE_DOCTOR_SCHEMA
+    assert row["facts"]["ready"] is False
+    for check_id in doctor.HWP_ENGINE_SUMMARY_CHECKS:
+        assert check_id in row["facts"]["checks"]
+    assert row["facts"]["checks"]["pypdfium2"]["state"] == "pass"
+    assert row["facts"]["checks"]["rust_backend"]["facts"]["module"] is True
+    rem_checks = {item["check"] for item in row["facts"]["remediation"]}
+    assert {"hancom_fonts", "python_docx"}.issubset(rem_checks)
+
+    child_seen = json.loads(observed_env_file.read_text(encoding="utf-8"))
+    for key, expected in forwarded.items():
+        assert child_seen.get(key) == expected
+    assert "UNRELATED_SECRET_SHOULD_NOT_LEAK" not in child_seen
+
+
+def test_hwp_engine_honors_child_python_and_discovers_installed_package(tmp_path):
+    venv_dir = tmp_path / "child-venv"
+    venv_python = _make_venv_python(venv_dir)
+    site_dir = _site_packages_dir(venv_dir, venv_python)
+    pkg_dir = site_dir / "hwp_engine"
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+
+    payload = _sample_hwp_engine_doctor_payload(ready=True)
+    (pkg_dir / "kit_api.py").write_text(
+        "import json, sys\n"
+        f"payload = {payload!r}\n"
+        "payload['checks'].append({'id': 'interp', 'required': False, 'state': 'pass', "
+        "'facts': {'prefix': sys.prefix, 'executable': sys.executable}})\n"
+        "print(json.dumps(payload, ensure_ascii=False))\n",
+        encoding="utf-8",
+    )
+
+    env = dict(os.environ)
+    env.pop(doctor.HWP_ENGINE_ENV, None)
+    env[doctor.CHILD_PYTHON_ENV] = str(venv_python)
+
+    result, code = doctor.run_doctor(environ=env)
+
+    assert code == 0
+    assert result["requiredPassed"] is True
+    row = next(item for item in result["checks"] if item["id"] == "hwp_engine")
+    assert row["required"] is False
+    assert row["state"] == "pass"
+    assert row["facts"]["source"] == "package"
+    assert row["facts"]["ready"] is True
+    assert Path(row["facts"]["python"]) == Path(os.path.abspath(str(venv_python)))
+    interp_facts = row["facts"]["checks"]["interp"]["facts"]
+    assert Path(interp_facts["prefix"]).resolve() == venv_dir.resolve()
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_code"),
+    [
+        ("timeout", "hwp_engine_doctor_timeout"),
+        ("nonzero", "hwp_engine_doctor_nonzero"),
+        ("invalid_json", "hwp_engine_doctor_output_invalid"),
+        ("wrong_schema", "hwp_engine_doctor_output_invalid"),
+    ],
+)
+def test_hwp_engine_doctor_failures_are_bounded_and_non_fatal(tmp_path, mode, expected_code):
+    engine_dir = tmp_path / "hwp-engine"
+    engine_dir.mkdir()
+    kit_api = engine_dir / "kit_api.py"
+    if mode == "nonzero":
+        kit_api.write_text(
+            "import sys; sys.stderr.write('E' * 3000); raise SystemExit(2)\n",
+            encoding="utf-8",
+        )
+    elif mode == "invalid_json":
+        kit_api.write_text("print('not-json' * 300)\n", encoding="utf-8")
+    elif mode == "wrong_schema":
+        kit_api.write_text("import json; print(json.dumps({'schema': 'other/v0'}))\n", encoding="utf-8")
+    else:
+        kit_api.write_text("print('{}')\n", encoding="utf-8")
+
+    env = dict(os.environ)
+    env[doctor.HWP_ENGINE_ENV] = str(engine_dir)
+    env.pop(doctor.CHILD_PYTHON_ENV, None)
+
+    if mode == "timeout":
+        real_run = subprocess.run
+
+        def fake_run(argv, **kwargs):
+            if len(argv) > 1 and Path(argv[1]).name == "kit_api.py":
+                raise subprocess.TimeoutExpired(argv, kwargs.get("timeout", 30))
+            return real_run(argv, **kwargs)
+
+        with patch("doctor.subprocess.run", side_effect=fake_run):
+            result, code = doctor.run_doctor(environ=env)
+    else:
+        result, code = doctor.run_doctor(environ=env)
+
+    assert code == 0
+    assert result["requiredPassed"] is True
+    row = next(item for item in result["checks"] if item["id"] == "hwp_engine")
+    assert row["required"] is False
+    assert row["state"] == "fail"
+    assert row["reason"]["code"] == expected_code
+    assert len(row["reason"]["message"]) <= doctor.MAX_DIAGNOSTIC_CHARS + 128
+
+
+def test_hwp_engine_missing_kit_api_reports_optional_fail(tmp_path):
+    empty_dir = tmp_path / "empty-engine"
+    empty_dir.mkdir()
+    env = dict(os.environ)
+    env[doctor.HWP_ENGINE_ENV] = str(empty_dir)
+    env.pop(doctor.CHILD_PYTHON_ENV, None)
+
+    result, code = doctor.run_doctor(environ=env)
+
+    assert code == 0
+    assert result["requiredPassed"] is True
+    row = next(item for item in result["checks"] if item["id"] == "hwp_engine")
+    assert row["required"] is False
+    assert row["state"] == "fail"
+    assert row["reason"]["code"] == "hwp_engine_path_missing"
+
