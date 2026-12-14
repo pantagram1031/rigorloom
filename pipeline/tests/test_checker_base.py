@@ -321,6 +321,16 @@ def test_own_top_level_texts_and_iter_hwpx_sections(tmp_path, monkeypatch):
     ]
     assert len(scan_calls) == before + 1
 
+    # Windows-style backslash zip member names are normalized consistently
+    win_hwpx = tmp_path / "win_paths.hwpx"
+    with zipfile.ZipFile(win_hwpx, "w") as archive:
+        archive.writestr("Contents\\header.xml", "<header win='1'/>")
+        archive.writestr("Contents\\section0.xml", xml)
+    win_sections = list(checker_base.iter_hwpx_sections(win_hwpx, unescape=True))
+    assert len(win_sections) == 1
+    assert win_sections[0]["header_xml"] == "<header win='1'/>"
+    assert win_sections[0]["paragraphs"] == ["Top & Title", "After > Table"]
+
 
 def test_preflight_hwpx_artifact_covers_all_gates(tmp_path):
     modes = ("auto", "blank", "draft", "final")

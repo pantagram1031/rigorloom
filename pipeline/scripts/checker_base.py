@@ -381,8 +381,12 @@ def iter_hwpx_sections(
     with zipfile.ZipFile(path) as archive:
         names = sorted(archive.namelist())
         header_xml = ""
-        if _HEADER_MEMBER in names:
-            header_xml = archive.read(_HEADER_MEMBER).decode(
+        header_member = next(
+            (name for name in names if name.replace("\\", "/") == _HEADER_MEMBER),
+            None,
+        )
+        if header_member is not None:
+            header_xml = archive.read(header_member).decode(
                 "utf-8", errors="replace"
             )
         for name in names:
