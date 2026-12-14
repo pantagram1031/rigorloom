@@ -270,7 +270,7 @@ def test_the_rules_map_is_the_shared_implementation(module):
     checker_base.rule_states rather than carrying its own copy."""
     source = (ROOT / "modules" / module / "scripts"
               / f"check_{module}.py").read_text(encoding="utf-8")
-    assert "rule_states" in source
+    assert "rule_states" in source or "build_form_verdict" in source
     assert 'RULE_STATES = ("hard"' not in source, (
         f"check_{module} re-declares the state vocabulary instead of importing it")
 

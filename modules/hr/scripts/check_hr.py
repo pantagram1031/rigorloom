@@ -63,8 +63,6 @@ silently passed.
 from __future__ import annotations
 
 import argparse
-import html
-import json
 import re
 import sys
 import zipfile
@@ -80,17 +78,24 @@ for _dir in (CORE_SCRIPTS_DIR, ENGINE_SCRIPTS_DIR, SCRIPTS_DIR):
         sys.path.insert(0, str(_dir))
 
 from checker_base import (  # noqa: E402
-    _utf8_stdio,
+    add_common_form_args,
+    build_form_verdict,
     cli_main,
+    contains_term as _contains,
+    declared_values,
+    dedupe_items as _dedupe,
     exit_code,
+    extract_terms as _terms,
+    iter_hwpx_sections,
+    load_json_object,
+    load_scalar_fill_map,
+    make_finding as _finding,
+    normalize_ws as _normalize,
+    preflight_hwpx_artifact,
     resolve_state,
+    squeeze_ws as _squeeze,
     usage_error,
-    rule_states,
-    verdict_skeleton,
 )
-import check_residue  # noqa: E402  (core: render-critical XML validation)
-import form_inspect  # noqa: E402  (core engine: paragraph/cell scanners)
-from hwpx_tables import scan_tables  # noqa: E402
 
 CHECKER = "check_hr"
 
@@ -129,10 +134,6 @@ SQUEEZED_REGEX_KEYS = (
 )
 REGEX_KEYS = RAW_REGEX_KEYS + SQUEEZED_REGEX_KEYS
 
-_WS_RE = re.compile(r"\s+")
-_SECTION_MEMBER_RE = re.compile(r"^Contents/section\d*\.xml$", re.IGNORECASE)
-
-
 class HrError(Exception):
     """Usage-level refusal (exit 2)."""
 
@@ -141,15 +142,7 @@ class HrError(Exception):
 # vocabulary
 # --------------------------------------------------------------------------- #
 def _load_json(path: Path, label: str) -> dict:
-    try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise HrError(f"{label} not found: {path}")
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise HrError(f"{label} unreadable: {exc}")
-    if not isinstance(payload, dict):
-        raise HrError(f"{label} must be a JSON object: {path}")
-    return payload
+    return load_json_object(path, label, error_cls=HrError)
 
 
 def load_vocabulary(path: Path | str | None = None) -> dict:
@@ -206,35 +199,7 @@ def load_fill_map(path: Path | str | None) -> dict | None:
     they are what makes an identity or account number "declared" rather than
     "invented".
     """
-    if path is None:
-        return None
-    payload, error = check_residue.load_fill_map(Path(path))
-    if error:
-        raise HrError(error)
-    for key, value in payload.items():
-        if not isinstance(key, str) or not isinstance(value, (str, int, float)):
-            raise HrError(
-                "fill map must map strings to scalar values "
-                f"(offending key {key!r})")
-    return payload
-
-
-def declared_values(fill_map: dict | None) -> list[str]:
-    if not fill_map:
-        return []
-    return [str(value) for value in fill_map.values() if str(value).strip()]
-
-
-def _terms(vocabulary: dict, section: str, key: str) -> list[str]:
-    spec = vocabulary["sections"].get(section) or {}
-    value = spec.get(key) or []
-    if isinstance(value, str):
-        value = [value]
-    return [item for item in value if isinstance(item, str) and item.strip()]
-
-
-def _dedupe(items) -> list[str]:
-    return list(dict.fromkeys(item for item in items if item))
+    return load_scalar_fill_map(path, error_cls=HrError)
 
 
 def version_names(vocabulary: dict) -> list[str]:
@@ -252,19 +217,6 @@ def _markers(vocabulary: dict, version: str) -> list[str]:
 # --------------------------------------------------------------------------- #
 # whitespace handling — two domains, and the difference is the point
 # --------------------------------------------------------------------------- #
-def _normalize(text: str) -> str:
-    return _WS_RE.sub(" ", text or "").strip()
-
-
-def _squeeze(text: str) -> str:
-    """Drop every whitespace character (term-matching domain)."""
-    return _WS_RE.sub("", text or "")
-
-
-def _contains(text: str, term: str) -> bool:
-    return bool(term) and _squeeze(term) in _squeeze(text)
-
-
 def _findall_sq(pattern: str, text: str) -> list[str]:
     return re.findall(pattern, _squeeze(text))
 
@@ -301,51 +253,23 @@ def document_model(path: Path) -> dict:
     """
     paragraphs: list[str] = []
     cells: list[dict] = []
-    with zipfile.ZipFile(path) as archive:
-        index = 0
-        for name in sorted(archive.namelist()):
-            if not _SECTION_MEMBER_RE.match(name.replace("\\", "/")):
-                continue
-            xml = archive.read(name).decode("utf-8", errors="replace")
-            scanned = scan_tables(xml)
-            for table in scanned:
-                for cell in table["cells"]:
-                    body = form_inspect._own_cell_body(xml, cell, scanned)
-                    texts = [html.unescape(para["text"])
-                             for para in form_inspect._paragraphs(body, {})]
-                    joined = " ".join(item for item in texts if item.strip())
-                    if joined.strip():
-                        cells.append({
-                            "table": index,
-                            "addr": list(cell["addr"]) if cell["addr"] else None,
-                            "depth": table["depth"],
-                            "text": joined,
-                        })
-                index += 1
-            paragraphs.extend(_own_top_level_texts(xml))
+    index = 0
+    for section in iter_hwpx_sections(path, unescape=True):
+        for table in section["tables"]:
+            for cell in table["cells"]:
+                joined = " ".join(item for item in cell["paragraphs"]
+                                  if item.strip())
+                if joined.strip():
+                    cells.append({
+                        "table": index,
+                        "addr": cell["addr"],
+                        "depth": table["depth"],
+                        "text": joined,
+                    })
+            index += 1
+        paragraphs.extend(section["paragraphs"])
     return {"paragraphs": [text for text in paragraphs if text.strip()],
             "cells": cells}
-
-
-def _own_top_level_texts(xml: str) -> list[str]:
-    """Top-level paragraph text with depth-0 table spans removed."""
-    scanned = scan_tables(xml)
-    spans = sorted((table["start"], table["end"]) for table in scanned
-                   if table["depth"] == 0)
-    texts = []
-    for start, end, _text in form_inspect._find_top_level_paragraphs(xml):
-        pieces, cursor = [], start
-        for table_start, table_end in spans:
-            if table_end <= start or table_start >= end:
-                continue
-            pieces.append(xml[cursor:max(cursor, table_start)])
-            cursor = max(cursor, table_end)
-        pieces.append(xml[min(cursor, end):end])
-        own = "".join(pieces)
-        texts.append(html.unescape("".join(
-            re.sub(r"<[^>]+>", "", found)
-            for found in form_inspect.T_RE.findall(own))))
-    return texts
 
 
 def iter_seats(model: dict):
@@ -690,12 +614,6 @@ def classify_state(model: dict, vocabulary: dict,
 # --------------------------------------------------------------------------- #
 # rules
 # --------------------------------------------------------------------------- #
-def _finding(code: str, msg: str, at, **extra) -> dict:
-    row = {"code": code, "msg": msg, "at": at}
-    row.update(extra)
-    return row
-
-
 def _check_skeleton(model, vocabulary, baseline_model, hard, info, skipped):
     """R1 — the numbered-clause skeleton survives the fill."""
     blocks = clause_blocks(model, vocabulary)
@@ -1072,9 +990,6 @@ def check(
     fill_map: str | Path | None = None,
 ) -> tuple[dict, int]:
     artifact_path = Path(artifact)
-    if mode not in MODES:
-        return usage_error(str(artifact_path), CHECKER,
-                           f"--mode must be one of {list(MODES)} (got {mode!r})")
     try:
         vocab = load_vocabulary(vocabulary)
         declared_map = load_fill_map(fill_map)
@@ -1086,38 +1001,18 @@ def check(
     info: list[dict] = []
     skipped: list[dict] = []
 
-    # Loud-failure contract (shared with check_residue): a missing pinned target
-    # is a HARD finding, never a silent pass.
-    if not artifact_path.is_file():
-        hard.append(_finding(
-            "artifact_missing",
-            "pinned artifact path does not exist — refusing to pass a "
-            "근로계약서 gate against a missing target",
-            str(artifact_path)))
-        return (_verdict(artifact_path, None, hard, warn, info, skipped),
-                exit_code(hard=hard))
-    if not zipfile.is_zipfile(artifact_path):
-        return usage_error(
-            str(artifact_path), CHECKER,
-            "artifact is not an hwpx (zip) document — 근로계약서 checks read "
-            "Contents/section*.xml")
-
-    # Validity precedes structure: a malformed section renders BLANK in Hancom,
-    # so judging its text would certify an unopenable document.
-    try:
-        broken = check_residue.malformed_members(artifact_path)
-    except (OSError, zipfile.BadZipFile) as exc:
-        return usage_error(str(artifact_path), CHECKER,
-                           f"artifact unreadable: {exc}")
-    if broken:
-        for row in broken:
-            hard.append(_finding(
-                "artifact_malformed",
-                f"render-critical member {row['member']} is not well-formed "
-                f"XML ({row['error']}) — 근로계약서 structure checks skipped",
-                row["member"]))
-        return (_verdict(artifact_path, None, hard, warn, info, skipped),
-                exit_code(hard=hard))
+    preflight = preflight_hwpx_artifact(
+        artifact_path,
+        CHECKER,
+        mode=mode,
+        modes=MODES,
+        family_label="근로계약서",
+        verdict_builder=lambda rows: _verdict(
+            artifact_path, None, rows, warn, info, skipped
+        ),
+    )
+    if preflight is not None:
+        return preflight
 
     try:
         model = document_model(artifact_path)
@@ -1166,51 +1061,43 @@ def check(
 
 
 def _verdict(artifact_path, classification, hard, warn, info, skipped) -> dict:
-    return verdict_skeleton(
-        str(artifact_path), CHECKER,
-        hard=hard, warn=warn,
-        extra={
-            "artifact": str(artifact_path),
-            "document": classification,
-            "seats": info,
-            "skipped": skipped,
-            "rules": rule_states(RULES, hard, warn, skipped),
-        },
-        counts={
-            "hard": len(hard),
-            "warn": len(warn),
-            "seats": len(info),
-            "skipped": len(skipped),
-        },
+    return build_form_verdict(
+        artifact_path,
+        CHECKER,
+        classification,
+        hard,
+        warn,
+        info,
+        skipped,
+        rules=RULES,
     )
 
 
 def main(argv=None) -> int:
-    _utf8_stdio()
     parser = argparse.ArgumentParser(
         description="deterministic 계약·인사 서식 gate for a filled artifact "
                     "(고용노동부 표준근로계약서 pack)")
-    parser.add_argument("artifact", help="hwpx document to check")
-    parser.add_argument(
-        "--mode", default="auto", choices=MODES,
-        help="document state; 'auto' reads it from the document (default)")
-    parser.add_argument(
-        "--vocabulary", default=None,
-        help=f"hr vocabulary JSON (default: {DEFAULT_VOCABULARY.name} shipped "
-             "with this module)")
-    parser.add_argument(
-        "--baseline", default=None,
-        help="the BLANK form this artifact was filled from; enables the "
-             "preservation rules (clause skeleton, contract variants, "
-             "surrounding clause text, option slots, party blocks, signature "
-             "markers, statute citations, template version, identity seats)")
-    parser.add_argument(
-        "--fill-map", dest="fill_map", default=None,
-        help="the {placeholder: value} map the OPERATOR declared for this "
-             "document — a bare map (preedit.py replace --map) or an object "
-             "with a 'fill_map' member (visual_verify --expectations); "
-             "either shape is accepted. Values here are what makes "
-             "a personal number declared rather than invented")
+    add_common_form_args(
+        parser,
+        modes=MODES,
+        vocabulary_help=(
+            f"hr vocabulary JSON (default: {DEFAULT_VOCABULARY.name} shipped "
+            "with this module)"
+        ),
+        baseline_help=(
+            "the BLANK form this artifact was filled from; enables the "
+            "preservation rules (clause skeleton, contract variants, "
+            "surrounding clause text, option slots, party blocks, signature "
+            "markers, statute citations, template version, identity seats)"
+        ),
+        fill_map_help=(
+            "the {placeholder: value} map the OPERATOR declared for this "
+            "document — a bare map (preedit.py replace --map) or an object "
+            "with a 'fill_map' member (visual_verify --expectations); "
+            "either shape is accepted. Values here are what makes "
+            "a personal number declared rather than invented"
+        ),
+    )
     return cli_main(
         parser,
         lambda args: check(

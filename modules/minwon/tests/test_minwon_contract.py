@@ -122,7 +122,12 @@ class TestDeclaration:
         assert row["wants"] == ["baseline"]
         source = (_MODULE_ROOT / "scripts" / "check_minwon.py").read_text(
             encoding="utf-8")
-        assert '"--baseline"' in source
+        shared = (
+            _MODULE_ROOT.parents[1] / "pipeline" / "scripts" / "checker_base.py"
+        ).read_text(encoding="utf-8")
+        assert '"--baseline"' in source or (
+            "add_common_form_args" in source and '"--baseline"' in shared
+        )
 
     def test_the_declaration_matches_what_a_baseline_actually_changes(
             self, tmp_path):

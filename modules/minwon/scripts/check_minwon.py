@@ -58,8 +58,6 @@ silently passed.
 from __future__ import annotations
 
 import argparse
-import html
-import json
 import re
 import sys
 import zipfile
@@ -75,17 +73,25 @@ for _dir in (CORE_SCRIPTS_DIR, ENGINE_SCRIPTS_DIR, SCRIPTS_DIR):
         sys.path.insert(0, str(_dir))
 
 from checker_base import (  # noqa: E402
-    _utf8_stdio,
+    add_common_form_args,
+    build_form_verdict,
     cli_main,
+    contains_term as _contains,
+    declared_values,
+    dedupe_items as _dedupe,
     exit_code,
+    extract_terms as _terms,
+    iter_hwpx_sections,
+    load_json_object,
+    load_scalar_fill_map,
+    make_finding as _finding,
+    normalize_ws as _normalize,
+    preflight_hwpx_artifact,
     resolve_state,
+    squeeze_ws as _squeeze,
     usage_error,
-    rule_states,
-    verdict_skeleton,
 )
-import check_residue  # noqa: E402  (core: render-critical XML validation)
-import form_inspect  # noqa: E402  (core engine: paragraph/cell scanners)
-from hwpx_tables import attr as tbl_attr, scan_tables  # noqa: E402
+import form_inspect  # noqa: E402  (core engine: borderFill/attr scanners)
 
 CHECKER = "check_minwon"
 
@@ -118,11 +124,6 @@ REGEX_KEYS = (
     "placeholder_glyph_re", "noise_re",
 )
 
-_WS_RE = re.compile(r"\s+")
-_SECTION_MEMBER_RE = re.compile(r"^Contents/section\d*\.xml$", re.IGNORECASE)
-_HEADER_MEMBER = "Contents/header.xml"
-
-
 class MinwonError(Exception):
     """Usage-level refusal (exit 2)."""
 
@@ -131,15 +132,7 @@ class MinwonError(Exception):
 # vocabulary
 # --------------------------------------------------------------------------- #
 def _load_json(path: Path, label: str) -> dict:
-    try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise MinwonError(f"{label} not found: {path}")
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise MinwonError(f"{label} unreadable: {exc}")
-    if not isinstance(payload, dict):
-        raise MinwonError(f"{label} must be a JSON object: {path}")
-    return payload
+    return load_json_object(path, label, error_cls=MinwonError)
 
 
 def load_vocabulary(path: Path | str | None = None) -> dict:
@@ -178,35 +171,7 @@ def load_fill_map(path: Path | str | None) -> dict | None:
     checker and ``visual_verify`` alike (T35). Only the values matter here —
     they are what makes an identity number "declared" rather than "invented".
     """
-    if path is None:
-        return None
-    payload, error = check_residue.load_fill_map(Path(path))
-    if error:
-        raise MinwonError(error)
-    for key, value in payload.items():
-        if not isinstance(key, str) or not isinstance(value, (str, int, float)):
-            raise MinwonError(
-                "fill map must map strings to scalar values "
-                f"(offending key {key!r})")
-    return payload
-
-
-def declared_values(fill_map: dict | None) -> list[str]:
-    if not fill_map:
-        return []
-    return [str(value) for value in fill_map.values() if str(value).strip()]
-
-
-def _terms(vocabulary: dict, section: str, key: str) -> list[str]:
-    spec = vocabulary["sections"].get(section) or {}
-    value = spec.get(key) or []
-    if isinstance(value, str):
-        value = [value]
-    return [item for item in value if isinstance(item, str) and item.strip()]
-
-
-def _dedupe(items) -> list[str]:
-    return list(dict.fromkeys(item for item in items if item))
+    return load_scalar_fill_map(path, error_cls=MinwonError)
 
 
 def keep_labels(vocabulary: dict) -> list[str]:
@@ -217,24 +182,6 @@ def keep_labels(vocabulary: dict) -> list[str]:
 # --------------------------------------------------------------------------- #
 # whitespace-insensitive term matching
 # --------------------------------------------------------------------------- #
-def _normalize(text: str) -> str:
-    return _WS_RE.sub(" ", text or "").strip()
-
-
-def _squeeze(text: str) -> str:
-    """Drop every whitespace character.
-
-    The 별지서식 letter-spaces its own labels ('접 수 증', '유 의 사 항',
-    '연 락 처'), so a plain substring test misses them. Every term comparison in
-    this module runs on squeezed text.
-    """
-    return _WS_RE.sub("", text or "")
-
-
-def _contains(text: str, term: str) -> bool:
-    return bool(term) and _squeeze(term) in _squeeze(text)
-
-
 def _findall(pattern: str, text: str) -> list[str]:
     """Regex hits over squeezed text — patterns are written to tolerate both."""
     return re.findall(pattern, _squeeze(text))
@@ -315,78 +262,35 @@ def document_model(path: Path) -> dict:
     """
     tables: list[dict] = []
     paragraphs: list[str] = []
-    with zipfile.ZipFile(path) as archive:
-        names = sorted(archive.namelist())
-        header_xml = ""
-        if _HEADER_MEMBER in names:
-            header_xml = archive.read(_HEADER_MEMBER).decode(
-                "utf-8", errors="replace")
-        shading = _borderfill_shading(header_xml)
-        index = 0
-        for name in names:
-            if not _SECTION_MEMBER_RE.match(name.replace("\\", "/")):
-                continue
-            xml = archive.read(name).decode("utf-8", errors="replace")
-            scanned = scan_tables(xml)
-            for table in scanned:
-                cells = []
-                for cell in table["cells"]:
-                    body = form_inspect._own_cell_body(xml, cell, scanned)
-                    texts = [html.unescape(para["text"])
-                             for para in form_inspect._paragraphs(body, {})]
-                    bfid = form_inspect._attr(cell["attrs"], "borderFillIDRef")
-                    cells.append({
-                        "addr": list(cell["addr"]) if cell["addr"] else None,
-                        "span": list(cell["span"]),
-                        "borderFillIDRef": bfid,
-                        "face_brightness": shading.get(bfid or ""),
-                        "paragraphs": texts,
-                        "text": _normalize(" ".join(texts)),
-                    })
-                tables.append({
-                    "index": index,
-                    "section": name,
-                    "depth": table["depth"],
-                    "rowCnt": _int_or_none(tbl_attr(table["attrs"], "rowCnt")),
-                    "colCnt": _int_or_none(tbl_attr(table["attrs"], "colCnt")),
-                    "cells": cells,
+    shading: dict[str, float] | None = None
+    index = 0
+    for section in iter_hwpx_sections(path, unescape=True):
+        if shading is None:
+            shading = _borderfill_shading(section["header_xml"])
+        for table in section["tables"]:
+            cells = []
+            for cell in table["cells"]:
+                bfid = form_inspect._attr(cell["attrs"], "borderFillIDRef")
+                texts = cell["paragraphs"]
+                cells.append({
+                    "addr": cell["addr"],
+                    "span": cell["span"],
+                    "borderFillIDRef": bfid,
+                    "face_brightness": shading.get(bfid or ""),
+                    "paragraphs": texts,
+                    "text": _normalize(" ".join(texts)),
                 })
-                index += 1
-            paragraphs.extend(_own_top_level_texts(xml, scanned))
+            tables.append({
+                "index": index,
+                "section": table["section"],
+                "depth": table["depth"],
+                "rowCnt": table["rowCnt"],
+                "colCnt": table["colCnt"],
+                "cells": cells,
+            })
+            index += 1
+        paragraphs.extend(section["paragraphs"])
     return {"tables": tables, "paragraphs": paragraphs}
-
-
-def _own_top_level_texts(xml: str, scanned: list[dict]) -> list[str]:
-    """Top-level paragraph text with depth-0 table spans removed.
-
-    ``form_inspect._find_top_level_paragraphs`` returns the paragraph's WHOLE
-    span, so the paragraph that merely *holds* a form's frame table would report
-    every cell's text as its own. 행정규칙 서식 (가족돌봄 휴가 신청서) keeps half
-    its seats in top-level paragraphs, so this has to be right.
-    """
-    spans = sorted((table["start"], table["end"]) for table in scanned
-                   if table["depth"] == 0)
-    texts = []
-    for start, end, _text in form_inspect._find_top_level_paragraphs(xml):
-        pieces, cursor = [], start
-        for table_start, table_end in spans:
-            if table_end <= start or table_start >= end:
-                continue
-            pieces.append(xml[cursor:max(cursor, table_start)])
-            cursor = max(cursor, table_end)
-        pieces.append(xml[min(cursor, end):end])
-        own = "".join(pieces)
-        texts.append(html.unescape("".join(
-            re.sub(r"<[^>]+>", "", found)
-            for found in form_inspect.T_RE.findall(own))))
-    return texts
-
-
-def _int_or_none(value):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def iter_cells(model: dict):
@@ -706,12 +610,6 @@ def rule_families(model: dict, vocabulary: dict) -> list[str]:
 # --------------------------------------------------------------------------- #
 # rules
 # --------------------------------------------------------------------------- #
-def _finding(code: str, msg: str, at, **extra) -> dict:
-    row = {"code": code, "msg": msg, "at": at}
-    row.update(extra)
-    return row
-
-
 def _check_furniture(model, vocabulary, baseline_model, hard, warn, info,
                      skipped):
     """R1 — the 별지서식's own frame survives the fill."""
@@ -1077,9 +975,6 @@ def check(
     fill_map: str | Path | None = None,
 ) -> tuple[dict, int]:
     artifact_path = Path(artifact)
-    if mode not in MODES:
-        return usage_error(str(artifact_path), CHECKER,
-                           f"--mode must be one of {list(MODES)} (got {mode!r})")
     try:
         vocab = load_vocabulary(vocabulary)
         declared_map = load_fill_map(fill_map)
@@ -1091,38 +986,18 @@ def check(
     info: list[dict] = []
     skipped: list[dict] = []
 
-    # Loud-failure contract (shared with check_residue): a missing pinned target
-    # is a HARD finding, never a silent pass.
-    if not artifact_path.is_file():
-        hard.append(_finding(
-            "artifact_missing",
-            "pinned artifact path does not exist — refusing to pass a 민원 "
-            "서식 gate against a missing target",
-            str(artifact_path)))
-        return (_verdict(artifact_path, None, hard, warn, info, skipped),
-                exit_code(hard=hard))
-    if not zipfile.is_zipfile(artifact_path):
-        return usage_error(
-            str(artifact_path), CHECKER,
-            "artifact is not an hwpx (zip) document — 민원 서식 checks read "
-            "Contents/section*.xml")
-
-    # Validity precedes structure: a malformed section renders BLANK in Hancom,
-    # so judging its text would certify an unopenable document.
-    try:
-        broken = check_residue.malformed_members(artifact_path)
-    except (OSError, zipfile.BadZipFile) as exc:
-        return usage_error(str(artifact_path), CHECKER,
-                           f"artifact unreadable: {exc}")
-    if broken:
-        for row in broken:
-            hard.append(_finding(
-                "artifact_malformed",
-                f"render-critical member {row['member']} is not well-formed "
-                f"XML ({row['error']}) — 민원 서식 structure checks skipped",
-                row["member"]))
-        return (_verdict(artifact_path, None, hard, warn, info, skipped),
-                exit_code(hard=hard))
+    preflight = preflight_hwpx_artifact(
+        artifact_path,
+        CHECKER,
+        mode=mode,
+        modes=MODES,
+        family_label="민원 서식",
+        verdict_builder=lambda rows: _verdict(
+            artifact_path, None, rows, warn, info, skipped
+        ),
+    )
+    if preflight is not None:
+        return preflight
 
     try:
         model = document_model(artifact_path)
@@ -1172,50 +1047,42 @@ def check(
 
 
 def _verdict(artifact_path, classification, hard, warn, info, skipped) -> dict:
-    return verdict_skeleton(
-        str(artifact_path), CHECKER,
-        hard=hard, warn=warn,
-        extra={
-            "artifact": str(artifact_path),
-            "document": classification,
-            "seats": info,
-            "skipped": skipped,
-            "rules": rule_states(RULES, hard, warn, skipped),
-        },
-        counts={
-            "hard": len(hard),
-            "warn": len(warn),
-            "seats": len(info),
-            "skipped": len(skipped),
-        },
+    return build_form_verdict(
+        artifact_path,
+        CHECKER,
+        classification,
+        hard,
+        warn,
+        info,
+        skipped,
+        rules=RULES,
     )
 
 
 def main(argv=None) -> int:
-    _utf8_stdio()
     parser = argparse.ArgumentParser(
         description="deterministic 민원·신고 서식 gate for a filled artifact "
                     "(법령·행정규칙 별지서식 신청서/청구서/신고서)")
-    parser.add_argument("artifact", help="hwpx document to check")
-    parser.add_argument(
-        "--mode", default="auto", choices=MODES,
-        help="document state; 'auto' reads it from the document (default)")
-    parser.add_argument(
-        "--vocabulary", default=None,
-        help=f"minwon vocabulary JSON (default: {DEFAULT_VOCABULARY.name} "
-             "shipped with this module)")
-    parser.add_argument(
-        "--baseline", default=None,
-        help="the BLANK form this artifact was filled from; enables the "
-             "preservation rules (furniture, staff seats, checkbox options, "
-             "signature markers, guide blocks, identity seats)")
-    parser.add_argument(
-        "--fill-map", dest="fill_map", default=None,
-        help="the {placeholder: value} map the OPERATOR declared for this "
-             "document — a bare map (preedit.py replace --map) or an object "
-             "with a 'fill_map' member (visual_verify --expectations); "
-             "either shape is accepted. Values here are what makes "
-             "an identity number declared rather than invented")
+    add_common_form_args(
+        parser,
+        modes=MODES,
+        vocabulary_help=(
+            f"minwon vocabulary JSON (default: {DEFAULT_VOCABULARY.name} "
+            "shipped with this module)"
+        ),
+        baseline_help=(
+            "the BLANK form this artifact was filled from; enables the "
+            "preservation rules (furniture, staff seats, checkbox options, "
+            "signature markers, guide blocks, identity seats)"
+        ),
+        fill_map_help=(
+            "the {placeholder: value} map the OPERATOR declared for this "
+            "document — a bare map (preedit.py replace --map) or an object "
+            "with a 'fill_map' member (visual_verify --expectations); "
+            "either shape is accepted. Values here are what makes "
+            "an identity number declared rather than invented"
+        ),
+    )
     return cli_main(
         parser,
         lambda args: check(
