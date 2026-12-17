@@ -36,8 +36,7 @@ so consumers that want the semantic view get it without the writer having to
 throw the lexical view away.
 
 What is byte-identical and what is canonical-equal is measured, not asserted:
-see ``engine/tests/test_hwpx_roundtrip.py`` and
-``engine/references/owpml-writer-notes.md``.
+see ``engine/tests/test_hwpx_roundtrip.py``.
 
 CLI
 ---
@@ -53,6 +52,7 @@ import json
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 from xml.parsers import expat
 
@@ -406,6 +406,15 @@ def root_ns_declarations(data):
     return found
 
 
+def _next_unused_prefix(used):
+    index = 0
+    while True:
+        candidate = "ns%d" % index
+        if candidate not in used:
+            return candidate
+        index += 1
+
+
 def canonical_from_elementtree(root, ns_declarations=None, prolog=XML_DECLARATION):
     """Serialize an ``ElementTree`` root the way Hancom writes XML.
 
@@ -426,17 +435,88 @@ def canonical_from_elementtree(root, ns_declarations=None, prolog=XML_DECLARATIO
     from a Hancom-edited one, which is exactly what E3 must eliminate.  So the
     ElementTree output is re-read into the lexical model and re-emitted here,
     with the root's original declarations restored (``ns_declarations``, from
-    :func:`root_ns_declarations` on the source bytes).  Declarations
-    ElementTree added for namespaces the original did not carry are kept.
+    :func:`root_ns_declarations` on the source bytes) and ElementTree's
+    generated prefixes (such as ``ns0``) rewritten to match without mutating
+    global ``ElementTree`` state.  Declarations ElementTree added for
+    namespaces the original did not carry are kept.
     """
     from xml.etree import ElementTree as ET
 
     raw = ET.tostring(root, encoding="utf-8", xml_declaration=False)
     part = parse_xml_part(raw)
     if ns_declarations:
+        target_elem_prefix = {}
+        target_attr_prefix = {}
+        used_prefixes = set()
+        for decl_name, uri in ns_declarations:
+            prefix = "" if decl_name == "xmlns" else decl_name.split(":", 1)[1]
+            used_prefixes.add(prefix)
+            target_elem_prefix.setdefault(uri, prefix)
+            if prefix:
+                target_attr_prefix.setdefault(uri, prefix)
+
+        attr_used_prefixes = set()
+        for node in part.root.iter():
+            for attr_name, _value in node.attrs:
+                if attr_name == "xmlns" or attr_name.startswith("xmlns:"):
+                    continue
+                if ":" in attr_name:
+                    attr_used_prefixes.add(attr_name.split(":", 1)[0])
+
         emitted = part.root.ns_declarations()
-        known = {uri for _name, uri in ns_declarations}
-        added = [pair for pair in emitted if pair[1] not in known]
+        added = []
+        elem_prefix_map = {}
+        attr_prefix_map = {}
+        for emitted_name, uri in emitted:
+            emitted_prefix = ("" if emitted_name == "xmlns"
+                              else emitted_name.split(":", 1)[1])
+            if uri in target_elem_prefix:
+                elem_target = target_elem_prefix[uri]
+                if emitted_prefix != elem_target:
+                    elem_prefix_map[emitted_prefix] = elem_target
+                if emitted_prefix in attr_used_prefixes:
+                    if uri in target_attr_prefix:
+                        attr_target = target_attr_prefix[uri]
+                        if emitted_prefix != attr_target:
+                            attr_prefix_map[emitted_prefix] = attr_target
+                    else:
+                        if emitted_prefix and emitted_prefix not in used_prefixes:
+                            attr_target = emitted_prefix
+                        else:
+                            attr_target = _next_unused_prefix(used_prefixes)
+                        used_prefixes.add(attr_target)
+                        added.append(("xmlns:" + attr_target, uri))
+                        if emitted_prefix != attr_target:
+                            attr_prefix_map[emitted_prefix] = attr_target
+            else:
+                if emitted_prefix in used_prefixes:
+                    new_prefix = _next_unused_prefix(used_prefixes)
+                    used_prefixes.add(new_prefix)
+                    added.append(("xmlns:" + new_prefix, uri))
+                    elem_prefix_map[emitted_prefix] = new_prefix
+                    attr_prefix_map[emitted_prefix] = new_prefix
+                else:
+                    used_prefixes.add(emitted_prefix)
+                    added.append((emitted_name, uri))
+
+        if elem_prefix_map or attr_prefix_map:
+            for node in part.root.iter():
+                if ":" in node.qname:
+                    pfx, local = node.qname.split(":", 1)
+                else:
+                    pfx, local = "", node.qname
+                if pfx in elem_prefix_map:
+                    new_pfx = elem_prefix_map[pfx]
+                    node.qname = ("%s:%s" % (new_pfx, local)) if new_pfx else local
+                for pair in node.attrs:
+                    attr_name = pair[0]
+                    if attr_name == "xmlns" or attr_name.startswith("xmlns:"):
+                        continue
+                    if ":" in attr_name:
+                        apfx, alocal = attr_name.split(":", 1)
+                        if apfx in attr_prefix_map:
+                            pair[0] = "%s:%s" % (attr_prefix_map[apfx], alocal)
+
         rest = [list(pair) for pair in part.root.attrs
                 if not (pair[0] == "xmlns" or pair[0].startswith("xmlns:"))]
         part.root.attrs = ([list(pair) for pair in ns_declarations]
@@ -579,26 +659,29 @@ class HwpxPackage:
     def read(cls, path):
         path = Path(path)
         parts = []
-        with zipfile.ZipFile(path) as zin:
-            comment = zin.comment
-            for info in zin.infolist():
-                if info.is_dir():
-                    raise HwpxWriteError(
-                        "%s: directory members are not part of the HWPX layout "
-                        "Hancom writes (%s)" % (path, info.filename))
-                parts.append(HwpxPart(
-                    info.filename, zin.read(info.filename),
-                    compress_type=info.compress_type,
-                    date_time=info.date_time,
-                    create_system=info.create_system,
-                    external_attr=info.external_attr,
-                    extra=info.extra,
-                    comment=info.comment,
-                    internal_attr=info.internal_attr,
-                    create_version=info.create_version,
-                    extract_version=info.extract_version,
-                    flag_bits=info.flag_bits,
-                ))
+        try:
+            with zipfile.ZipFile(path) as zin:
+                comment = zin.comment
+                for info in zin.infolist():
+                    if info.is_dir():
+                        raise HwpxWriteError(
+                            "%s: directory members are not part of the HWPX layout "
+                            "Hancom writes (%s)" % (path, info.filename))
+                    parts.append(HwpxPart(
+                        info.filename, zin.read(info.filename),
+                        compress_type=info.compress_type,
+                        date_time=info.date_time,
+                        create_system=info.create_system,
+                        external_attr=info.external_attr,
+                        extra=info.extra,
+                        comment=info.comment,
+                        internal_attr=info.internal_attr,
+                        create_version=info.create_version,
+                        extract_version=info.extract_version,
+                        flag_bits=info.flag_bits,
+                    ))
+        except (zipfile.BadZipFile, EOFError, zlib.error) as exc:
+            raise HwpxWriteError("%s: invalid ZIP archive: %s" % (path, exc)) from exc
         package = cls(parts, zip_comment=comment)
         package.validate()
         return package
@@ -631,7 +714,7 @@ class HwpxPackage:
         for part in self.parts:
             if part.name == name:
                 return part
-        raise KeyError(name)
+        raise HwpxWriteError("package has no member %r" % (name,))
 
     def has(self, name):
         return any(part.name == name for part in self.parts)
@@ -1176,21 +1259,30 @@ def main(argv=None):
     bl.add_argument("out")
 
     args = parser.parse_args(argv)
-    if args.command == "roundtrip":
-        package = HwpxPackage.read(args.source).materialize()
-        package.write(args.out)
-        payload = {"ok": True, "out": str(args.out),
-                   "parts": package.names(),
-                   "source_sha256": _sha256(args.source)}
-    elif args.command == "verify":
-        package = HwpxPackage.read(args.source)
-        payload = package.roundtrip_report()
-        payload["ok"] = (payload["canonical_equal"] == payload["xml_parts"]
-                         and payload["idempotent"] == payload["xml_parts"])
-        payload["source"] = str(args.source)
-    else:
-        blank_package().write(args.out)
-        payload = {"ok": True, "out": str(args.out), "sha256": _sha256(args.out)}
+    try:
+        if args.command == "roundtrip":
+            package = HwpxPackage.read(args.source).materialize()
+            package.write(args.out)
+            payload = {"ok": True, "out": str(args.out),
+                       "parts": package.names(),
+                       "source_sha256": _sha256(args.source)}
+        elif args.command == "verify":
+            package = HwpxPackage.read(args.source)
+            payload = package.roundtrip_report()
+            payload["ok"] = (payload["canonical_equal"] == payload["xml_parts"]
+                             and payload["idempotent"] == payload["xml_parts"])
+            payload["source"] = str(args.source)
+        else:
+            blank_package().write(args.out)
+            payload = {"ok": True, "out": str(args.out), "sha256": _sha256(args.out)}
+    except HwpxWriteError as exc:
+        payload = {"ok": False, "error": str(exc)}
+        if hasattr(args, "source"):
+            payload["source"] = str(args.source)
+        if hasattr(args, "out"):
+            payload["out"] = str(args.out)
+        sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+        return 1
 
     sys.stdout.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return 0 if payload.get("ok", True) else 1
