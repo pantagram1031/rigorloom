@@ -681,7 +681,14 @@ def _workspace_root():
     return path if (path / "bundle" / "content.md").is_file() else None
 
 
-@pytest.mark.skipif(_workspace_root() is None, reason="HWP_MASTER_WS finished workspace not set")
+@pytest.mark.local_workspace
+@pytest.mark.skipif(
+    _workspace_root() is None,
+    reason=(
+        "requires local HWP_MASTER_WS files: bundle/content.md, build.yaml, "
+        "output/form_copy.hwpx (or output/form_copy_orig.hwpx), and output/out.hwpx"
+    ),
+)
 def test_real_workspace_core_content_parity(tmp_path):
     """Compare XML-core inserted payloads with the real COM-produced document."""
     ws = _workspace_root()

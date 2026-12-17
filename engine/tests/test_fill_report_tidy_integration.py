@@ -30,20 +30,8 @@ from test_tidy_hwpx import (  # noqa: E402
     _copy_fixture_with_synthetic_blanks, _copy_fixture_with_keep_with_next_reset,
 )
 
-_WS = os.environ.get("HWP_MASTER_WS", "")  # set to a local agenthwpx workspace to run fixture-backed tests
-_FIXTURE_CANDIDATES = ([
-    os.path.join(_WS, "output", "out.hwpx"),
-    os.path.join(_WS, "reports", "report-aliasing-sampling", "output", "out.hwpx"),
-] if _WS else [])
-FIXTURE = next((path for path in _FIXTURE_CANDIDATES if os.path.exists(path)), "")
-if FIXTURE:
-    _tidy_test_helpers.FIXTURE = FIXTURE
-REAL_TIDY_ANCHOR = "I.  서론" if FIXTURE == (_FIXTURE_CANDIDATES[0] if _FIXTURE_CANDIDATES else "") else "Ⅰ. 서 론"
-
-pytestmark = pytest.mark.skipif(
-    not os.path.exists(FIXTURE),
-    reason="real fixture (report-aliasing-sampling/output/out.hwpx) not present on this machine",
-)
+FIXTURE = _tidy_test_helpers.CORPUS_FIXTURE
+REAL_TIDY_ANCHOR = _tidy_test_helpers.ANCHOR
 
 
 def _write_build_yaml(tmp_path, lines):
@@ -470,18 +458,22 @@ def test_run_pdf_command_expands_argv_template(tmp_path, monkeypatch):
 
 
 def test_mode_loop_xml_runs_real_backend_tidy_and_para_check(tmp_path, monkeypatch):
-    real_form = os.path.join(_WS, "output", "form_copy.hwpx") if _WS else ""
-    if not os.path.isfile(real_form):
-        pytest.skip("finished workspace form_copy.hwpx not available")
+    admrul_form = os.path.join(
+        _tidy_test_helpers.REPO_ROOT, "tests", "corpus", "forms", "converted",
+        "admrul-gajokdolbom-hyuga-sinchengseo.hwpx",
+    )
+    anchor = "o 소     속 :"
+    real_form = tmp_path / "form_copy.hwpx"
+    shutil.copyfile(admrul_form, real_form)
     content = tmp_path / "content.md"
-    content.write_text("## SECTION: I.  서론\nXML backend smoke text.\n", encoding="utf-8")
+    content.write_text(f"## SECTION: {anchor}\nXML backend smoke text.\n", encoding="utf-8")
     build_yaml = _write_build_yaml(tmp_path, ["base_pt: 10"])
     out_dir = tmp_path / "xml-out"
     emitted = []
 
     def fake_build(content_, form_, build_yaml_, ops_out, form_profile=None):
         ops = [
-            {"op": "goto_text", "text": "I.  서론"},
+            {"op": "goto_text", "text": anchor},
             {"op": "insert_text", "text": "XML backend smoke text.",
              "pt": 10, "break_after": True},
         ]
@@ -492,7 +484,7 @@ def test_mode_loop_xml_runs_real_backend_tidy_and_para_check(tmp_path, monkeypat
     monkeypatch.setattr(fr, "run_build_report", fake_build)
     monkeypatch.setattr(fr, "_emit", lambda obj, out=None: emitted.append(obj))
     args = argparse.Namespace(
-        form=real_form, content=str(content), out_dir=str(out_dir),
+        form=str(real_form), content=str(content), out_dir=str(out_dir),
         build_yaml=str(build_yaml), max_loops=1, baseline=None,
         trouble_table=None, guide_file=None, spacing_skip_pages=None,
         gap_skip_pages=None, bottom_skip_pages=None, fig_count=0,
