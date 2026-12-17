@@ -1,8 +1,8 @@
 """form_inspect / style_diff 회귀 테스트 (Codex-review 블로커 수정분).
 
-실제 픽스처(templates/*.hwpx, work_v0.3/out.hwpx) 기반 — 없으면 skip.
+커밋된 코퍼스 픽스처(tests/corpus/forms/converted/*.hwpx) 기반 — 오프라인.
 합성 hwpx(attribute-order/quote-variant robustness)는 tmp_path에 직접 zip 생성.
-`python -m pytest tests/ -q`.
+`python -m pytest engine/tests/test_form_inspect.py -q`.
 """
 import hashlib
 import json
@@ -17,29 +17,22 @@ import pytest
 
 HERE = os.path.dirname(__file__)
 ROOT = os.path.dirname(HERE)
+REPO_ROOT = os.path.dirname(ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import form_inspect  # noqa: E402
 
-_WS = os.environ.get("HWP_MASTER_WS", "")  # set to a local agenthwpx workspace to run fixture-backed tests
-TEMPLATES_DIR = os.path.join(_WS, "templates") if _WS else ""
-SONON_FORM = os.path.join(TEMPLATES_DIR, "소논문_기본양식.hwpx") if _WS else ""
-DAESU_FORM = os.path.join(TEMPLATES_DIR, "대수_추가탐구기록지_양식.hwpx") if _WS else ""
-OUT_HWPX = os.path.join(_WS, "work_v0.3", "out.hwpx") if _WS else ""
-
-requires_sonon = pytest.mark.skipif(
-    not os.path.exists(SONON_FORM),
-    reason="real fixture (소논문_기본양식.hwpx) not present on this machine",
-)
+CORPUS_CONVERTED = os.path.join(REPO_ROOT, "tests", "corpus", "forms", "converted")
+NRF_FORM = os.path.join(CORPUS_CONVERTED, "nrf-gyeolgwa-bogoseo-yangsik.hwpx")
+JUMIN_FORM = os.path.join(CORPUS_CONVERTED, "jumin-deungchobon-sinchengseo.hwpx")
 
 
 # ---------------------------------------------------------------------------
 # BLOCKER 3: colored real heading (also anchor) must NOT land in removal_targets
 # ---------------------------------------------------------------------------
 
-@requires_sonon
 def test_colored_heading_not_removed():
-    profile, _ = form_inspect.analyze(SONON_FORM, want_baseline=False)
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
     anchor_set = set(profile["anchors"])
     removal_idx = {t["para_idx"] for t in profile["removal_targets"]}
     # 모든 guide_text 중 텍스트가 anchor 목록에도 있는 문단(실제 구조로도 잡힘)은
@@ -51,24 +44,23 @@ def test_colored_heading_not_removed():
             )
 
 
-@requires_sonon
 def test_removal_targets_have_confidence_and_policy():
-    profile, _ = form_inspect.analyze(SONON_FORM, want_baseline=False)
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
     assert "removal_policy" in profile
     assert isinstance(profile["removal_policy"], str) and profile["removal_policy"]
+    assert len(profile["removal_targets"]) > 0
     for t in profile["removal_targets"]:
         assert set(t.keys()) == {"para_idx", "confidence"}
         assert t["confidence"] in ("high", "medium")
 
 
-@requires_sonon
 def test_removal_targets_shrunk_by_anchor_exclusion():
-    """실제 픽스처 회귀값: anchor와 겹치는 5개 문단이 빠져 16 -> 11."""
-    profile, _ = form_inspect.analyze(SONON_FORM, want_baseline=False)
+    """커밋된 NRF 양식 회귀값: anchor와 겹치는 문단이 빠져 22 -> 5."""
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
     guide_idx = {g["para_idx"] for g in profile["guide_text"]}
     removal_idx = {t["para_idx"] for t in profile["removal_targets"]}
-    assert len(guide_idx) == 16
-    assert len(removal_idx) == 11
+    assert len(guide_idx) == 22
+    assert len(removal_idx) == 5
     assert removal_idx < guide_idx
 
 
@@ -76,56 +68,42 @@ def test_removal_targets_shrunk_by_anchor_exclusion():
 # BLOCKER 4: guide-only colors must not leak into baseline `colors`
 # ---------------------------------------------------------------------------
 
-@requires_sonon
 def test_guide_only_color_flagged():
-    _, baseline = form_inspect.analyze(SONON_FORM, want_baseline=True)
+    _, baseline = form_inspect.analyze(NRF_FORM, want_baseline=True)
     assert "#FF0000" in baseline["guide_only_colors"]
     assert "#FF0000" not in baseline["colors"]
 
 
-@requires_sonon
-def test_style_diff_flags_leftover_guide_color(tmp_path):
+def test_style_diff_flags_leftover_guide_color():
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import style_diff  # noqa: E402
 
-    if not os.path.exists(OUT_HWPX):
-        pytest.skip("real fixture (work_v0.3/out.hwpx) not present on this machine")
-
-    _, baseline = form_inspect.analyze(SONON_FORM, want_baseline=True)
-    result = style_diff.analyze(OUT_HWPX, baseline)
-    kinds = {a["kind"]: a for a in result["anomalies"]}
+    _, baseline = form_inspect.analyze(NRF_FORM, want_baseline=True)
+    result = style_diff.analyze(NRF_FORM, baseline)
     colors_flagged = {a["value"] for a in result["anomalies"] if a["kind"] == "color"}
-    assert "#FF0000" in colors_flagged  # guide-only color leaked into output
+    assert "#FF0000" in colors_flagged  # guide-only color present in uncleaned document
     assert not result["ok"]
 
 
-@requires_sonon
 def test_style_diff_always_flags_hyperlink_blue():
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import style_diff  # noqa: E402
 
-    if not os.path.exists(OUT_HWPX):
-        pytest.skip("real fixture (work_v0.3/out.hwpx) not present on this machine")
-
-    _, baseline = form_inspect.analyze(SONON_FORM, want_baseline=True)
+    _, baseline = form_inspect.analyze(NRF_FORM, want_baseline=True)
     # 설령 baseline.colors에 과거 버전 호환으로 #0000FF가 남아있어도 항상 flag.
     baseline = dict(baseline)
     baseline["colors"] = list(baseline["colors"]) + ["#0000FF"]
-    result = style_diff.analyze(OUT_HWPX, baseline)
+    result = style_diff.analyze(NRF_FORM, baseline)
     colors_flagged = {a["value"] for a in result["anomalies"] if a["kind"] == "color"}
     assert "#0000FF" in colors_flagged
 
 
-@requires_sonon
 def test_style_diff_allow_colors_suppresses_hyperlink_blue():
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import style_diff  # noqa: E402
 
-    if not os.path.exists(OUT_HWPX):
-        pytest.skip("real fixture (work_v0.3/out.hwpx) not present on this machine")
-
-    _, baseline = form_inspect.analyze(SONON_FORM, want_baseline=True)
-    result = style_diff.analyze(OUT_HWPX, baseline, build_cfg={"allow_colors": ["#0000FF"]})
+    _, baseline = form_inspect.analyze(NRF_FORM, want_baseline=True)
+    result = style_diff.analyze(NRF_FORM, baseline, build_cfg={"allow_colors": ["#0000FF"]})
     colors_flagged = {a["value"] for a in result["anomalies"] if a["kind"] == "color"}
     assert "#0000FF" not in colors_flagged
 
@@ -134,13 +112,11 @@ def test_style_diff_allow_colors_suppresses_hyperlink_blue():
 # Constraint keyword-context regex (MINOR)
 # ---------------------------------------------------------------------------
 
-@requires_sonon
 def test_constraints_extracted_from_real_form():
-    profile, _ = form_inspect.analyze(SONON_FORM, want_baseline=False)
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
     c = profile["constraints"]
-    assert c["base_pt"] == 10
-    assert c["line_spacing_pct"] == 180
-    assert c["max_pages"] == 20
+    assert c["base_pt"] == 12
+    assert c["min_pages"] == 15
 
 
 def test_constraint_pt_requires_keyword_context():
@@ -226,106 +202,97 @@ def test_color_extraction_robust_to_attr_order_and_quotes():
 # form_inspect v2: page_metrics / table_map / break_audit
 # ---------------------------------------------------------------------------
 
-@requires_sonon
 def test_page_metrics_golden_numbers():
-    # 손계산(소논문_기본양식.hwpx의 hp:pagePr/hp:margin 실측값 기준):
-    # width=59528 height=84188, left=1417 right=4251 top=2834 bottom=2834
-    # header=2834 footer=2834 gutter=5669.
-    # usable_width = 59528-1417-4251 = 53860
-    # usable_height = 84188-2834-2834-2834-2834 = 72852
+    # 손계산(nrf-gyeolgwa-bogoseo-yangsik.hwpx의 hp:pagePr/hp:margin 실측값 기준):
+    # width=59528 height=84188, left=6520 right=6236 top=5668 bottom=4252
+    # header=1416 footer=1416 gutter=0.
+    # usable_width = 59528-6520-6236 = 46772
+    # usable_height = 84188-5668-4252-1416-1416 = 71436
     # line_height(base_pt=10, spacing=160%) = 10*100*160/100 = 1600
-    # lines_per_page = floor(72852/1600) = 45
-    # chars_per_line = floor(53860/1000) = 53
-    profile, _ = form_inspect.analyze(SONON_FORM, want_baseline=False)
+    # lines_per_page = floor(71436/1600) = 44
+    # chars_per_line = floor(46772/1000) = 46
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
     pm = profile["page_metrics"]
     assert pm["width"] == 59528
     assert pm["height"] == 84188
     assert pm["margin"] == {
-        "left": 1417, "right": 4251, "top": 2834, "bottom": 2834,
-        "header": 2834, "footer": 2834, "gutter": 5669,
+        "left": 6520, "right": 6236, "top": 5668, "bottom": 4252,
+        "header": 1416, "footer": 1416, "gutter": 0,
     }
-    assert pm["usable_width"] == 53860
-    assert pm["usable_height"] == 72852
-    assert pm["lines_per_page"] == 45
-    assert pm["chars_per_line"] == 53
+    assert pm["usable_width"] == 46772
+    assert pm["usable_height"] == 71436
+    assert pm["lines_per_page"] == 44
+    assert pm["chars_per_line"] == 46
     assert pm["assumptions"]["base_pt"] == 10
     assert pm["assumptions"]["line_spacing_pct"] == 160
 
 
-@requires_sonon
 def test_page_metrics_respects_cli_args():
-    profile, _ = form_inspect.analyze(SONON_FORM, want_baseline=False,
-                                       base_pt=12, line_spacing_pct=200)
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False,
+                                      base_pt=12, line_spacing_pct=200)
     pm = profile["page_metrics"]
-    # line_height = 12*100*200/100 = 2400; lines_per_page = floor(72852/2400) = 30
+    # line_height = 12*100*200/100 = 2400; lines_per_page = floor(71436/2400) = 29
     assert pm["assumptions"]["base_pt"] == 12
     assert pm["assumptions"]["line_spacing_pct"] == 200
-    assert pm["lines_per_page"] == 30
-    # chars_per_line = floor(53860/1200) = 44
-    assert pm["chars_per_line"] == 44
+    assert pm["lines_per_page"] == 29
+    # chars_per_line = floor(46772/1200) = 38
+    assert pm["chars_per_line"] == 38
 
 
-@requires_sonon
 def test_break_audit_counts_real_form():
-    # 손계산(소논문_기본양식.hwpx header.xml, hh:breakSetting widowOrphan="1" 등
-    # 문자열 카운트 실측): widowOrphan=3 keepWithNext=8 keepLines=0
-    # pageBreakBefore=0, paraPr 총 46개.
-    profile, _ = form_inspect.analyze(SONON_FORM, want_baseline=False)
+    # 손계산(jumin-deungchobon-sinchengseo.hwpx header.xml 실측):
+    # widowOrphan=2, keepWithNext=0, keepLines=0, pageBreakBefore=0, paraPr 총 111개.
+    profile, _ = form_inspect.analyze(JUMIN_FORM, want_baseline=False)
     ba = profile["break_audit"]
     assert ba == {
-        "widowOrphan": 3,
-        "keepWithNext": 8,
+        "widowOrphan": 2,
+        "keepWithNext": 0,
         "keepLines": 0,
         "pageBreakBefore": 0,
-        "total_parapr": 46,
+        "total_parapr": 111,
     }
 
 
-@pytest.mark.skipif(not os.path.exists(DAESU_FORM),
-                     reason="real fixture (대수_추가탐구기록지_양식.hwpx) not present")
 def test_table_map_flags_shaded_cell_and_cellsz():
-    # 대수_추가탐구기록지_양식.hwpx table[0] cell(row0,col0)은
-    # borderFillIDRef=6 -> header.xml winBrush faceColor="#E0E0E0" (음영 있음).
-    # cell(row1,col0)은 borderFillIDRef=5 (fillBrush 없음 -> 음영 없음).
-    profile, _ = form_inspect.analyze(DAESU_FORM, want_baseline=False)
+    # nrf-gyeolgwa-bogoseo-yangsik.hwpx table[1]:
+    # cell(row0,col0) "사업명"은 borderFillIDRef=7 (음영 있음),
+    # cell(row1,col1) "반드시 기재"는 borderFillIDRef=4 (음영 없음).
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
     tables = profile["table_map"]
-    assert len(tables) == 2
-    t0 = tables[0]
-    assert t0["rowCnt"] == 4
-    assert t0["colCnt"] == 1
-    assert t0["pageBreak"] == "CELL"
-    assert t0["repeatHeader"] == "1"
-    cells_by_addr = {(c["addr"]["row"], c["addr"]["col"]): c for c in t0["cells"] if c["addr"]}
+    assert len(tables) == 3
+    t1 = tables[1]
+    assert t1["rowCnt"] == 7
+    assert t1["colCnt"] == 7
+    assert t1["pageBreak"] == "NONE"
+    assert t1["repeatHeader"] == "1"
+    cells_by_addr = {(c["addr"]["row"], c["addr"]["col"]): c for c in t1["cells"] if c["addr"]}
     shaded_cell = cells_by_addr[(0, 0)]
-    assert shaded_cell["borderFillIDRef"] == "6"
+    assert shaded_cell["borderFillIDRef"] == "7"
     assert shaded_cell["shaded"] is True
-    assert shaded_cell["width"] == 46199
-    assert shaded_cell["height"] == 1848
+    assert shaded_cell["width"] == 5506
+    assert shaded_cell["height"] == 2895
 
-    unshaded_cell = cells_by_addr[(1, 0)]
-    assert unshaded_cell["borderFillIDRef"] == "5"
+    unshaded_cell = cells_by_addr[(1, 1)]
+    assert unshaded_cell["borderFillIDRef"] == "4"
     assert unshaded_cell["shaded"] is False
-    assert unshaded_cell["width"] == 46199
-    assert unshaded_cell["height"] == 4297
+    assert unshaded_cell["width"] == 6284
+    assert unshaded_cell["height"] == 3461
 
 
-@pytest.mark.skipif(not os.path.exists(DAESU_FORM),
-                     reason="real fixture (대수_추가탐구기록지_양식.hwpx) not present")
 def test_table_map_classifies_cells():
-    profile, _ = form_inspect.analyze(DAESU_FORM, want_baseline=False)
-    t0 = profile["table_map"][0]
-    cells_by_addr = {(c["addr"]["row"], c["addr"]["col"]): c for c in t0["cells"] if c["addr"]}
-    # (row1,col0)은 "~작성합니다" 류 지시어를 담은 안내문 셀.
-    assert cells_by_addr[(1, 0)]["classification"] == "guide"
-    # (row3,col0)은 빈 셀 -> 채워야 할 대상.
-    assert cells_by_addr[(3, 0)]["classification"] == "fill_target"
-    # (row0,col0) "작성요령" 은 안내문 키워드/색 매치 없음 -> static.
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
+    t1 = profile["table_map"][1]
+    cells_by_addr = {(c["addr"]["row"], c["addr"]["col"]): c for c in t1["cells"] if c["addr"]}
+    # (row1,col1) "반드시 기재" -> guide.
+    assert cells_by_addr[(1, 1)]["classification"] == "guide"
+    # (row1,col3) 빈 셀 -> fill_target.
+    assert cells_by_addr[(1, 3)]["classification"] == "fill_target"
+    # (row0,col0) "사업명" -> static.
     assert cells_by_addr[(0, 0)]["classification"] == "static"
 
 
-@requires_sonon
 def test_table_map_covers_all_sections():
-    profile, _ = form_inspect.analyze(SONON_FORM, want_baseline=False)
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
     assert len(profile["table_map"]) == profile["format_hints"]["table_count"]
     for i, t in enumerate(profile["table_map"]):
         assert t["index"] == i
@@ -355,25 +322,21 @@ def test_namespace_prefix_agnostic(tmp_path):
 # Rule 1: anchors_blanks_before (form-native blank paragraph preservation)
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skipif(not os.path.exists(DAESU_FORM),
-                     reason="real fixture (대수_추가탐구기록지_양식.hwpx) not present")
 def test_anchors_blanks_before_present_for_summary_heading():
-    """Verify #1(operator): 대수 pristine form의 '대수 탐구 기록지 요약' 앵커는
-    앞에 pristine-form 빈 문단이 다수 있어야 한다(표지-요약 페이지 분리 여백) —
-    구 tidy(keep=1 전역)가 이걸 뭉개 요약을 1페이지로 끌어당기던 버그의 근거값."""
-    profile, _ = form_inspect.analyze(DAESU_FORM, want_baseline=False)
+    """Verify #1: 커밋된 NRF pristine form의 '201X년 선정 중견연구자지원사업'
+    앵커는 앞에 pristine-form 빈 문단이 다수(5개) 있어야 한다 — 구 tidy(keep=1
+    전역)가 이걸 뭉개던 버그의 근거값."""
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
     assert "anchors_blanks_before" in profile
     blanks = profile["anchors_blanks_before"]
-    assert "대수 탐구 기록지 요약" in blanks
-    assert blanks["대수 탐구 기록지 요약"] > 1  # keep=1로는 못 보존하는 규모
+    assert "201X년 선정 중견연구자지원사업" in blanks
+    assert blanks["201X년 선정 중견연구자지원사업"] > 1  # keep=1로는 못 보존하는 규모
 
 
-@pytest.mark.skipif(not os.path.exists(DAESU_FORM),
-                     reason="real fixture (대수_추가탐구기록지_양식.hwpx) not present")
 def test_anchors_blanks_before_covers_all_anchors_keys_subset():
     """anchors_blanks_before의 키는 모두 anchors 목록의 원소여야 한다(모호/미매치
     anchor는 조용히 생략되므로 부분집합 — 전체 커버리지를 강제하지 않음)."""
-    profile, _ = form_inspect.analyze(DAESU_FORM, want_baseline=False)
+    profile, _ = form_inspect.analyze(NRF_FORM, want_baseline=False)
     anchor_set = set(profile["anchors"])
     assert set(profile["anchors_blanks_before"].keys()) <= anchor_set
 

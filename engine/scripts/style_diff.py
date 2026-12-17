@@ -170,7 +170,9 @@ def _paragraphs_with_runs(xml, defs):
             cid = _attr(rm.group(1), "charPrIDRef")
             if cid is None:
                 continue
-            run_text = re.sub(r"<[^>]+>", "", "".join(T_RE.findall(rm.group(2))))
+            run_body = rm.group(2)
+            run_text = (re.sub(r"<[^>]+>", "", "".join(T_RE.findall(run_body)))
+                        if run_body else "")
             height = defs.get(cid, {}).get("height_pt")
             runs.append((run_text, height))
         text = "".join(r[0] for r in runs)

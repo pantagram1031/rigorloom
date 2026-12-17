@@ -1,10 +1,9 @@
 """form_inspect.para_formats / style_diff.check_para_formats 회귀 테스트.
 
-문단 서식(정렬/줄간격/글자크기) 시각적 보존 검증. 실제 픽스처:
-templates/대수_추가탐구기록지_양식.hwpx(pristine baseline)와
-reports/report-aliasing-sampling/output/out.hwpx(조립 결과) — 없으면 skip.
+문단 서식(정렬/줄간격/글자크기) 시각적 보존 검증. 커밋된 코퍼스 픽스처:
+tests/corpus/forms/converted/nrf-gyeolgwa-bogoseo-yangsik.hwpx 기반.
 합성 hwpx(정렬 파싱 단위 테스트)는 tmp_path에 직접 zip 생성.
-`python -m pytest tests/ -q`.
+`python -m pytest engine/tests/test_para_formats.py -q`.
 """
 import os
 import sys
@@ -14,18 +13,19 @@ import pytest
 
 HERE = os.path.dirname(__file__)
 ROOT = os.path.dirname(HERE)
+REPO_ROOT = os.path.dirname(ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import form_inspect  # noqa: E402
 import style_diff  # noqa: E402
 
-_WS = os.environ.get("HWP_MASTER_WS", "")  # set to a local agenthwpx workspace to run fixture-backed tests
-FORM = os.path.join(_WS, "templates", "대수_추가탐구기록지_양식.hwpx") if _WS else ""
-OUT = os.path.join(_WS, "reports", "report-aliasing-sampling", "output", "out.hwpx") if _WS else ""
-
-pytestmark = pytest.mark.skipif(
-    not (os.path.exists(FORM) and os.path.exists(OUT)),
-    reason="real fixtures (baseline form / assembled output) not present on this machine",
+FORM = os.path.join(
+    REPO_ROOT, "tests", "corpus", "forms", "converted",
+    "nrf-gyeolgwa-bogoseo-yangsik.hwpx",
+)
+SELF_CLEAN_FORM = os.path.join(
+    REPO_ROOT, "tests", "corpus", "forms", "converted",
+    "admrul-gajokdolbom-hyuga-sinchengseo.hwpx",
 )
 
 
@@ -48,12 +48,14 @@ def test_para_formats_shape():
 
 
 def test_para_formats_cover_title_is_right_and_headings_are_center():
-    # 실제 픽스처 회귀값: 표지 상단은 right, 대단원 제목(Ⅰ~Ⅵ)은 center.
+    # 커밋된 NRF 보고서 양식 회귀값: 표지 제목은 center, 금액/인원 단위는 right,
+    # 안내 소제목은 justify.
     _, baseline = form_inspect.analyze(FORM, want_baseline=True)
     by_head = {e["text_head"]: e for e in baseline["para_formats"]}
-    assert by_head["함수·수열(대수) 모델 구상 및 비판"]["align"] == "right"
-    assert by_head["Ⅰ. 서 론"]["align"] == "center"
-    assert by_head["II.  이론적 배경"]["align"] == "center"
+    assert by_head["결 과 보 고 서"]["align"] == "center"
+    assert by_head["201X년 선정 중견연구자지원사업"]["align"] == "center"
+    assert by_head["원"]["align"] == "right"
+    assert by_head["1. 결과보고서 제출안내"]["align"] == "justify"
 
 
 def test_para_formats_only_covers_anchor_heading_placeholder_paragraphs():
@@ -197,12 +199,12 @@ def test_line_spacing_regression_flagged_synthetic(tmp_path):
     result = style_diff.check_para_formats(FORM, str(damaged))
     assert not result["ok"]
     ls = [a for a in result["anomalies"] if a["field"] == "line_spacing"]
-    assert len(ls) >= 5  # 200%/180% 문단들이 평탄화로 전부 잡혀야 함
+    assert len(ls) >= 5  # 130%/100%/200% 문단들이 160% 평탄화로 전부 잡혀야 함
     flagged_heads = {a["text_head"] for a in ls}
-    assert "Ⅰ. 서 론" in flagged_heads
+    assert "사업명" in flagged_heads
 
 
 def test_pristine_form_vs_itself_is_clean():
-    result = style_diff.check_para_formats(FORM, FORM)
+    result = style_diff.check_para_formats(SELF_CLEAN_FORM, SELF_CLEAN_FORM)
     assert result["ok"]
     assert result["anomalies"] == []

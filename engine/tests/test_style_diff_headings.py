@@ -1,11 +1,8 @@
 """style_diff.check_headings 회귀 테스트 (T7-class 손상 결정론 탐지).
 
-실제 픽스처: pristine baseline form(templates/대수_추가탐구기록지_양식.hwpx)과
-그 form으로 조립된 output(reports/report-aliasing-sampling/output/out.hwpx).
-출력 픽스처는 이후 빌드에서 손상이 실제로 고쳐질 수 있으므로(라이브 워크스페이스
-파일이라 결정론적 회귀 테스트 대상이 아님) 여기서는 out.hwpx를 tmp_path로 복사한
-뒤 XML을 직접 편집해 T7-class 손상(heading_pt/heading_merged)을 합성 주입한다 —
-라이브 파일 상태에 의존하지 않는다. `python -m pytest tests/ -q`.
+커밋된 코퍼스 픽스처(tests/corpus/forms/converted/nrf-gyeolgwa-bogoseo-yangsik.hwpx)
+기반: tmp_path로 복사한 뒤 XML을 직접 편집해 T7-class 손상(heading_pt/heading_merged)을
+합성 주입한다(원본 코퍼스 비파괴). `python -m pytest engine/tests/test_style_diff_headings.py -q`.
 """
 import os
 import re
@@ -17,20 +14,23 @@ import pytest
 
 HERE = os.path.dirname(__file__)
 ROOT = os.path.dirname(HERE)
+REPO_ROOT = os.path.dirname(ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import style_diff  # noqa: E402
 import tidy_hwpx  # noqa: E402
 
-_WS = os.environ.get("HWP_MASTER_WS", "")  # set to a local agenthwpx workspace to run fixture-backed tests
-FORM = os.path.join(_WS, "templates", "대수_추가탐구기록지_양식.hwpx") if _WS else ""
-OUT = os.path.join(_WS, "reports", "report-aliasing-sampling", "output", "out.hwpx") if _WS else ""
-ANCHORS = ["Ⅰ. 서 론", "II.  이론적 배경", "III.  탐구방법", "IV.  탐구결과", "V.  참고문헌"]
-
-pytestmark = pytest.mark.skipif(
-    not (os.path.exists(FORM) and os.path.exists(OUT)),
-    reason="real fixtures (baseline form / assembled output) not present on this machine",
+FORM = os.path.join(
+    REPO_ROOT, "tests", "corpus", "forms", "converted",
+    "nrf-gyeolgwa-bogoseo-yangsik.hwpx",
 )
+ANCHORS = [
+    "Ⅰ. 연구 목적 및 방법",
+    "Ⅱ. 연구수행 내용 및 결과",
+    "Ⅲ. 연구결과 활용계획",
+    "Ⅳ. 참고문헌",
+    "Ⅴ. 기관생명윤리위원회(IRB) 심의",
+]
 
 NS = r"[A-Za-z0-9]+"
 
@@ -56,7 +56,7 @@ def _damage_heading_pt(xml, anchor_text, new_charpr_id):
     실제 T7 손상 재현: 제목 문단의 run이 본문 charPr(작은 pt)를 가리키게 됨.
     """
     m = re.search(r'(<' + NS + r':run charPrIDRef=")(\d+)(?="[^>]*><' + NS + r':t>[^<]*'
-                  + re.escape(anchor_text.split()[0]) + r')', xml)
+                  + re.escape(anchor_text) + r')', xml)
     assert m, f"anchor run not found for damage injection: {anchor_text!r}"
     return xml[:m.start(2)] + new_charpr_id + xml[m.end(2):]
 
@@ -88,13 +88,13 @@ def _damage_heading_merged(xml, anchor_text):
 
 @pytest.fixture()
 def damaged_out(tmp_path):
-    """out.hwpx를 tmp_path로 복사한 뒤 heading_pt(Ⅰ. 서 론) +
-    heading_merged(V.  참고문헌) 손상을 합성 주입한 경로 반환."""
+    """FORM을 tmp_path로 복사한 뒤 heading_pt(Ⅰ. 연구 목적 및 방법) +
+    heading_merged(Ⅴ. 기관생명윤리위원회(IRB) 심의) 손상을 합성 주입한 경로 반환."""
     dst = tmp_path / "damaged_out.hwpx"
-    shutil.copyfile(OUT, dst)
+    shutil.copyfile(FORM, dst)
     xml = _read(dst, "Contents/section0.xml")
-    xml = _damage_heading_pt(xml, "Ⅰ. 서 론", "6")  # id=6 -> 10pt(charpr_hist에 존재)
-    xml = _damage_heading_merged(xml, "V.  참고문헌")
+    xml = _damage_heading_pt(xml, ANCHORS[0], "1")  # id=1 -> 10pt(header.xml에 존재)
+    xml = _damage_heading_merged(xml, ANCHORS[4])
     _write_section(dst, xml)
     return str(dst)
 
@@ -102,16 +102,16 @@ def damaged_out(tmp_path):
 def test_heading_pt_mismatch_flagged(damaged_out):
     anomalies = style_diff.check_headings(FORM, damaged_out, ANCHORS)
     hp = [a for a in anomalies if a["kind"] == "heading_pt"]
-    assert any(a["anchor"] == "Ⅰ. 서 론" for a in hp)
-    a = next(a for a in hp if a["anchor"] == "Ⅰ. 서 론")
-    assert a["form_pt"] == [16.0]
+    assert any(a["anchor"] == ANCHORS[0] for a in hp)
+    a = next(a for a in hp if a["anchor"] == ANCHORS[0])
+    assert a["form_pt"] == [20.0]
     assert a["out_pt"] == [10.0]
 
 
 def test_heading_merged_flagged(damaged_out):
     anomalies = style_diff.check_headings(FORM, damaged_out, ANCHORS)
     merged = [a for a in anomalies if a["kind"] == "heading_merged"]
-    assert any(a["anchor"] == "V.  참고문헌" for a in merged)
+    assert any(a["anchor"] == ANCHORS[4] for a in merged)
 
 
 def test_both_damages_present(damaged_out):
@@ -123,7 +123,7 @@ def test_both_damages_present(damaged_out):
 def test_undamaged_headings_clean(damaged_out):
     anomalies = style_diff.check_headings(FORM, damaged_out, ANCHORS)
     flagged_anchors = {a["anchor"] for a in anomalies}
-    for a in ("II.  이론적 배경", "III.  탐구방법", "IV.  탐구결과"):
+    for a in ANCHORS[1:4]:
         assert a not in flagged_anchors
 
 
@@ -132,10 +132,12 @@ def test_pristine_form_vs_itself_is_clean():
     assert anomalies == []
 
 
-def test_pristine_out_vs_form_is_clean():
-    """손상 주입 전(현재 워크스페이스 out.hwpx)에는 anomaly가 없어야 한다 —
-    회귀 시(향후 재발) 이 테스트가 먼저 깨져 원인을 구분해준다."""
-    anomalies = style_diff.check_headings(FORM, OUT, ANCHORS)
+def test_pristine_out_vs_form_is_clean(tmp_path):
+    """손상 주입 전 복사본에는 anomaly가 없어야 한다 —
+    회귀 시 이 테스트가 먼저 깨져 원인을 구분해준다."""
+    clean_out = tmp_path / "clean_out.hwpx"
+    shutil.copyfile(FORM, clean_out)
+    anomalies = style_diff.check_headings(FORM, str(clean_out), ANCHORS)
     assert anomalies == []
 
 

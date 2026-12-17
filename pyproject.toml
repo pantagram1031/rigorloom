@@ -60,6 +60,7 @@ addopts = "-ra"
 # Collect locally with ``pytest -m research``; CI never rematches them.
 markers = [
     "research: own_render research pins; skipped on GITHUB_ACTIONS (rematch freeze)",
+    "local_workspace: requires private operator files under HWP_MASTER_WS (skipped in CI)",
 ]
 
 # --- wheel surface ------------------------------------------------------------

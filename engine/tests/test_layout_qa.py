@@ -1,7 +1,8 @@
 """layout_qa 신규 체크(줄간격/그림배치/표/본문마커/수식누출) 회귀 테스트.
 
-실제 픽스처(work_v0.3/out.pdf, probe15.pdf) 기반 — COM 불필요, 오프라인.
-픽스처가 없으면(다른 머신) skip. `python -m pytest tests/ -q`.
+커밋된 코퍼스 PDF(tests/corpus/forms/render/*.pdf, tests/corpus/render-check/*.pdf)
+및 합성 in-memory PDF 기반 — COM 불필요, 오프라인.
+`python -m pytest engine/tests/test_layout_qa.py -q`.
 """
 import os
 import sys
@@ -10,23 +11,31 @@ import pytest
 
 HERE = os.path.dirname(__file__)
 ROOT = os.path.dirname(HERE)
+REPO_ROOT = os.path.dirname(ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import layout_qa  # noqa: E402
 
-_WS = os.environ.get("HWP_MASTER_WS", "")  # set to a local agenthwpx workspace to run fixture-backed tests
-FIXDIR = os.path.join(_WS, "work_v0.3") if _WS else ""
-OUT_PDF = os.path.join(FIXDIR, "out.pdf") if _WS else ""
-PROBE_PDF = os.path.join(FIXDIR, "probe15.pdf") if _WS else ""
-
-pytestmark = pytest.mark.skipif(
-    not (os.path.exists(OUT_PDF) and os.path.exists(PROBE_PDF)),
-    reason="real fixtures (out.pdf/probe15.pdf) not present on this machine",
+CORPUS_PDF = os.path.join(
+    REPO_ROOT, "tests", "corpus", "forms", "render",
+    "nrf-gyeolgwa-bogoseo-yangsik.pdf",
+)
+RENDER_CHECK_PDF = os.path.join(
+    REPO_ROOT, "tests", "corpus", "render-check",
+    "render-check-01.pdf",
+)
+KSTARTUP_PDF = os.path.join(
+    REPO_ROOT, "tests", "corpus", "forms", "render",
+    "kstartup-jiwon-sincheongseo-saeopgyehoekseo.pdf",
+)
+MOEL_PDF = os.path.join(
+    REPO_ROOT, "tests", "corpus", "forms", "render",
+    "moel-pyojun-geunrogyeyakseo-2013.pdf",
 )
 
 
 def test_analyze_backward_compatible_keys():
-    res = layout_qa.analyze(OUT_PDF)
+    res = layout_qa.analyze(CORPUS_PDF)
     for key in ("ok", "file", "page_count", "thresholds", "flagged_pages",
                 "pass", "pages"):
         assert key in res
@@ -37,47 +46,81 @@ def test_analyze_backward_compatible_keys():
 
 
 def test_pass_is_and_of_old_and_new_checks():
-    res = layout_qa.analyze(OUT_PDF)
+    res = layout_qa.analyze(CORPUS_PDF)
     checks_pass = not any(res["checks"].values())
     old_pass = not res["flagged_pages"]
     assert res["pass"] == (old_pass and checks_pass)
 
 
 def test_line_spacing_catches_t1_blank_paragraph_on_out_pdf():
-    """T1: out.pdf page 1 has a stray large gap that must fire."""
-    res = layout_qa.analyze(OUT_PDF)
+    """T1: committed corpus PDF page 1 has a stray large gap that must fire."""
+    res = layout_qa.analyze(CORPUS_PDF)
     violations = res["checks"]["line_spacing_uniformity"]
     assert any(v["page"] == 1 for v in violations), (
         "expected check_line_spacing_uniformity to flag a violation on "
-        f"out.pdf page 1; got {violations}"
+        f"corpus PDF page 1; got {violations}"
     )
 
 
-def test_line_spacing_exempts_section_heading_boundaries():
+def _write_synthetic_heading_gaps_pdf(tmp_path):
+    """10pt body lines separated by normal 16pt pitch, plus large gaps
+    (including >100pt and ~35pt) immediately before 15pt section headings."""
+    import fitz
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    y = 80
+    for i in range(5):
+        page.insert_text((50, y), f"Body line {i} normal spacing text.", fontsize=10)
+        y += 16
+    # Large >100pt gap before 15pt heading I.
+    page.insert_text((50, 270), "I. Introduction", fontsize=15)
+    y = 288
+    for i in range(4):
+        page.insert_text((50, y), f"Section I body line {i} text.", fontsize=10)
+        y += 16
+    # ~40pt gap before 15pt heading II.
+    page.insert_text((50, 390), "II. Background", fontsize=15)
+    y = 408
+    for i in range(4):
+        page.insert_text((50, y), f"Section II body line {i} text.", fontsize=10)
+        y += 16
+    # ~40pt gap before 15pt heading III.
+    page.insert_text((50, 510), "III. Method", fontsize=15)
+    y = 528
+    for i in range(3):
+        page.insert_text((50, y), f"Section III body line {i} text.", fontsize=10)
+        y += 16
+    path = tmp_path / "synthetic_heading_gaps.pdf"
+    doc.save(str(path))
+    doc.close()
+    return str(path)
+
+
+def test_line_spacing_exempts_section_heading_boundaries(tmp_path):
     """Known heading-boundary gaps (before 'I.'/'II.'/'III.' at ~15pt size)
-    on out.pdf page 1 must NOT be flagged — they are legitimate section
-    breaks, not blank-paragraph holes."""
-    res = layout_qa.analyze(OUT_PDF)
+    must NOT be flagged — they are legitimate section breaks, not
+    blank-paragraph holes."""
+    pdf_path = _write_synthetic_heading_gaps_pdf(tmp_path)
+    res = layout_qa.analyze(pdf_path)
     violations = res["checks"]["line_spacing_uniformity"]
-    heading_at_y = {236.5, 378.5, 556.3}  # y0 of 'I.'/'II.'/'III.' headings
+    heading_at_y = {270.0, 390.0, 510.0}
     for v in violations:
-        # violation's at_y is the END of the line before the gap, so make
-        # sure none of them immediately precede a heading start.
         assert not any(abs(v["at_y"] - hy) < 5 for hy in heading_at_y), (
             f"false-flagged a section-heading boundary: {v}"
         )
 
 
-def test_line_spacing_probe15_no_false_positive_on_big_heading_gaps():
-    res = layout_qa.analyze(PROBE_PDF)
+def test_line_spacing_probe15_no_false_positive_on_big_heading_gaps(tmp_path):
+    pdf_path = _write_synthetic_heading_gaps_pdf(tmp_path)
+    res = layout_qa.analyze(pdf_path)
     violations = res["checks"]["line_spacing_uniformity"]
-    # The 106.9pt and 25.6pt gaps before size~15pt headings must be exempt.
+    # The >100pt and ~35pt gaps before size~15pt headings must be exempt.
     assert not any(v["gap_pt"] > 100 for v in violations)
 
 
 def test_check_figure_placement_returns_list_shape():
     import fitz
-    doc = fitz.open(OUT_PDF)
+    doc = fitz.open(RENDER_CHECK_PDF)
     for page in doc:
         violations = layout_qa.check_figure_placement(page)
         assert isinstance(violations, list)
@@ -86,20 +129,22 @@ def test_check_figure_placement_returns_list_shape():
     doc.close()
 
 
-def test_check_tables_no_false_positive_on_heading_text():
-    """out.pdf page 1 has a 'III.' heading that older find_tables heuristics
-    could misdetect as a 1x2 table — must be filtered as non-table noise."""
+def test_check_tables_no_false_positive_on_heading_text(tmp_path):
+    """A 'III.' heading that older find_tables heuristics could misdetect
+    as a 1x2 table must be filtered as non-table noise."""
     import fitz
-    doc = fitz.open(OUT_PDF)
-    page = doc[0]
-    violations = layout_qa.check_tables(page)
-    assert violations == []
-    doc.close()
+    pdf_path = _write_synthetic_heading_gaps_pdf(tmp_path)
+    for path in (pdf_path, MOEL_PDF):
+        doc = fitz.open(path)
+        page = doc[0]
+        violations = layout_qa.check_tables(page)
+        assert violations == []
+        doc.close()
 
 
 def test_check_body_markers_shape():
     import fitz
-    for path in (OUT_PDF, PROBE_PDF):
+    for path in (KSTARTUP_PDF, RENDER_CHECK_PDF):
         doc = fitz.open(path)
         for page in doc:
             violations = layout_qa.check_body_markers(page)
@@ -111,7 +156,7 @@ def test_check_body_markers_shape():
 
 def test_check_equations_no_latex_leak_in_fixtures():
     import fitz
-    for path in (OUT_PDF, PROBE_PDF):
+    for path in (CORPUS_PDF, RENDER_CHECK_PDF):
         doc = fitz.open(path)
         for page in doc:
             violations = layout_qa.check_equations(page)
@@ -120,7 +165,7 @@ def test_check_equations_no_latex_leak_in_fixtures():
 
 
 def test_run_new_checks_aggregates_all_pages():
-    checks = layout_qa.run_new_checks(OUT_PDF)
+    checks = layout_qa.run_new_checks(CORPUS_PDF)
     assert set(checks.keys()) == {
         "line_spacing_uniformity", "figure_placement", "tables",
         "body_markers", "equations",
@@ -158,8 +203,8 @@ def test_check_guide_file_remnants_absent_guide_strings_is_noop():
 
 def test_run_new_checks_guide_strings_absent_unchanged():
     """guide_strings 생략 시 run_new_checks 결과가 기존과 동일해야 한다(가산적)."""
-    checks_without = layout_qa.run_new_checks(OUT_PDF)
-    checks_with_none = layout_qa.run_new_checks(OUT_PDF, guide_strings=None)
+    checks_without = layout_qa.run_new_checks(CORPUS_PDF)
+    checks_with_none = layout_qa.run_new_checks(CORPUS_PDF, guide_strings=None)
     assert checks_without == checks_with_none
 
 
@@ -224,11 +269,11 @@ def test_spacing_skip_pages_absent_is_default_behavior():
 def test_run_new_checks_spacing_skip_pages_threads_through():
     """run_new_checks(spacing_skip_pages=...) 가 실제로 해당 페이지의
     line_spacing_uniformity 위반을 제거해야 한다."""
-    checks_default = layout_qa.run_new_checks(OUT_PDF)
+    checks_default = layout_qa.run_new_checks(CORPUS_PDF)
     default_pages = {v["page"] for v in checks_default["line_spacing_uniformity"]}
-    assert default_pages, "expected out.pdf to have at least one flagged page (T1 fixture)"
+    assert default_pages, "expected corpus PDF to have at least one flagged page"
     a_page = sorted(default_pages)[0]
-    checks_skipped = layout_qa.run_new_checks(OUT_PDF, spacing_skip_pages={a_page})
+    checks_skipped = layout_qa.run_new_checks(CORPUS_PDF, spacing_skip_pages={a_page})
     remaining_pages = {v["page"] for v in checks_skipped["line_spacing_uniformity"]}
     assert a_page not in remaining_pages
 
@@ -242,8 +287,8 @@ def test_parse_skip_pages_cli_helper():
 
 def test_analyze_spacing_skip_pages_default_unchanged():
     """analyze()에 spacing_skip_pages를 안 주면 결과가 기존과 완전히 동일."""
-    res_default = layout_qa.analyze(OUT_PDF)
-    res_explicit_none = layout_qa.analyze(OUT_PDF, spacing_skip_pages=None)
+    res_default = layout_qa.analyze(CORPUS_PDF)
+    res_explicit_none = layout_qa.analyze(CORPUS_PDF, spacing_skip_pages=None)
     assert res_default == res_explicit_none
 
 

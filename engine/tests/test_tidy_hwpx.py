@@ -1,13 +1,11 @@
 """tidy_hwpx.py 회귀 테스트 (T7 대응: COM 기반 blank-paragraph 정리 대체).
 
-실제 픽스처(reports/report-aliasing-sampling/output/out.hwpx) 기반 — 없으면 skip.
-COM 불필요, 오프라인. 픽스처는 항상 tmp_path로 복사한 뒤 편집(원본 비파괴).
+커밋된 코퍼스 픽스처(tests/corpus/forms/converted/nrf-gyeolgwa-bogoseo-yangsik.hwpx)
+기반 — COM 불필요, 오프라인. 픽스처는 항상 tmp_path로 복사한 뒤 편집(원본 비파괴).
 
-주의: 라이브 워크스페이스 out.hwpx는 이후 빌드에서 정리될 수 있어(빈 문단이
-이미 tidy돼 있음) 앵커 앞 빈 문단 개수에 결정론적으로 의존할 수 없다 — 그래서
 빈 문단 개수를 직접 검증해야 하는 테스트는 tmp 복사본에 빈 문단 템플릿을
-합성 삽입해(_with_synthetic_blanks) 라이브 파일 상태와 무관하게 만든다.
-`python -m pytest tests/ -q`.
+합성 삽입해(_copy_fixture_with_synthetic_blanks) 결정론적으로 검증한다.
+`python -m pytest engine/tests/test_tidy_hwpx.py -q`.
 """
 import json
 import os
@@ -18,24 +16,42 @@ import pytest
 
 HERE = os.path.dirname(__file__)
 ROOT = os.path.dirname(HERE)
+REPO_ROOT = os.path.dirname(ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import tidy_hwpx  # noqa: E402
 
-_WS = os.environ.get("HWP_MASTER_WS", "")  # set to a local agenthwpx workspace to run fixture-backed tests
-FIXTURE = os.path.join(_WS, "reports", "report-aliasing-sampling", "output", "out.hwpx") if _WS else ""
-ANCHOR = "Ⅰ. 서 론"
-
-pytestmark = pytest.mark.skipif(
-    not os.path.exists(FIXTURE),
-    reason="real fixture (report-aliasing-sampling/output/out.hwpx) not present on this machine",
+CORPUS_FIXTURE = os.path.join(
+    REPO_ROOT, "tests", "corpus", "forms", "converted",
+    "nrf-gyeolgwa-bogoseo-yangsik.hwpx",
 )
+FIXTURE = CORPUS_FIXTURE
+ANCHOR = "Ⅰ. 연구 목적 및 방법"
 
 
 def _copy_fixture(tmp_path):
+    """CORPUS_FIXTURE를 tmp_path로 복사하고, 캡션/객체 테스트가 요구하는
+    결정론적 최상위 문단(표 1./표 2./그림 객체+[그림 1]/일반 본문)을
+    복사본 끝에만 추가한다(원본 코퍼스 비파괴)."""
     import shutil
     dst = tmp_path / "fixture.hwpx"
     shutil.copyfile(FIXTURE, dst)
+    xml = _section_xml(dst)
+    extra_paras = (
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">'
+        '<hp:t>표 1. 실험 조건 요약</hp:t></hp:run></hp:p>'
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">'
+        '<hp:t>표 2. 측정 결과 비교</hp:t></hp:run></hp:p>'
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">'
+        '<hp:pic id="999901"/></hp:run></hp:p>'
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">'
+        '<hp:t>[그림 1] 합성 테스트 그림 캡션</hp:t></hp:run></hp:p>'
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">'
+        '<hp:t>일반 본문 문단입니다.</hp:t></hp:run></hp:p>'
+    )
+    close_idx = xml.rfind("</")
+    assert close_idx != -1, "section0.xml closing tag not found"
+    _write_section(dst, xml[:close_idx] + extra_paras + xml[close_idx:])
     return dst
 
 
@@ -60,9 +76,7 @@ def _copy_fixture_with_synthetic_blanks(tmp_path, anchor, n_blanks):
     복제(같은 paraPrIDRef/styleIDRef, 빈 run)해 만들므로 구조적으로 실제
     빈 문단과 동일하다. 라이브 파일의 현재 tidy 상태와 무관하게 항상 정확히
     n_blanks개의 연속 빈 문단을 확보해 결정론적으로 테스트한다."""
-    dst = tmp_path / "fixture.hwpx"
-    import shutil
-    shutil.copyfile(FIXTURE, dst)
+    dst = _copy_fixture(tmp_path)
     xml = _section_xml(dst)
     paras = tidy_hwpx._find_paragraphs(xml)
     idx = next(i for i, (_s, _e, p) in enumerate(paras) if anchor in tidy_hwpx._para_text(p))
@@ -215,7 +229,7 @@ def test_ambiguous_anchor_refused(tmp_path):
     src = _copy_fixture(tmp_path)
     out = tmp_path / "out.hwpx"
     with pytest.raises(SystemExit) as ei:
-        tidy_hwpx.tidy_hwpx(src, ["통과"], [], keep=1, out_path=out)  # appears 5x in table
+        tidy_hwpx.tidy_hwpx(src, ["연구"], [], keep=1, out_path=out)  # appears many times
     assert ei.value.code == 1
     assert not out.exists()
 
@@ -298,9 +312,7 @@ def _copy_fixture_with_keep_with_next_reset(tmp_path, prefixes):
     있을 수 있어(캡션이 이미 keepWithNext=1) 패치 카운트에 결정론적으로
     의존하는 테스트가 fixture 드리프트에 흔들린다. test_para_formats.py의
     '합성 손상 사본'과 동일한 전략으로 항상 미패치 상태에서 시작한다."""
-    import shutil
-    dst = tmp_path / "fixture.hwpx"
-    shutil.copyfile(FIXTURE, dst)
+    dst = _copy_fixture(tmp_path)
     xml = _section_xml(dst)
     paras = tidy_hwpx._find_top_level_paragraphs_with_prattrs(xml)
     new_xml = xml
@@ -452,7 +464,7 @@ def test_keep_with_next_cli_combines_with_before_after(tmp_path):
 # --typeset-defaults (widowOrphan everywhere + keepWithNext on headings/captions)
 # ---------------------------------------------------------------------------
 
-TYPESET_ANCHORS = ["Ⅰ. 서 론"]
+TYPESET_ANCHORS = [ANCHOR]
 TYPESET_CAPTION_PREFIXES = ["표 ", "[그림"]
 
 
@@ -507,7 +519,7 @@ def test_typeset_defaults_heading_and_caption_get_keep_with_next_plain_body_does
                 return _breaksetting_attrs(defs, pid)["keepWithNext"], text
         return None, None
 
-    kwn, text = kwn_for_text_starting_with("Ⅰ. 서 론")
+    kwn, text = kwn_for_text_starting_with(ANCHOR)
     assert text is not None
     assert kwn == "1"
 
