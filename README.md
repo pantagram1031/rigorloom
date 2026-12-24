@@ -79,6 +79,13 @@ on `main` powering the local browser UI (`rigorloom ui`), while the native
 Tauri desktop shell under `desktop/src-tauri/` remains **pre-alpha** — do
 not rely on it as shipped software.
 
+**Package boundary (`rigorloom` vs `rigorloom-studio`).** This repository
+(`pantagram1031/rigorloom`, MIT) is the canonical public `rigorloom` Python
+package and `rigorloom` CLI (`rigorloom guard`, `rigorloom mcp --allow DIR`,
+etc.). The separate editor companion embedded in the private `pantagram1031/hwp-engine`
+repository is packaged as `rigorloom-studio` with its own `rigorloom-studio`
+CLI so both tools can coexist in one Python environment without collisions.
+
 ## Quick start
 
 Only Python 3.10+ (standard library) is required.
