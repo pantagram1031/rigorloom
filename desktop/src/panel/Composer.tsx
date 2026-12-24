@@ -1,10 +1,11 @@
 import { useRef, type KeyboardEvent } from "react";
 
-import { openSettings } from "../shell/bindings";
+import { openSettings, pickAndOpenFile } from "../shell/bindings";
 import { keymapChord } from "../shell/keymap";
 import { isComposingEvent } from "../shell/keys";
 import type { UiLanguage } from "../i18n/vocabulary";
 import { composerBlocker, composerDraftAfterSend, composerDraftOf, setComposerDraft, useComposerDraftText, useWorkspace } from "../store";
+import type { ProviderSettings } from "../types";
 import { buttonTitle } from "../ui/Button";
 import { cancelRequest, clearContext, sendRequest } from "./actions";
 import { tp } from "./i18n";
@@ -20,19 +21,56 @@ export function composerMode(blocker: string | null, provider: string, hasDocume
   return provider === "mock" ? "test" : "ready";
 }
 
+/** Localized guidance for each disconnected `composerBlocker` code. */
+export function composerBlockerMessage(
+  blocker: string | null,
+  provider: ProviderSettings,
+  lang: UiLanguage,
+): string {
+  switch (blocker) {
+    case "no_credential": {
+      const name =
+        provider.provider === "anthropic"
+          ? "Anthropic"
+          : provider.router?.model?.trim() || tp("wp4_thread_agent", lang);
+      return tp("wp4_composer_key_needed", lang, [name]);
+    }
+    case "no_credential_name":
+      return tp("wp4_composer_credential_name_needed", lang);
+    case "no_base_url":
+      return tp("wp4_composer_base_url_needed", lang);
+    case "no_host":
+      return tp("wp4_composer_host_unavailable", lang);
+    case "agent_not_connected":
+    default:
+      return tp("wp4_composer_disconnected", lang);
+  }
+}
+
 export function Composer({ lang }: { lang: UiLanguage }) {
   const doc = useWorkspace((s) => s.activeSessionId);
   const blocker = useWorkspace(composerBlocker);
-  const provider = useWorkspace((s) => s.provider.provider);
+  const providerSettings = useWorkspace((s) => s.provider);
   const text = useComposerDraftText();
   const context = panelSlice.use(doc, (s) => s.context);
-  const mode = composerMode(blocker, provider, Boolean(doc));
+  const mode = composerMode(blocker, providerSettings.provider, Boolean(doc));
   const ref = useRef<HTMLTextAreaElement | null>(null);
 
-  if (mode === "disconnected" || mode === "no_document") {
+  if (mode === "no_document") {
+    return (
+      <div className="rp-composer rp-composer--off" data-testid="composer" data-state="no_document">
+        <span className="rp-composer-off">{tp("wp4_composer_no_document", lang)}</span>
+        <button type="button" className="rp-link" onClick={() => void pickAndOpenFile()} data-testid="composer-open-file">
+          {tp("wp4_composer_open_file", lang)}
+        </button>
+      </div>
+    );
+  }
+
+  if (mode === "disconnected") {
     return (
       <div className="rp-composer rp-composer--off" data-testid="composer" data-state="disconnected">
-        <span className="rp-composer-off">{tp("wp4_composer_disconnected", lang)}</span>
+        <span className="rp-composer-off">{composerBlockerMessage(blocker, providerSettings, lang)}</span>
         <button type="button" className="rp-link" onClick={() => openSettings("settings:agent")} data-testid="composer-connect">
           {tp("wp4_composer_connect", lang)}
         </button>

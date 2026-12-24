@@ -1,11 +1,38 @@
 import type { UiLanguage } from "../i18n/vocabulary";
 import { shortHash, type ChangeSetView } from "../model/changes";
+import { openSettings } from "../shell/bindings";
 import { useWorkspace } from "../store";
 import type { Turn } from "../types";
-import { setTab } from "./actions";
+import { sendRequest, setTab } from "./actions";
 import { PlanHash } from "./bits";
 import { clockTime, revisionName, tp } from "./i18n";
 import { panelSlice } from "./state";
+
+const CONNECTION_ERROR_CODE_RE =
+  /^(no_host|no_credential|no_credential_name|no_base_url|agent_not_connected|provider|auth|unauthorized|connect|network|host_)/i;
+
+/** Format a structured `{ code, message }` error for display. */
+export function formatTurnDiagnostic(err: { code?: string; message?: string } | null | undefined): string | null {
+  if (!err) return null;
+  const code = typeof err.code === "string" ? err.code.trim() : "";
+  const message = typeof err.message === "string" ? err.message.trim() : "";
+  if (code && message) return `${code}: ${message}`;
+  if (message) return message;
+  if (code) return code;
+  return null;
+}
+
+function hasDiagnosticMessage(err: { message?: string } | null | undefined): boolean {
+  return typeof err?.message === "string" && err.message.trim().length > 0;
+}
+
+/** Whether a failed turn warrants a direct link to Agent Settings. */
+export function shouldShowSettingsAction(turn: Turn, connected: boolean): boolean {
+  if (turn.payload?.providerFault) return true;
+  if (!connected) return true;
+  const code = turn.error?.code ?? "";
+  return CONNECTION_ERROR_CODE_RE.test(code);
+}
 
 /** The turns that belong to this document. */
 export function turnsFor(turns: readonly Turn[], sessionId: string | null, activeTurn: string | null): Turn[] {
@@ -86,9 +113,57 @@ export function ThreadPane({
                       {stepName(turn, lang)}
                     </p>
                   ) : turn.phase === "failed" ? (
-                    <p className="rp-msg-text rp-msg-text--attn">
-                      {turn.error?.code === "cancelled" ? tp("wp4_thread_cancelled", lang) : tp("wp4_thread_failed", lang)}
-                    </p>
+                    turn.error?.code === "cancelled" ? (
+                      <p className="rp-msg-text rp-msg-text--attn">{tp("wp4_thread_cancelled", lang)}</p>
+                    ) : (
+                      (() => {
+                        const fault = turn.payload?.providerFault ?? null;
+                        const faultText = formatTurnDiagnostic(fault);
+                        const errText = formatTurnDiagnostic(turn.error);
+                        const hasMsg = hasDiagnosticMessage(fault) || hasDiagnosticMessage(turn.error);
+                        const showSettings = shouldShowSettingsAction(turn, connected);
+                        return (
+                          <div className="rp-msg-failure" data-testid="thread-failure">
+                            {faultText ? (
+                              <p className="rp-msg-text rp-msg-text--attn" data-testid="thread-fault">
+                                {faultText}
+                              </p>
+                            ) : null}
+                            {errText ? (
+                              <p className="rp-msg-text rp-msg-text--attn" data-testid="thread-error">
+                                {errText}
+                              </p>
+                            ) : null}
+                            {!hasMsg ? (
+                              <p className="rp-msg-text rp-msg-text--attn" data-testid="thread-failed-fallback">
+                                {tp("wp4_thread_failed", lang)}
+                              </p>
+                            ) : null}
+                            <div className="rp-msg-actions">
+                              <button
+                                type="button"
+                                className="rp-btn"
+                                disabled={Boolean(activeTurn) || !turn.instruction.trim()}
+                                onClick={() => void sendRequest(turn.instruction)}
+                                data-testid="thread-retry"
+                              >
+                                {tp("wp4_thread_retry", lang)}
+                              </button>
+                              {showSettings ? (
+                                <button
+                                  type="button"
+                                  className="rp-link"
+                                  onClick={() => openSettings("settings:agent")}
+                                  data-testid="thread-settings"
+                                >
+                                  {tp("wp4_thread_settings", lang)}
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })()
+                    )
                   ) : (
                     <>
                       {turn.payload?.closingText ? <p className="rp-msg-text">{turn.payload.closingText}</p> : null}
