@@ -14,7 +14,9 @@ export function resolveReturn(binding: ApprovalBindingRef, reason: string): Prom
 
 export interface StyleCheckFinding {
   rule: string;
+  severity: string;
   message: string;
+  suggest: string;
   excerpt: string;
   at: string | null;
 }

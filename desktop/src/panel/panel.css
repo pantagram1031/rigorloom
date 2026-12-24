@@ -1007,6 +1007,23 @@
   margin-top: 4px;
 }
 
+.rp-msg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.rp-msg-actions .rp-btn {
+  height: 24px;
+  font-size: 12px;
+}
+
+.rp-msg-actions .rp-link {
+  font-size: 12px;
+}
+
 /* --- composer --------------------------------------------------------------------------- */
 
 .rp-composer {
@@ -1028,15 +1045,20 @@
 
 .rp-composer--off {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 16px;
+  gap: 4px 8px;
+  min-height: 44px;
+  padding: 8px 16px;
   font-size: 12px;
 }
 
 .rp-composer-off {
   color: var(--attn);
+}
+
+.rp-composer--off[data-state="no_document"] .rp-composer-off {
+  color: var(--text-2);
 }
 
 .rp-composer-top {
@@ -1174,10 +1196,39 @@
   padding: 0;
 }
 
+.rp-style-error-detail {
+  margin: 4px 16px 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--attn);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .rp-style-row {
   display: flex;
   flex-direction: column;
-  padding: 4px 16px;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 16px;
+}
+
+.rp-check-row.rp-style-row {
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 16px;
+}
+
+.rp-style-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rp-style-severity {
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
 }
 
 .rp-style-msg {
@@ -1187,6 +1238,11 @@
 .rp-style-excerpt {
   font-size: 12px;
   color: var(--text-2);
+}
+
+.rp-style-suggest {
+  font-size: 12px;
+  color: var(--text-3);
 }
 
 /* --- narrow -------------------------------------------------------------------------------- */

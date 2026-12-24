@@ -9,6 +9,7 @@ import { registerCommand } from "./commands";
 import { defineContext, dispatch, type KeyEventLike, overlayOpen, setBrowserMode } from "./keys";
 import { bindKey } from "./keymap";
 import { pickAndOpenFile, pickFolder } from "./open";
+export { pickAndOpenFile };
 import {
   activeTabSessionId,
   docLayout,

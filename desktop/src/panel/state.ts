@@ -17,9 +17,16 @@ export type ConfirmPhase = "idle" | "pruning" | "requesting" | "applying" | "fai
 
 export interface StyleFinding {
   rule: string;
+  severity: string;
   message: string;
+  suggest: string;
   excerpt: string;
   at: string | null;
+}
+
+export interface StyleCheckError {
+  code: string;
+  message: string | null;
 }
 
 /** What the filled 결재란 shows after the draft is gone. */
@@ -56,7 +63,7 @@ export interface PanelDocState {
   returned: ReturnedRecord | null;
   /** Bumped when a blocked 승인 is pressed, so the footer reason pulses. */
   pulse: number;
-  style: { phase: "idle" | "running" | "ready" | "failed"; findings: StyleFinding[]; error: string | null };
+  style: { phase: "idle" | "running" | "ready" | "failed"; findings: StyleFinding[]; error: StyleCheckError | null };
   /** Composer context chip, e.g. the selected seat's name. */
   context: string | null;
 }

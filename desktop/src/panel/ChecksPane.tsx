@@ -5,9 +5,36 @@ import { isChangedFact, needsLook, type ChangeItem, type ChangeSetView } from ".
 import { keymapChord } from "../shell/keymap";
 import { useWorkspace } from "../store";
 import { buttonTitle } from "../ui/Button";
-import { runStyleCheck, select, setTab } from "./actions";
+import { navigateToStyleFinding, parseStyleParaIndex, runStyleCheck, select, setTab } from "./actions";
 import { tp } from "./i18n";
-import { panelSlice } from "./state";
+import { panelSlice, type StyleFinding } from "./state";
+
+function styleSeverityLabel(severity: string, lang: UiLanguage): string {
+  if (severity === "error") return tp("wp4_checks_style_severity_error", lang);
+  if (severity === "notice") return tp("wp4_checks_style_severity_notice", lang);
+  return severity;
+}
+
+function StyleFindingBody({ finding, lang }: { finding: StyleFinding; lang: UiLanguage }) {
+  const severity = finding.severity?.trim();
+  return (
+    <>
+      <span className="rp-style-head">
+        {severity ? (
+          <span
+            className={severity === "error" ? "rp-tag rp-tag--attn rp-style-severity" : "rp-tag rp-style-severity"}
+            data-severity={severity}
+          >
+            {styleSeverityLabel(severity, lang)}
+          </span>
+        ) : null}
+        <span className="rp-style-msg">{finding.message}</span>
+      </span>
+      {finding.excerpt ? <span className="rp-style-excerpt">{finding.excerpt}</span> : null}
+      {finding.suggest ? <span className="rp-style-suggest">{finding.suggest}</span> : null}
+    </>
+  );
+}
 
 function Group({ title, count, children, testId }: { title: string; count: number; children: ReactNode; testId: string }) {
   return (
@@ -122,14 +149,33 @@ export function ChecksPane({ view, lang, guardState }: { view: ChangeSetView | n
             ) : null}
             {style.phase === "failed" ? <span className="rp-pane-status rp-attn">{tp("wp4_checks_style_failed", lang)}</span> : null}
           </div>
+          {style.phase === "failed" && style.error?.message ? (
+            <p className="rp-style-error-detail" data-testid="style-error-detail">
+              {style.error.message}
+            </p>
+          ) : null}
           {style.findings.length > 0 ? (
             <ul className="rp-check-list" data-testid="style-findings">
-              {style.findings.map((f, i) => (
-                <li key={`${f.rule}-${i}`} className="rp-style-row">
-                  <span className="rp-style-msg">{f.message}</span>
-                  <span className="rp-style-excerpt">{f.excerpt}</span>
-                </li>
-              ))}
+              {style.findings.map((f, i) => {
+                const clickable = parseStyleParaIndex(f.at) !== null;
+                return clickable ? (
+                  <li key={`${f.rule}-${i}`}>
+                    <button
+                      type="button"
+                      className="rp-check-row rp-style-row"
+                      onClick={() => navigateToStyleFinding(f.at)}
+                      data-testid={`style-finding-${i}`}
+                      data-at={f.at ?? undefined}
+                    >
+                      <StyleFindingBody finding={f} lang={lang} />
+                    </button>
+                  </li>
+                ) : (
+                  <li key={`${f.rule}-${i}`} className="rp-style-row" data-testid={`style-finding-${i}`}>
+                    <StyleFindingBody finding={f} lang={lang} />
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
         </Group>

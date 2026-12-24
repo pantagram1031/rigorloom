@@ -34,7 +34,14 @@ import {
   type Decision,
   type TickId,
 } from "../model/changes";
-import { canvas, getCanvasSlice, recordCanvasDecisions, restoreCanvasDecision, setCanvasSlice } from "../canvas/controller";
+import {
+  canvas,
+  getCanvasSlice,
+  recordCanvasDecisions,
+  restoreCanvasDecision,
+  scrollCanvasToTarget,
+  setCanvasSlice,
+} from "../canvas/controller";
 import { showRightTab } from "../shell/bindings";
 import { docLayout } from "../shell/shellState";
 import { getState, headCandidate, showToast, subscribeWorkspace } from "../store";
@@ -431,6 +438,23 @@ export function clearContext(): void {
   panelSlice.set(doc(), { context: null });
 }
 
+/** Parse a 0-based paragraph address (`p<N>`) from a style finding. */
+export function parseStyleParaIndex(at: string | null | undefined): number | null {
+  if (!at) return null;
+  const match = /^p(\d+)$/.exec(at.trim());
+  if (!match) return null;
+  const index = Number(match[1]);
+  return Number.isSafeInteger(index) ? index : null;
+}
+
+/** Scroll the document canvas to a style finding's paragraph when addressed. */
+export function navigateToStyleFinding(at: string | null | undefined): boolean {
+  const atPara = parseStyleParaIndex(at);
+  if (atPara === null) return false;
+  scrollCanvasToTarget({ atPara });
+  return true;
+}
+
 /** F8 / `문체 점검`: run the read-only style check on what the page shows. */
 export async function runStyleCheck(): Promise<void> {
   const d = doc();
@@ -442,7 +466,9 @@ export async function runStyleCheck(): Promise<void> {
     const result = await styleCheck(d, headCandidate(getState())?.runId ?? null);
     panelSlice.set(d, { style: { phase: "ready", findings: result.findings, error: null } });
   } catch (e) {
-    const err = e as { code?: string };
-    panelSlice.set(d, { style: { phase: "failed", findings: [], error: err?.code ?? "style_unavailable" } });
+    const err = e as { code?: string; message?: string };
+    const code = typeof err?.code === "string" && err.code.trim() ? err.code.trim() : "style_unavailable";
+    const message = typeof err?.message === "string" && err.message.trim() ? err.message.trim() : null;
+    panelSlice.set(d, { style: { phase: "failed", findings: [], error: { code, message } } });
   }
 }
