@@ -1254,7 +1254,7 @@
 .sh-narrow {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   height: 100vh;
   height: 100dvh;
 }
@@ -1300,6 +1300,100 @@
 .sh-narrow-main .sh-start {
   display: block;
   padding: 16px 14px 20px;
+}
+
+.sh-narrow-footer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--chrome);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.sh-narrow-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: var(--ctl-touch);
+  padding: 0 var(--s-4) 0 var(--s-12);
+  border-bottom: 1px solid var(--line);
+  color: var(--attn);
+}
+
+.sh-narrow-notice:last-child {
+  border-bottom: 0;
+}
+
+.sh-narrow-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--s-4) 0;
+  word-break: keep-all;
+}
+
+.sh-narrow-notice-close {
+  flex: none;
+  color: var(--text-2);
+}
+
+.sh-narrow-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  min-height: var(--ctl-touch);
+  padding: 0 var(--s-4);
+}
+
+.sh-narrow-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sh-narrow-zoom {
+  margin-left: auto;
+}
+
+.sh-narrow-page-pos {
+  padding: 0 var(--s-4);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.sh-narrow-ctl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ctl-touch);
+  min-height: var(--ctl-touch);
+  padding: 0 var(--s-4);
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  cursor: pointer;
+}
+
+.sh-narrow-ctl-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.sh-narrow-ctl-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sh-narrow-zoom-pct {
+  padding: 0 var(--s-8);
+  white-space: nowrap;
 }
 
 

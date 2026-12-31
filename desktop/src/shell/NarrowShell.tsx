@@ -5,7 +5,11 @@
  */
 import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { Mark } from "../brand";
+import { fitCanvasWidth, stepCanvasPage, stepCanvasZoom } from "../canvas/actions";
+import { setCanvasSlice, useCanvasSlice } from "../canvas/controller";
 import { S } from "../i18n/v2/shell";
+import { wp3t } from "../i18n/v2/wp3";
+import type { UiLanguage } from "../i18n/vocabulary";
 import { useWorkspace } from "../store";
 import { openSettings, toggleRight } from "./bindings";
 import { docTitle, pendingCount } from "./docInfo";
@@ -122,6 +126,7 @@ export function NarrowShell({ tab }: { tab: Tab | null }) {
           </div>
         ) : null}
       </main>
+      <NarrowFooter sessionId={sessionId} lang={lang} />
       {sessionId ? (
         <div
           className="sh-narrow-sheet"
@@ -159,6 +164,106 @@ export function NarrowShell({ tab }: { tab: Tab | null }) {
       ) : null}
       {drawer ? <Drawer sessionId={sessionId} /> : null}
     </div>
+  );
+}
+
+export function NarrowFooter({ sessionId, lang }: { sessionId: string | null; lang: UiLanguage }) {
+  const slice = useCanvasSlice(sessionId);
+  const shellNotice = useShell((s) => s.statusNotice);
+  const notice = (sessionId ? slice.statusNotice : null) || shellNotice || null;
+
+  if (!sessionId && !notice) return null;
+
+  const pageCount = Math.max(1, slice.pageCount);
+  const page = Math.max(1, Math.min(pageCount, slice.page));
+  const pct = slice.effectiveZoomPct ?? Math.round(slice.zoom * 100);
+
+  const dismissNotice = () => {
+    if (sessionId && slice.statusNotice) {
+      setCanvasSlice({ statusNotice: null }, sessionId);
+    }
+    if (getShell().statusNotice) {
+      setShell({ statusNotice: null });
+    }
+  };
+
+  return (
+    <footer className="sh-narrow-footer" data-testid="narrow-footer" data-docked="true">
+      {notice ? (
+        <div className="sh-narrow-notice" data-testid="status-canvas-notice" role="status">
+          <span className="sh-narrow-notice-text">{notice}</span>
+          <button
+            type="button"
+            className="sh-iconbtn sh-iconbtn--touch sh-narrow-notice-close"
+            aria-label={S.t("shell_win_close", lang)}
+            onClick={dismissNotice}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      ) : null}
+      {sessionId ? (
+        <div className="sh-narrow-controls">
+          {pageCount > 1 ? (
+            <div className="sh-narrow-group sh-narrow-pager" data-testid="narrow-pager">
+              <button
+                type="button"
+                className="sh-narrow-ctl-btn"
+                data-testid="page-prev"
+                disabled={page <= 1}
+                aria-label={wp3t("page_previous", lang)}
+                onClick={() => stepCanvasPage(-1, sessionId)}
+              >
+                ‹
+              </button>
+              <span className="sh-narrow-page-pos rl-num" data-testid="status-page-pos">
+                {wp3t("status_page_pos", lang, [page, pageCount])}
+              </span>
+              <button
+                type="button"
+                className="sh-narrow-ctl-btn"
+                data-testid="page-next"
+                disabled={page >= pageCount}
+                aria-label={wp3t("page_next", lang)}
+                onClick={() => stepCanvasPage(1, sessionId)}
+              >
+                ›
+              </button>
+            </div>
+          ) : null}
+          <div className="sh-narrow-group sh-narrow-zoom" data-testid="status-zoom">
+            <button
+              type="button"
+              className="sh-narrow-ctl-btn"
+              data-testid="zoom-out"
+              aria-label={wp3t("zoom_out", lang)}
+              onClick={() => stepCanvasZoom(-0.1)}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="sh-narrow-ctl-btn sh-narrow-zoom-pct rl-num"
+              data-testid="zoom-fit-reset"
+              title={wp3t("zoom_fit_width", lang)}
+              aria-label={wp3t("zoom_fit_width", lang)}
+              onClick={() => fitCanvasWidth()}
+            >
+              {`${(pct / 100).toFixed(2)}×`}
+            </button>
+            <button
+              type="button"
+              className="sh-narrow-ctl-btn"
+              data-testid="zoom-in"
+              aria-label={wp3t("zoom_in", lang)}
+              onClick={() => stepCanvasZoom(0.1)}
+            >
+              +
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </footer>
   );
 }
 

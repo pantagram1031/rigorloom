@@ -108,6 +108,14 @@ export function setShell(patch: Partial<ShellState>): void {
   for (const l of listeners) l();
 }
 
+export function dismissNarrowDrawer(): boolean {
+  if (state.breakpoint === "narrow" && state.narrowDrawerOpen) {
+    setShell({ narrowDrawerOpen: false });
+    return true;
+  }
+  return false;
+}
+
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => {
