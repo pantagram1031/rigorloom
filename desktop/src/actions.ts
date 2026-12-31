@@ -214,7 +214,7 @@ export async function loadInspect(sessionId: string, force = false): Promise<boo
  * is still refused is dropped rather than retried forever — the cells it
  * covered fall back to their graph preview, which the UI marks as a preview.
  */
-const REGION_CHUNK = 40;
+export const REGION_CHUNK = 40;
 
 export async function loadText(sessionId: string, force = false): Promise<boolean> {
   if (!force && getState().texts[sessionId]) {

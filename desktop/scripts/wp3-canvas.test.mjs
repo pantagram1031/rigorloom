@@ -143,12 +143,21 @@ function loadWp3Stack() {
   const changeModel = loadTsModule("src/model/changes.ts");
   const controller = loadTsModule("src/canvas/controller.ts", { "../store": h.store, "../model/changes": changeModel });
   // Cell runs the stubbed runtime answers for a cell edit; a test sets them.
-  const cellRuns = { regions: [] };
+  const cellRuns = { regions: [], readRegionCalls: [], handler: null };
+  const runMap = loadTsModule("src/run_map.ts");
   const actions = loadTsModule("src/canvas/actions.ts", {
     "../actions": h.legacyActionsStub,
     "../i18n/v2/wp3": wp3,
-    "../run_map": loadTsModule("src/run_map.ts"),
-    "../runtime": { readRegion: async () => ({ subject: null, regions: cellRuns.regions }) },
+    "../run_map": runMap,
+    "../runtime": {
+      readRegion: async (sessionId, regions, runId) => {
+        cellRuns.readRegionCalls.push({ sessionId, regions, runId });
+        if (typeof cellRuns.handler === "function") {
+          return cellRuns.handler(sessionId, regions, runId);
+        }
+        return { subject: null, regions: cellRuns.regions };
+      },
+    },
     "../store": h.store,
     "../workspace/fieldLabels": fieldLabels,
     "./controller": controller,
@@ -203,6 +212,7 @@ function loadWp3Stack() {
   return {
     ...h,
     cellRuns,
+    runMap,
     wp3,
     wp3FormTokens,
     fieldLabels,
@@ -1169,6 +1179,9 @@ function createHookRunner({ runEffects = false } = {}) {
     },
     useMemo(fn) {
       return fn();
+    },
+    useCallback(fn) {
+      return fn;
     },
     useEffect(fn, deps) {
       if (!runEffects) return;
@@ -2218,4 +2231,382 @@ test("SeatEditor takes the coloured mirror when runs arrive before typing, never
   } finally {
     globalThis.window = previousWindow;
   }
+});
+
+test("mapSpanReplacementToRuns handles single-run, cross-run, and refuses UTF-16 surrogate splits", () => {
+  const stack = loadWp3Stack();
+  const { mapSpanReplacementToRuns } = stack.runMap;
+  const threeRuns = [
+    { index: 0, text: "Alpha " },
+    { index: 1, text: "Beta" },
+    { index: 2, text: " Gamma" },
+  ];
+
+  // Single-run match: "Beta" -> "Delta" touches only run 1.
+  const single = mapSpanReplacementToRuns(threeRuns, 6, 10, "Delta");
+  assert.equal(single.kind, "ok");
+  assert.deepEqual(single.edits, [
+    {
+      run: 1,
+      before: "Beta",
+      after: "Delta",
+      rangeStart: 0,
+      rangeEnd: 4,
+      offsetUnit: "utf-16",
+    },
+  ]);
+
+  // Cross-run match: "Beta Gam" -> "Delta G" writes replacement into run 1 and trims run 2.
+  const cross = mapSpanReplacementToRuns(threeRuns, 6, 14, "Delta G");
+  assert.equal(cross.kind, "ok");
+  assert.deepEqual(cross.edits, [
+    {
+      run: 1,
+      before: "Beta",
+      after: "Delta G",
+      rangeStart: 0,
+      rangeEnd: 4,
+      offsetUnit: "utf-16",
+    },
+    {
+      run: 2,
+      before: " Gamma",
+      after: "ma",
+      rangeStart: 0,
+      rangeEnd: 4,
+      offsetUnit: "utf-16",
+    },
+  ]);
+  const joinedCross = threeRuns
+    .map((r) => cross.edits.find((e) => e.run === r.index)?.after ?? r.text)
+    .join("");
+  assert.equal(joinedCross, "Alpha Delta Gma");
+
+  // Surrogate-pair split is refused.
+  const emojiRuns = [{ index: 0, text: "A😀B" }];
+  assert.deepEqual(mapSpanReplacementToRuns(emojiRuns, 1, 2, "X"), {
+    kind: "refused",
+    refusal: "utf16_split",
+  });
+  assert.deepEqual(mapSpanReplacementToRuns(emojiRuns, 2, 4, "X"), {
+    kind: "refused",
+    refusal: "utf16_split",
+  });
+  assert.deepEqual(mapSpanReplacementToRuns([], 0, 1, "X"), {
+    kind: "refused",
+    refusal: "no_inventory",
+  });
+});
+
+test("paragraph replaceFindMatch and replaceAllFindMatches resolve runs via readRegion, overlay pending set_run ops, apply right-to-left, and chunk requests", async () => {
+  const stack = loadWp3Stack();
+  const baseRuns = [
+    { index: 0, text: "Alpha ", charpr: "0" },
+    { index: 1, text: "Beta", charpr: "5" },
+    { index: 2, text: " Gamma", charpr: "6" },
+  ];
+  stack.cellRuns.regions = [
+    { at_para: 7, text: "Alpha Beta Gamma", runs: baseRuns },
+  ];
+
+  // 1. Single-run match replaces only run 1, never run 0.
+  const singleMatch = {
+    id: "p:7#0",
+    targetType: "para",
+    atPara: 7,
+    label: "Alpha Beta Gamma",
+    locationLabel: "",
+    text: "Alpha Beta Gamma",
+    matchStart: 6,
+    matchEnd: 10,
+  };
+  assert.equal(await stack.actions.replaceFindMatch(singleMatch, "Beta", "Delta"), true);
+  assert.equal(stack.queuedOps.length, 1);
+  assert.equal(stack.queuedOps[0].kind, "set_run");
+  assert.equal(stack.queuedOps[0].atPara, 7);
+  assert.equal(stack.queuedOps[0].run, 1);
+  assert.equal(stack.queuedOps[0].text, "Delta");
+  assert.equal(stack.queuedOps[0].before, "Beta");
+  assert.equal(stack.cellRuns.readRegionCalls.length, 1);
+  assert.deepEqual(stack.cellRuns.readRegionCalls[0].regions, [{ atPara: 7 }]);
+
+  // 2. Subsequent cross-run match overlays the pending set_run ("Delta") on run 1 and trims run 2.
+  const crossMatch = {
+    id: "p:7#0",
+    targetType: "para",
+    atPara: 7,
+    label: "Alpha Delta Gamma",
+    locationLabel: "",
+    text: "Alpha Delta Gamma",
+    matchStart: 6,
+    matchEnd: 15,
+  };
+  assert.equal(await stack.actions.replaceFindMatch(crossMatch, "Delta Gam", "Omega G"), true);
+  const byRun = new Map(stack.queuedOps.map((op) => [op.run, op]));
+  assert.equal(byRun.get(1)?.text, "Omega G");
+  assert.equal(byRun.get(1)?.before, "Beta");
+  assert.equal(byRun.get(2)?.text, "ma");
+  assert.equal(byRun.get(2)?.before, " Gamma");
+  assert.equal(byRun.has(0), false);
+
+  // 3. Rejected set_run ops are ignored when overlaying pending runs.
+  stack.queuedOps.splice(0, stack.queuedOps.length);
+  stack.queuedOps.push({
+    opId: "op-rejected",
+    kind: "set_run",
+    atPara: 7,
+    run: 1,
+    text: "RejectedText",
+    before: "Beta",
+    origin: "agent",
+  });
+  stack.controller.setCanvasSlice({
+    decisions: { "op-rejected": { decision: "rejected", contentHash: "h" } },
+  });
+  assert.equal(await stack.actions.replaceFindMatch(singleMatch, "Beta", "Delta"), true);
+  assert.equal(stack.queuedOps.find((op) => op.run === 1)?.text, "Delta");
+
+  // 4. Multiple matches in one paragraph are applied right-to-left in replaceAllFindMatches.
+  stack.queuedOps.splice(0, stack.queuedOps.length);
+  stack.controller.setCanvasSlice({ decisions: {} });
+  stack.cellRuns.regions = [
+    {
+      at_para: 12,
+      text: "foo bar foo baz foo",
+      runs: [
+        { index: 0, text: "foo bar " },
+        { index: 1, text: "foo" },
+        { index: 2, text: " baz foo" },
+      ],
+    },
+  ];
+  const repeatedMatches = [
+    { id: "p:12#0", targetType: "para", atPara: 12, label: "foo", locationLabel: "", text: "foo bar foo baz foo", matchStart: 0, matchEnd: 3 },
+    { id: "p:12#1", targetType: "para", atPara: 12, label: "foo", locationLabel: "", text: "foo bar foo baz foo", matchStart: 8, matchEnd: 11 },
+    { id: "p:12#2", targetType: "para", atPara: 12, label: "foo", locationLabel: "", text: "foo bar foo baz foo", matchStart: 16, matchEnd: 19 },
+  ];
+  const replacedCount = await stack.actions.replaceAllFindMatches(repeatedMatches, "foo", "QUX");
+  assert.equal(replacedCount, 1);
+  const p12Ops = new Map(stack.queuedOps.filter((op) => op.atPara === 12).map((op) => [op.run, op.text]));
+  assert.deepEqual(
+    [p12Ops.get(0), p12Ops.get(1), p12Ops.get(2)],
+    ["QUX bar ", "QUX", " baz QUX"],
+  );
+
+  // 5. Chunking: >40 unique paragraphs batch readRegion calls into chunks of 40.
+  stack.queuedOps.splice(0, stack.queuedOps.length);
+  stack.cellRuns.readRegionCalls.length = 0;
+  const manyMatches = [];
+  stack.cellRuns.handler = (_sid, reqRegions) => ({
+    subject: null,
+    regions: reqRegions.map((r) => ({
+      at_para: r.atPara,
+      text: `para ${r.atPara} hit`,
+      runs: [
+        { index: 0, text: `para ${r.atPara} ` },
+        { index: 1, text: "hit" },
+      ],
+    })),
+  });
+  for (let p = 0; p < 45; p += 1) {
+    manyMatches.push({
+      id: `p:${p}#0`,
+      targetType: "para",
+      atPara: p,
+      label: `para ${p}`,
+      locationLabel: "",
+      text: `para ${p} hit`,
+      matchStart: `para ${p} `.length,
+      matchEnd: `para ${p} hit`.length,
+    });
+  }
+  const manyCount = await stack.actions.replaceAllFindMatches(manyMatches, "hit", "done");
+  assert.equal(manyCount, 45);
+  assert.deepEqual(
+    stack.cellRuns.readRegionCalls.map((c) => c.regions.length),
+    [40, 5],
+  );
+  assert.equal(stack.queuedOps.length, 45);
+  assert.ok(stack.queuedOps.every((op) => op.kind === "set_run" && op.run === 1 && op.text === "done"));
+});
+
+test("FindPane enumerates all occurrences, deduplicates via leadPara/leadParas, reflects pending set_run edits live, and enables Replace All for paragraph-only queries", async () => {
+  const stack = loadWp3Stack();
+  const hookReact = createHookRunner({ runEffects: true });
+  const storeWithHook = { ...stack.store, useWorkspace: (sel) => sel(stack.store.getState()) };
+  const externalPlan = loadTsModule("src/workspace/externalPlan.ts");
+  const controllerWithHooks = {
+    ...stack.controller,
+    useCanvasSlice: (sid) => stack.controller.getCanvasSlice(sid),
+    usePublishedKnownPages: () => new Map(),
+    usePublishedPageSource: () => null,
+  };
+  const useCanvasChangesStub = (sid) => {
+    const state = stack.store.getState();
+    const decisions = stack.controller.getCanvasSlice(sid).decisions;
+    return state.draft.ops.map((op, i) => ({
+      id: op.opId,
+      n: i + 1,
+      at: op.kind === "set_run" ? `p${op.atPara}` : `t${op.table}/r${op.row}/c${op.col}`,
+      kind: op.kind,
+      opKind: op.kind,
+      label: "",
+      before: op.before,
+      after: op.text,
+      page: 1,
+      source: op.origin,
+      decision: decisions[op.opId]?.decision ?? "accepted",
+      contentHash: "h",
+      guard: "none",
+      hard: false,
+      isFactChanged: false,
+      isStale: false,
+      cellKey: op.kind === "fill_cell" || op.kind === "replace_at_cell"
+        ? `c:${op.table}:${op.row}:${op.col}`
+        : undefined,
+      atPara: op.kind === "set_run" ? op.atPara : undefined,
+      run: op.kind === "set_run" || op.kind === "replace_at_cell" ? op.run : undefined,
+    }));
+  };
+  const { FindPane } = loadTsModule("src/panes/FindPane.tsx", {
+    react: hookReact,
+    "../i18n/v2/wp3": stack.wp3,
+    "../model/page": stack.pageModel,
+    "../store": storeWithHook,
+    "../workspace/externalPlan": externalPlan,
+    "../workspace/fieldLabels": stack.fieldLabels,
+    "../canvas/changes": { useCanvasChanges: useCanvasChangesStub },
+    "../canvas/actions": stack.actions,
+    "../canvas/controller": controllerWithHooks,
+    "./panes.css": {},
+  });
+
+  const findNodes = (node, pred, acc = []) => {
+    if (!node || typeof node !== "object") return acc;
+    if (Array.isArray(node)) {
+      for (const child of node) findNodes(child, pred, acc);
+      return acc;
+    }
+    if (pred(node)) acc.push(node);
+    if (node.props?.children) findNodes(node.props.children, pred, acc);
+    return acc;
+  };
+  const textOf = (node) => {
+    if (typeof node === "string" || typeof node === "number") return String(node);
+    if (Array.isArray(node)) return node.map(textOf).join("");
+    if (node && typeof node === "object" && node.props?.children !== undefined) {
+      return textOf(node.props.children);
+    }
+    return "";
+  };
+
+  const state = stack.store.getState();
+  const sid = state.activeSessionId;
+  const customInspect = {
+    ...state.inspects[sid],
+    graph: {
+      ...state.inspects[sid].graph,
+      tables: [
+        {
+          index: 0,
+          cells: [
+            {
+              addr: { row: 0, col: 0 },
+              classification: "static",
+              textPreview: "Shared term",
+              leadPara: 0,
+              leadParas: [0],
+            },
+            {
+              addr: { row: 0, col: 1 },
+              classification: "static",
+              textPreview: "Cell hit hit hit",
+              leadPara: 1,
+            },
+          ],
+        },
+      ],
+      paragraphs: [
+        { at_para: 0, para_idx: 0, section: "section0.xml", text: "Shared term" },
+        { at_para: 1, para_idx: 1, section: "section0.xml", text: "Cell hit hit hit" },
+        // Body paragraph with identical text to table cell (0,0) — must NOT be suppressed.
+        { at_para: 2, para_idx: 2, section: "section0.xml", text: "Shared term" },
+        // Body paragraph with repeated term across multiple runs.
+        { at_para: 3, para_idx: 3, section: "section0.xml", text: "Alpha Beta Gamma Beta" },
+      ],
+    },
+  };
+  stack.store.setState({
+    inspects: { ...state.inspects, [sid]: customInspect },
+    texts: {
+      ...state.texts,
+      [sid]: [
+        { table: 0, addr: { row: 0, col: 0 }, text: "Shared term" },
+        { table: 0, addr: { row: 0, col: 1 }, text: "Cell hit hit hit" },
+      ],
+    },
+  });
+  stack.cellRuns.regions = [
+    {
+      at_para: 3,
+      text: "Alpha Beta Gamma Beta",
+      runs: [
+        { index: 0, text: "Alpha " },
+        { index: 1, text: "Beta" },
+        { index: 2, text: " Gamma " },
+        { index: 3, text: "Beta" },
+      ],
+    },
+  ];
+
+  // 1. Structural deduplication: at_para 0 (cell leadPara) is skipped, at_para 2 (body) stays visible.
+  stack.controller.setCanvasSlice({ findQuery: "Shared term", replaceQuery: "", activeFindIndex: 0 });
+  let tree = hookReact.renderWith("find-pane", () => FindPane());
+  let rows = findNodes(tree, (n) => /^find-match-\d+$/.test(n.props?.["data-testid"] ?? ""));
+  assert.equal(rows.length, 2);
+  let countNode = findNodes(tree, (n) => n.props?.["data-testid"] === "find-match-count")[0];
+  assert.equal(textOf(countNode), stack.wp3.wp3t("find_match_pos", "ko", [1, 2]));
+
+  // 2. Repeated matches inside one cell report 3 matches and render 3 distinct rows.
+  stack.controller.setCanvasSlice({ findQuery: "hit", replaceQuery: "", activeFindIndex: 0 });
+  tree = hookReact.renderWith("find-pane", () => FindPane());
+  rows = findNodes(tree, (n) => /^find-match-\d+$/.test(n.props?.["data-testid"] ?? ""));
+  assert.equal(rows.length, 3);
+  countNode = findNodes(tree, (n) => n.props?.["data-testid"] === "find-match-count")[0];
+  assert.equal(textOf(countNode), stack.wp3.wp3t("find_match_pos", "ko", [1, 3]));
+
+  // 3. Paragraph-only query enables replace-all-btn and reflects pending set_run edits live.
+  stack.controller.setCanvasSlice({ findQuery: "Beta", replaceQuery: "Delta", activeFindIndex: 0 });
+  tree = hookReact.renderWith("find-pane", () => FindPane());
+  rows = findNodes(tree, (n) => /^find-match-\d+$/.test(n.props?.["data-testid"] ?? ""));
+  assert.equal(rows.length, 2);
+  const replaceAllBtn = findNodes(tree, (n) => n.props?.["data-testid"] === "replace-all-btn")[0];
+  assert.equal(replaceAllBtn.props.disabled, false);
+
+  // Replace only the first occurrence via replace-one-btn.
+  const replaceOneBtn = findNodes(tree, (n) => n.props?.["data-testid"] === "replace-one-btn")[0];
+  replaceOneBtn.props.onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(stack.queuedOps.length, 1);
+  assert.equal(stack.queuedOps[0].run, 1);
+  assert.equal(stack.queuedOps[0].text, "Delta");
+
+  // Re-render FindPane: pending set_run is reflected live (only 1 "Beta" remains, snippet shows "Alpha Delta Gamma Beta").
+  tree = hookReact.renderWith("find-pane", () => FindPane());
+  rows = findNodes(tree, (n) => /^find-match-\d+$/.test(n.props?.["data-testid"] ?? ""));
+  assert.equal(rows.length, 1);
+  assert.ok(textOf(rows[0]).includes("Alpha Delta Gamma Beta"));
+
+  // Click Replace All for the remaining paragraph match.
+  const replaceAllBtn2 = findNodes(tree, (n) => n.props?.["data-testid"] === "replace-all-btn")[0];
+  assert.equal(replaceAllBtn2.props.disabled, false);
+  replaceAllBtn2.props.onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const runsByIdx = new Map(stack.queuedOps.filter((op) => op.atPara === 3).map((op) => [op.run, op.text]));
+  assert.equal(runsByIdx.get(1), "Delta");
+  assert.equal(runsByIdx.get(3), "Delta");
+
+  tree = hookReact.renderWith("find-pane", () => FindPane());
+  rows = findNodes(tree, (n) => /^find-match-\d+$/.test(n.props?.["data-testid"] ?? ""));
+  assert.equal(rows.length, 0);
 });

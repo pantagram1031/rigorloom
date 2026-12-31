@@ -124,7 +124,7 @@ function utf16IndexesOf(haystack: string, needle: string): number[] {
   return hits;
 }
 
-function coverRuns(runs: RunRecord[]): RunCover[] {
+function coverRuns(runs: readonly RunRecord[]): RunCover[] {
   const covers: RunCover[] = [];
   let at = 0;
   for (const run of runs) {
@@ -357,4 +357,83 @@ export function resolveCellRunEdit(
   const text = runText.slice(0, start - bound.start) + after.slice(start, after.length - suffix) +
     runText.slice(end - bound.start);
   return { kind: "run", run: runs[index].index, runText, runStart: bound.start, text };
+}
+
+export interface RunSpanEdit {
+  run: number;
+  before: string;
+  after: string;
+  rangeStart: number;
+  rangeEnd: number;
+  offsetUnit: OffsetUnit;
+}
+
+export type MapSpanReplacementResult =
+  | { kind: "ok"; edits: RunSpanEdit[] }
+  | { kind: "refused"; refusal: RunMapRefusal };
+
+/**
+ * Deterministically map a UTF-16 `[spanStart, spanEnd)` replacement on a
+ * paragraph's concatenated run text into per-run `set_run` edits.
+ *
+ * - Single-run matches update only that run via `commitRunScopedReplacement`.
+ * - Cross-run matches write `replacement` into the first intersecting run's
+ *   matched slice and trim the matched slices from subsequent intersecting runs.
+ * - Any boundary that would split a UTF-16 surrogate pair is refused
+ *   (`utf16_split`).
+ */
+export function mapSpanReplacementToRuns(
+  runs: readonly RunRecord[],
+  spanStart: number,
+  spanEnd: number,
+  replacement: string,
+): MapSpanReplacementResult {
+  if (!runs.length) {
+    return { kind: "refused", refusal: "no_inventory" };
+  }
+  const covers = coverRuns(runs);
+  const joined = covers.map((cover) => cover.runText).join("");
+  if (spanStart < 0 || spanEnd <= spanStart || spanEnd > joined.length) {
+    return { kind: "refused", refusal: "run_text_differs" };
+  }
+  if (isUtf16Split(joined, spanStart) || isUtf16Split(joined, spanEnd)) {
+    return { kind: "refused", refusal: "utf16_split" };
+  }
+  const intersecting = covers.filter(
+    (cover) =>
+      cover.joinedEnd > cover.joinedStart &&
+      cover.joinedStart < spanEnd &&
+      cover.joinedEnd > spanStart,
+  );
+  if (intersecting.length === 0) {
+    return { kind: "refused", refusal: "run_text_differs" };
+  }
+
+  const edits: RunSpanEdit[] = [];
+  for (let i = 0; i < intersecting.length; i += 1) {
+    const cover = intersecting[i];
+    const rangeStart = Math.max(0, spanStart - cover.joinedStart);
+    const rangeEnd = Math.min(cover.runText.length, spanEnd - cover.joinedStart);
+    if (isUtf16Split(cover.runText, rangeStart) || isUtf16Split(cover.runText, rangeEnd)) {
+      return { kind: "refused", refusal: "utf16_split" };
+    }
+    const { text: after, offsetUnit } = commitRunScopedReplacement({
+      runText: cover.runText,
+      rangeStart,
+      rangeEnd,
+      replacement: i === 0 ? replacement : "",
+    });
+    if (after !== cover.runText) {
+      edits.push({
+        run: cover.run,
+        before: cover.runText,
+        after,
+        rangeStart,
+        rangeEnd,
+        offsetUnit,
+      });
+    }
+  }
+
+  return { kind: "ok", edits };
 }
