@@ -12,7 +12,7 @@ import {
   type QueuedOp,
 } from "../store";
 import type { GraphCell, InspectResult, RegionText, TextRun, UiLanguage } from "../types";
-import { resolveCellRunEdit, type CellRunEdit } from "../run_map";
+import { mapSpanReplacementToRuns, resolveCellRunEdit, type CellRunEdit } from "../run_map";
 import { belowLabelEditAt } from "../model/belowLabel.ts";
 import { readRegion } from "../runtime";
 import { classifyCellEditMode } from "../workspace/fieldLabels";
@@ -501,7 +501,188 @@ async function queueCanvasEdit(op: QueuedOp, sessionId: string | null): Promise<
   return saved;
 }
 
-async function replaceMatchText(match: FindMatchItem, after: string): Promise<boolean> {
+const DEFAULT_REGION_CHUNK = 40;
+
+function isOpRejected(opId: string, sessionId: string): boolean {
+  const published = getPublishedChanges().find((c) => c.id === opId);
+  if (published) return published.decision === "rejected";
+  return getCanvasSlice(sessionId).decisions[opId]?.decision === "rejected";
+}
+
+function overlayPendingSetRunOps(
+  atPara: number,
+  baseRuns: readonly TextRun[],
+  sessionId: string,
+): TextRun[] {
+  const state = getState();
+  if (state.draft.sessionId && state.draft.sessionId !== sessionId) {
+    return baseRuns.map((run) => ({ ...run }));
+  }
+  const pending = new Map<number, string>();
+  for (const op of state.draft.ops) {
+    if (op.kind !== "set_run" || op.atPara !== atPara) continue;
+    if (isOpRejected(op.opId, sessionId)) continue;
+    pending.set(op.run, op.text);
+  }
+  return baseRuns.map((run) => ({
+    ...run,
+    text: pending.get(run.index) ?? run.text,
+  }));
+}
+
+function mergeParagraphRegions(
+  existing: readonly RegionText[],
+  incoming: readonly RegionText[],
+): RegionText[] {
+  const incomingByPara = new Map<number, RegionText>();
+  for (const region of incoming) {
+    if (typeof region.at_para === "number") {
+      incomingByPara.set(region.at_para, region);
+    }
+  }
+  if (incomingByPara.size === 0) return existing.slice();
+  const seen = new Set<number>();
+  const next = existing.map((region) => {
+    if (typeof region.at_para === "number" && !region.addr && incomingByPara.has(region.at_para)) {
+      seen.add(region.at_para);
+      return incomingByPara.get(region.at_para)!;
+    }
+    return region;
+  });
+  for (const [atPara, region] of incomingByPara.entries()) {
+    if (!seen.has(atPara)) next.push(region);
+  }
+  return next;
+}
+
+function cacheParagraphRegions(
+  sessionId: string,
+  runId: string | null,
+  regions: readonly RegionText[],
+): void {
+  const paraRegions = regions.filter((r) => typeof r.at_para === "number");
+  if (paraRegions.length === 0) return;
+  const state = getState();
+  if (state.activeSessionId !== sessionId) return;
+  if (runId) {
+    const key = `${sessionId}:${runId}`;
+    const existingHead = state.headTexts?.[key];
+    if (existingHead) {
+      setState({
+        headTexts: {
+          ...state.headTexts,
+          [key]: mergeParagraphRegions(existingHead, paraRegions),
+        },
+      });
+      return;
+    }
+  }
+  const existingTexts = state.texts?.[sessionId] ?? [];
+  setState({
+    texts: {
+      ...state.texts,
+      [sessionId]: mergeParagraphRegions(existingTexts, paraRegions),
+    },
+  });
+}
+
+async function fetchParagraphRegions(
+  sessionId: string,
+  atParas: readonly number[],
+  runId: string | null,
+): Promise<Map<number, RegionText>> {
+  const unique = [...new Set(atParas)];
+  const map = new Map<number, RegionText>();
+  if (unique.length === 0) return map;
+  const chunkSize =
+    typeof legacyActions.REGION_CHUNK === "number" && legacyActions.REGION_CHUNK > 0
+      ? legacyActions.REGION_CHUNK
+      : DEFAULT_REGION_CHUNK;
+  const collected: RegionText[] = [];
+  for (let i = 0; i < unique.length; i += chunkSize) {
+    if (getState().activeSessionId !== sessionId) break;
+    const chunk = unique.slice(i, i + chunkSize).map((atPara) => ({ atPara }));
+    try {
+      const { regions } = await readRegion(sessionId, chunk, runId);
+      for (const region of regions) {
+        if (typeof region.at_para === "number") {
+          map.set(region.at_para, region);
+          collected.push(region);
+        }
+      }
+    } catch {
+      // Honest partial: keep successfully fetched chunks and skip refused ones.
+    }
+  }
+  if (collected.length > 0) {
+    cacheParagraphRegions(sessionId, runId, collected);
+  }
+  return map;
+}
+
+async function replaceParagraphSpans(
+  sessionId: string,
+  atPara: number,
+  baseRuns: readonly TextRun[],
+  spans: ReadonlyArray<{ matchStart: number; matchEnd: number }>,
+  replacement: string,
+): Promise<boolean> {
+  if (baseRuns.length === 0 || spans.length === 0) return false;
+  const workingRuns = overlayPendingSetRunOps(atPara, baseRuns, sessionId);
+  const beforeMap = new Map(workingRuns.map((run) => [run.index, run.text]));
+  const orderedSpans = [...spans].sort((a, b) => b.matchStart - a.matchStart);
+
+  for (const span of orderedSpans) {
+    const mapped = mapSpanReplacementToRuns(
+      workingRuns,
+      span.matchStart,
+      span.matchEnd,
+      replacement,
+    );
+    if (mapped.kind === "refused") {
+      if (orderedSpans.length === 1) return false;
+      continue;
+    }
+    for (const edit of mapped.edits) {
+      const target = workingRuns.find((run) => run.index === edit.run);
+      if (target) target.text = edit.text;
+    }
+  }
+
+  const changedRuns = workingRuns.filter((run) => run.text !== beforeMap.get(run.index));
+  if (changedRuns.length === 0) return false;
+
+  for (const run of changedRuns) {
+    if (getState().activeSessionId !== sessionId) return false;
+    const baseRun = baseRuns.find((item) => item.index === run.index);
+    const queued = queuedRunOpAt(getState(), atPara, run.index);
+    const before = queued?.before ?? baseRun?.text ?? "";
+    if (queued && run.text === before) {
+      await legacyActions.undoQueuedOp(queued.opId);
+    } else {
+      await queueCanvasEdit(
+        {
+          opId: queued?.opId ?? `op-find-p${atPara}r${run.index}`,
+          kind: "set_run",
+          atPara,
+          run: run.index,
+          text: run.text,
+          before,
+          origin: "user",
+        },
+        sessionId,
+      );
+    }
+  }
+
+  return true;
+}
+
+async function replaceMatchText(
+  match: FindMatchItem,
+  after: string,
+  replacement?: string,
+): Promise<boolean> {
   const state = getState();
   const sessionId = state.activeSessionId;
   if (!sessionId || after === match.text) return false;
@@ -548,18 +729,30 @@ async function replaceMatchText(match: FindMatchItem, after: string): Promise<bo
   }
 
   if (match.targetType === "para" && match.atPara !== undefined) {
-    const run = match.run ?? 0;
-    const queued = queuedRunOpAt(state, match.atPara, run);
-    await queueCanvasEdit({
-      opId: `op-find-p${match.atPara}r${run}`,
-      kind: "set_run",
-      atPara: match.atPara,
-      run,
-      text: after,
-      before: queued?.before ?? match.text,
-      origin: "user",
-    }, sessionId);
-    return true;
+    const runId = headCandidate(state)?.runId ?? null;
+    const fetched = await fetchParagraphRegions(sessionId, [match.atPara], runId);
+    if (getState().activeSessionId !== sessionId) return false;
+    const baseRuns = fetched.get(match.atPara)?.runs ?? [];
+    if (baseRuns.length === 0) return false;
+    const effectiveRuns = overlayPendingSetRunOps(match.atPara, baseRuns, sessionId);
+    const joined = effectiveRuns.map((r) => r.text).join("");
+    const expectedMatched = match.text.slice(match.matchStart, match.matchEnd);
+    if (joined.slice(match.matchStart, match.matchEnd) !== expectedMatched) {
+      return false;
+    }
+    const replacementText =
+      replacement ??
+      after.slice(
+        match.matchStart,
+        after.length - (match.text.length - match.matchEnd),
+      );
+    return replaceParagraphSpans(
+      sessionId,
+      match.atPara,
+      baseRuns,
+      [{ matchStart: match.matchStart, matchEnd: match.matchEnd }],
+      replacementText,
+    );
   }
 
   return false;
@@ -581,6 +774,7 @@ export function replaceFindMatch(
   return replaceMatchText(
     match,
     match.text.slice(0, match.matchStart) + replacement + match.text.slice(match.matchEnd),
+    replacement,
   );
 }
 
@@ -593,17 +787,49 @@ export async function replaceAllFindMatches(
   if (!needle) return 0;
   const pattern = findTextPattern(needle);
   const sessionId = getState().activeSessionId;
-  const seen = new Set<string>();
+  if (!sessionId) return 0;
+  const seenCells = new Set<string>();
+  const paraOrder: number[] = [];
+  const seenParas = new Set<number>();
   let count = 0;
 
   for (const match of matches) {
-    if (getState().activeSessionId !== sessionId) break;
-    const target = match.targetType === "cell"
-      ? cellKey(match.table ?? 0, match.row ?? 0, match.col ?? 0)
-      : `p:${match.atPara}#${match.run ?? 0}`;
-    if (seen.has(target)) continue;
-    seen.add(target);
-    if (await replaceMatchText(match, match.text.replace(pattern, () => replacement))) count += 1;
+    if (getState().activeSessionId !== sessionId) return count;
+    if (match.targetType === "cell") {
+      const target = cellKey(match.table ?? 0, match.row ?? 0, match.col ?? 0);
+      if (seenCells.has(target)) continue;
+      seenCells.add(target);
+      if (await replaceMatchText(match, match.text.replace(pattern, () => replacement))) {
+        count += 1;
+      }
+    } else if (match.targetType === "para" && match.atPara !== undefined) {
+      if (!seenParas.has(match.atPara)) {
+        seenParas.add(match.atPara);
+        paraOrder.push(match.atPara);
+      }
+    }
   }
+
+  if (paraOrder.length > 0 && getState().activeSessionId === sessionId) {
+    const runId = headCandidate(getState())?.runId ?? null;
+    const fetched = await fetchParagraphRegions(sessionId, paraOrder, runId);
+    for (const atPara of paraOrder) {
+      if (getState().activeSessionId !== sessionId) break;
+      const baseRuns = fetched.get(atPara)?.runs ?? [];
+      if (baseRuns.length === 0) continue;
+      const effectiveRuns = overlayPendingSetRunOps(atPara, baseRuns, sessionId);
+      const joined = effectiveRuns.map((r) => r.text).join("");
+      const spans: Array<{ matchStart: number; matchEnd: number }> = [];
+      for (const m of joined.matchAll(pattern)) {
+        if (m.index === undefined) continue;
+        spans.push({ matchStart: m.index, matchEnd: m.index + m[0].length });
+      }
+      if (spans.length === 0) continue;
+      if (await replaceParagraphSpans(sessionId, atPara, baseRuns, spans, replacement)) {
+        count += 1;
+      }
+    }
+  }
+
   return count;
 }

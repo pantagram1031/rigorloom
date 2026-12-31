@@ -83,6 +83,7 @@ function createStoreHarness() {
   const upsertCalls = [];
 
   const legacyActionsStub = {
+    REGION_CHUNK: 40,
     seatAt: (inspect, t, r, c) => {
       const tbl = inspect?.graph?.tables?.find((tb) => tb.index === t);
       const cell = tbl?.cells?.find((cl) => cl.addr.row === r && cl.addr.col === c);
@@ -142,13 +143,30 @@ function loadWp3Stack() {
   });
   const changeModel = loadTsModule("src/model/changes.ts");
   const controller = loadTsModule("src/canvas/controller.ts", { "../store": h.store, "../model/changes": changeModel });
-  // Cell runs the stubbed runtime answers for a cell edit; a test sets them.
-  const cellRuns = { regions: [] };
+  // Cell/paragraph runs the stubbed runtime answers; a test sets them.
+  const cellRuns = { regions: [], calls: [] };
   const actions = loadTsModule("src/canvas/actions.ts", {
     "../actions": h.legacyActionsStub,
     "../i18n/v2/wp3": wp3,
     "../run_map": loadTsModule("src/run_map.ts"),
-    "../runtime": { readRegion: async () => ({ subject: null, regions: cellRuns.regions }) },
+    "../runtime": {
+      readRegion: async (sessionId, requested, runId) => {
+        cellRuns.calls.push({ sessionId, requested, runId });
+        const matched = cellRuns.regions.filter((reg) =>
+          requested.some((req) =>
+            req.atPara !== undefined
+              ? reg.at_para === req.atPara
+              : (reg.table ?? 0) === (req.table ?? 0) &&
+                reg.addr?.row === req.row &&
+                reg.addr?.col === req.col,
+          ),
+        );
+        return {
+          subject: null,
+          regions: matched.length > 0 ? matched : cellRuns.regions,
+        };
+      },
+    },
     "../store": h.store,
     "../workspace/fieldLabels": fieldLabels,
     "./controller": controller,
@@ -1169,6 +1187,9 @@ function createHookRunner({ runEffects = false } = {}) {
     },
     useMemo(fn) {
       return fn();
+    },
+    useCallback(fn) {
+      return fn;
     },
     useEffect(fn, deps) {
       if (!runEffects) return;
@@ -2219,3 +2240,392 @@ test("SeatEditor takes the coloured mirror when runs arrive before typing, never
     globalThis.window = previousWindow;
   }
 });
+
+test("mapSpanReplacementToRuns handles single-run, cross-run, and UTF-16 surrogate split refusals", () => {
+  const runMap = loadTsModule("src/run_map.ts");
+  const threeRuns = [
+    { index: 0, text: "Alpha " },
+    { index: 1, text: "Beta" },
+    { index: 2, text: " Gamma" },
+  ];
+
+  // Single-run replacement: "Beta" -> "Delta"
+  const single = runMap.mapSpanReplacementToRuns(threeRuns, 6, 10, "Delta");
+  assert.equal(single.kind, "ok");
+  assert.equal(single.offsetUnit, "utf-16");
+  assert.deepEqual(single.edits, [
+    { run: 1, before: "Beta", text: "Delta", rangeStart: 0, rangeEnd: 4 },
+  ]);
+
+  // Cross-run replacement across runs 1 & 2: "Beta Gam" -> "Delta G"
+  const cross = runMap.mapSpanReplacementToRuns(threeRuns, 6, 14, "Delta G");
+  assert.equal(cross.kind, "ok");
+  assert.deepEqual(cross.edits, [
+    { run: 1, before: "Beta", text: "Delta G", rangeStart: 0, rangeEnd: 4 },
+    { run: 2, before: " Gamma", text: "ma", rangeStart: 0, rangeEnd: 4 },
+  ]);
+  const joinedCross = threeRuns
+    .map((r) => cross.edits.find((e) => e.run === r.index)?.text ?? r.text)
+    .join("");
+  assert.equal(joinedCross, "Alpha Delta Gma");
+
+  // Cross-run replacement spanning 3 runs: "a Beta G" -> "X"
+  const threeSpan = runMap.mapSpanReplacementToRuns(threeRuns, 4, 12, "X");
+  assert.equal(threeSpan.kind, "ok");
+  assert.deepEqual(
+    threeSpan.edits.map((e) => [e.run, e.text]),
+    [
+      [0, "AlphX"],
+      [1, ""],
+      [2, "amma"],
+    ],
+  );
+
+  // Surrogate pair split refusal: "😀" occupies 2 UTF-16 code units at [2, 4)
+  const emojiRuns = [{ index: 0, text: "Hi😀!" }];
+  assert.deepEqual(runMap.mapSpanReplacementToRuns(emojiRuns, 3, 4, "X"), {
+    kind: "refused",
+    refusal: "utf16_split",
+  });
+  assert.deepEqual(runMap.mapSpanReplacementToRuns(emojiRuns, 2, 3, "X"), {
+    kind: "refused",
+    refusal: "utf16_split",
+  });
+  const wholeEmoji = runMap.mapSpanReplacementToRuns(emojiRuns, 2, 4, "OK");
+  assert.equal(wholeEmoji.kind, "ok");
+  assert.equal(wholeEmoji.edits[0].text, "HiOK!");
+});
+
+test("paragraph replaceFindMatch and replaceAllFindMatches resolve runs, overlay pending set_run ops, apply right-to-left, and chunk readRegion", async () => {
+  const stack = loadWp3Stack();
+  const baseRuns = [
+    { index: 0, text: "Alpha ", charpr: "0" },
+    { index: 1, text: "Beta", charpr: "5" },
+    { index: 2, text: " Gamma", charpr: "6" },
+  ];
+  stack.cellRuns.regions = [
+    { at_para: 7, text: "Alpha Beta Gamma", runs: baseRuns },
+  ];
+
+  // 1. Single-run paragraph replacement queues only set_run(atPara=7, run=1, text="Delta").
+  const match1 = {
+    id: "p:7#0",
+    targetType: "para",
+    atPara: 7,
+    label: "Alpha Beta Gamma",
+    locationLabel: "",
+    text: "Alpha Beta Gamma",
+    matchStart: 6,
+    matchEnd: 10,
+  };
+  assert.equal(await stack.actions.replaceFindMatch(match1, "Beta", "Delta"), true);
+  assert.equal(stack.cellRuns.calls.length, 1);
+  assert.deepEqual(stack.cellRuns.calls[0].requested, [{ atPara: 7 }]);
+  assert.equal(stack.queuedOps.length, 1);
+  assert.equal(stack.queuedOps[0].kind, "set_run");
+  assert.equal(stack.queuedOps[0].atPara, 7);
+  assert.equal(stack.queuedOps[0].run, 1);
+  assert.equal(stack.queuedOps[0].text, "Delta");
+  assert.equal(stack.queuedOps[0].before, "Beta");
+
+  // 2. Pending non-rejected set_run is overlaid on subsequent cross-run replacement ("Delta Gam" -> "Omega G").
+  const match2 = {
+    id: "p:7#0",
+    targetType: "para",
+    atPara: 7,
+    label: "Alpha Delta Gamma",
+    locationLabel: "",
+    text: "Alpha Delta Gamma",
+    matchStart: 6,
+    matchEnd: 15,
+  };
+  assert.equal(await stack.actions.replaceFindMatch(match2, "Delta Gam", "Omega G"), true);
+  assert.equal(stack.queuedOps.length, 2);
+  const byRun = new Map(stack.queuedOps.map((op) => [op.run, op]));
+  assert.equal(byRun.get(1)?.text, "Omega G");
+  assert.equal(byRun.get(1)?.before, "Beta");
+  assert.equal(byRun.get(2)?.text, "ma");
+  assert.equal(byRun.get(2)?.before, " Gamma");
+
+  // 3. Rejected set_run ops are ignored when overlaying pending edits.
+  const stackRej = loadWp3Stack();
+  stackRej.cellRuns.regions = [
+    {
+      at_para: 3,
+      text: "Alpha Beta Gamma",
+      runs: [
+        { index: 0, text: "Alpha " },
+        { index: 1, text: "Beta" },
+        { index: 2, text: " Gamma" },
+      ],
+    },
+  ];
+  await stackRej.legacyActionsStub.upsertQueueOp({
+    opId: "op-rejected-p3r1",
+    kind: "set_run",
+    atPara: 3,
+    run: 1,
+    text: "REJECTED_TEXT",
+    before: "Beta",
+    origin: "agent",
+  });
+  stackRej.controller.publishCanvasContext(
+    [
+      {
+        id: "op-rejected-p3r1",
+        n: 1,
+        at: "p3",
+        kind: "set_run",
+        opKind: "set_run",
+        label: "p3",
+        before: "Beta",
+        after: "REJECTED_TEXT",
+        page: 1,
+        source: "agent",
+        decision: "rejected",
+        contentHash: "h1",
+        guard: "none",
+        hard: false,
+        isFactChanged: false,
+        isStale: false,
+        atPara: 3,
+        run: 1,
+      },
+    ],
+    null,
+  );
+  const rejMatch = {
+    id: "p:3#0",
+    targetType: "para",
+    atPara: 3,
+    label: "Alpha Beta Gamma",
+    locationLabel: "",
+    text: "Alpha Beta Gamma",
+    matchStart: 6,
+    matchEnd: 10,
+  };
+  assert.equal(await stackRej.actions.replaceFindMatch(rejMatch, "Beta", "Delta"), true);
+  assert.equal(stackRej.queuedOps.length, 1);
+  assert.equal(stackRej.queuedOps[0].text, "Delta");
+
+  // 4. Multiple occurrences in one paragraph are replaced right-to-left without offset drift.
+  const stackMulti = loadWp3Stack();
+  stackMulti.cellRuns.regions = [
+    {
+      at_para: 10,
+      text: "foo and foo and foo",
+      runs: [
+        { index: 0, text: "foo and " },
+        { index: 1, text: "foo" },
+        { index: 2, text: " and foo" },
+      ],
+    },
+  ];
+  const replacedCount = await stackMulti.actions.replaceAllFindMatches(
+    [
+      { id: "p:10#0", targetType: "para", atPara: 10, label: "", locationLabel: "", text: "foo and foo and foo", matchStart: 0, matchEnd: 3 },
+      { id: "p:10#1", targetType: "para", atPara: 10, label: "", locationLabel: "", text: "foo and foo and foo", matchStart: 8, matchEnd: 11 },
+      { id: "p:10#2", targetType: "para", atPara: 10, label: "", locationLabel: "", text: "foo and foo and foo", matchStart: 16, matchEnd: 19 },
+    ],
+    "foo",
+    "LONGER",
+  );
+  assert.equal(replacedCount, 1);
+  assert.deepEqual(
+    stackMulti.queuedOps.map((op) => [op.atPara, op.run, op.text]),
+    [
+      [10, 0, "LONGER and "],
+      [10, 1, "LONGER"],
+      [10, 2, " and LONGER"],
+    ],
+  );
+
+  // 5. Replace All batches readRegion calls in chunks of REGION_CHUNK (40).
+  const stackChunk = loadWp3Stack();
+  const manyMatches = [];
+  for (let p = 0; p < 85; p += 1) {
+    stackChunk.cellRuns.regions.push({
+      at_para: p,
+      text: `item target ${p}`,
+      runs: [{ index: 0, text: `item target ${p}` }],
+    });
+    manyMatches.push({
+      id: `p:${p}#0`,
+      targetType: "para",
+      atPara: p,
+      label: "",
+      locationLabel: "",
+      text: `item target ${p}`,
+      matchStart: 5,
+      matchEnd: 11,
+    });
+  }
+  const chunkReplaced = await stackChunk.actions.replaceAllFindMatches(manyMatches, "target", "done");
+  assert.equal(chunkReplaced, 85);
+  assert.equal(stackChunk.cellRuns.calls.length, 3);
+  assert.deepEqual(
+    stackChunk.cellRuns.calls.map((c) => c.requested.length),
+    [40, 40, 5],
+  );
+});
+
+test("real FindPane enumerates repeated matches, overlays pending set_run edits, deduplicates by leadPara/leadParas, and enables Replace All for paragraph-only queries", () => {
+  const stack = loadWp3Stack();
+  const hookReact = createHookRunner({ runEffects: false });
+  const sid = stack.store.getState().activeSessionId;
+
+  const customInspect = {
+    ...corpus.inspect,
+    graph: {
+      ...corpus.inspect.graph,
+      tables: [
+        {
+          index: 0,
+          cells: [
+            {
+              addr: { row: 0, col: 0 },
+              classification: "static",
+              textPreview: "Shared Text",
+              leadPara: 1,
+              leadParas: [1, 2],
+            },
+            {
+              addr: { row: 0, col: 1 },
+              classification: "fill_target",
+              textPreview: "alpha alpha alpha",
+            },
+          ],
+        },
+      ],
+      paragraphs: [
+        // Table-owned paragraphs (at_para 1 & 2) should be structurally suppressed.
+        { at_para: 1, para_idx: 1, section: "section0", text: "Shared Text" },
+        { at_para: 2, para_idx: 2, section: "section0", text: "Shared Text" },
+        // Body paragraph with identical text to table cell (0,0) must NOT be suppressed.
+        { at_para: 3, para_idx: 3, section: "section0", text: "Shared Text" },
+        // Multi-run body paragraph with repeated matches.
+        { at_para: 4, para_idx: 4, section: "section0", text: "Alpha Beta Beta" },
+      ],
+    },
+  };
+
+  stack.store.setState({
+    inspects: { [sid]: customInspect },
+    texts: {
+      [sid]: [
+        { table: 0, addr: { row: 0, col: 0 }, text: "Shared Text" },
+        { table: 0, addr: { row: 0, col: 1 }, text: "alpha alpha alpha" },
+        {
+          at_para: 4,
+          text: "Alpha Beta Beta",
+          runs: [
+            { index: 0, text: "Alpha " },
+            { index: 1, text: "Beta" },
+            { index: 2, text: " Beta" },
+          ],
+        },
+      ],
+    },
+  });
+
+  const externalPlan = loadTsModule("src/workspace/externalPlan.ts");
+  let activeChanges = [];
+  const storeWithHook = { ...stack.store, useWorkspace: (sel) => sel(stack.store.getState()) };
+  const controllerWithHook = {
+    ...stack.controller,
+    useCanvasSlice: (id) => stack.controller.getCanvasSlice(id),
+    usePublishedPageSource: () => stack.controller.getPublishedPageSource(),
+    usePublishedKnownPages: () => stack.controller.getPublishedKnownPages(),
+  };
+  const { FindPane } = loadTsModule("src/panes/FindPane.tsx", {
+    react: hookReact,
+    "../i18n/v2/wp3": stack.wp3,
+    "../model/page": stack.pageModel,
+    "../store": storeWithHook,
+    "../workspace/externalPlan": externalPlan,
+    "../workspace/fieldLabels": stack.fieldLabels,
+    "../canvas/changes": { useCanvasChanges: () => activeChanges },
+    "../canvas/actions": stack.actions,
+    "../canvas/controller": controllerWithHook,
+    "./panes.css": {},
+  });
+
+  function collectNodes(node, out = []) {
+    if (!node) return out;
+    if (Array.isArray(node)) {
+      for (const child of node) collectNodes(child, out);
+      return out;
+    }
+    if (typeof node === "object" && node.props) {
+      out.push(node);
+      collectNodes(node.props.children, out);
+    }
+    return out;
+  }
+
+  function renderPane(key) {
+    const tree = hookReact.renderWith(key, () => FindPane());
+    const nodes = collectNodes(tree);
+    const byTestId = (id) => nodes.find((n) => n.props?.["data-testid"] === id);
+    const matchRows = nodes.filter((n) => /^find-match-\d+$/.test(n.props?.["data-testid"] ?? ""));
+    return { byTestId, matchRows };
+  }
+
+  // 1. Repeated matches in one cell produce 3 distinct rows and count "1/3".
+  stack.controller.setCanvasSlice({ findQuery: "alpha", activeFindIndex: 0 }, sid);
+  let rendered = renderPane("find-alpha");
+  // Cell (0,1) has 3 "alpha" occurrences + para 4 has 1 "Alpha" occurrence = 4 total.
+  assert.equal(rendered.matchRows.length, 4);
+  assert.equal(
+    rendered.byTestId("find-match-count").props.children,
+    stack.wp3.wp3t("find_match_pos", "ko", [1, 4]),
+  );
+
+  // 2. Structural deduplication: "Shared Text" appears once for cell (0,0) and once for body para 3,
+  // while table-owned leadPara=1 / leadParas=[1,2] are suppressed.
+  stack.controller.setCanvasSlice({ findQuery: "Shared Text", activeFindIndex: 0 }, sid);
+  rendered = renderPane("find-shared");
+  assert.equal(rendered.matchRows.length, 2);
+
+  // 3. Paragraph-only query ("Beta") reports 2 matches and ENABLES replace-all-btn.
+  stack.controller.setCanvasSlice({ findQuery: "Beta", activeFindIndex: 0 }, sid);
+  rendered = renderPane("find-beta");
+  assert.equal(rendered.matchRows.length, 2);
+  assert.equal(rendered.byTestId("replace-all-btn").props.disabled, false);
+
+  // 4. Pending non-rejected set_run immediately updates FindPane matches without full apply.
+  activeChanges = [
+    {
+      id: "op-find-p4r1",
+      n: 1,
+      at: "p4",
+      kind: "set_run",
+      opKind: "set_run",
+      label: "p4",
+      before: "Beta",
+      after: "Delta",
+      page: 1,
+      source: "user",
+      decision: "accepted",
+      contentHash: "h-p4r1",
+      guard: "none",
+      hard: false,
+      isFactChanged: false,
+      isStale: false,
+      atPara: 4,
+      run: 1,
+    },
+  ];
+  rendered = renderPane("find-beta-pending");
+  assert.equal(rendered.matchRows.length, 1);
+  const snippet = collectNodes(rendered.matchRows[0]).find(
+    (n) => n.props?.className === "rl-find-hit-snippet",
+  );
+  assert.equal(snippet.props.children, "Alpha Delta Beta");
+
+  // 5. Rejected set_run is ignored in FindPane display text.
+  activeChanges = [{ ...activeChanges[0], decision: "rejected" }];
+  rendered = renderPane("find-beta-rejected");
+  assert.equal(rendered.matchRows.length, 2);
+});
+
