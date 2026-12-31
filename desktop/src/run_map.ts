@@ -95,6 +95,85 @@ export function commitRunScopedReplacement(args: {
   };
 }
 
+export interface RunSpanEdit {
+  run: number;
+  before: string;
+  text: string;
+  rangeStart: number;
+  rangeEnd: number;
+}
+
+export type RunSpanMapResult =
+  | { kind: "ok"; edits: RunSpanEdit[]; offsetUnit: OffsetUnit }
+  | { kind: "refused"; refusal: RunMapRefusal };
+
+/**
+ * Deterministically map a UTF-16 `[matchStart, matchEnd)` replacement on a
+ * paragraph's joined text onto per-run `set_run` edits.
+ *
+ * - Single-run matches delegate to `commitRunScopedReplacement`.
+ * - Cross-run matches write `replacement` into the first intersecting run's
+ *   matched slice and trim the matched slices from subsequent intersecting runs.
+ * - Any boundary that splits a UTF-16 surrogate pair is refused (`utf16_split`).
+ */
+export function mapSpanReplacementToRuns(
+  runs: readonly RunRecord[],
+  matchStart: number,
+  matchEnd: number,
+  replacement: string,
+): RunSpanMapResult {
+  if (!runs.length) return { kind: "refused", refusal: "no_inventory" };
+  const covers = coverRuns(runs);
+  const joined = covers.map((cover) => cover.runText).join("");
+  if (
+    !Number.isInteger(matchStart) ||
+    !Number.isInteger(matchEnd) ||
+    matchStart < 0 ||
+    matchEnd < matchStart ||
+    matchEnd > joined.length
+  ) {
+    return { kind: "refused", refusal: "run_text_differs" };
+  }
+  if (isUtf16Split(joined, matchStart) || isUtf16Split(joined, matchEnd)) {
+    return { kind: "refused", refusal: "utf16_split" };
+  }
+
+  const intersecting =
+    matchStart < matchEnd
+      ? covers.filter((cover) => cover.joinedStart < matchEnd && cover.joinedEnd > matchStart)
+      : covers.filter((cover) => cover.joinedStart <= matchStart && matchStart <= cover.joinedEnd).slice(0, 1);
+
+  if (intersecting.length === 0) {
+    return { kind: "refused", refusal: "run_text_differs" };
+  }
+
+  const edits: RunSpanEdit[] = [];
+  for (let i = 0; i < intersecting.length; i += 1) {
+    const cover = intersecting[i];
+    const rangeStart = Math.max(0, matchStart - cover.joinedStart);
+    const rangeEnd = Math.min(cover.runText.length, matchEnd - cover.joinedStart);
+    if (isUtf16Split(cover.runText, rangeStart) || isUtf16Split(cover.runText, rangeEnd)) {
+      return { kind: "refused", refusal: "utf16_split" };
+    }
+    const committed = commitRunScopedReplacement({
+      runText: cover.runText,
+      rangeStart,
+      rangeEnd,
+      replacement: i === 0 ? replacement : "",
+      offsetUnit: OFFSET_UNIT,
+    });
+    edits.push({
+      run: cover.run,
+      before: cover.runText,
+      text: committed.text,
+      rangeStart,
+      rangeEnd,
+    });
+  }
+
+  return { kind: "ok", edits, offsetUnit: OFFSET_UNIT };
+}
+
 export function looselySameText(a: string, b: string): boolean {
   return a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 }
@@ -124,7 +203,7 @@ function utf16IndexesOf(haystack: string, needle: string): number[] {
   return hits;
 }
 
-function coverRuns(runs: RunRecord[]): RunCover[] {
+function coverRuns(runs: readonly RunRecord[]): RunCover[] {
   const covers: RunCover[] = [];
   let at = 0;
   for (const run of runs) {

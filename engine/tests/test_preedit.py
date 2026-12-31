@@ -1772,6 +1772,36 @@ class TestSetRuns:
         assert 'textpos="9"' in xml         # the nested paragraph's: preserved
         assert 'textpos="5"' in xml         # an untouched paragraph's: preserved
 
+    def test_multi_run_per_run_updates_preserve_trailing_runs_and_charpr(self, tmp_path):
+        """Per-run updates on a three-run paragraph produce exact text with zero
+        trailing-run duplication and preserve each run's charPrIDRef."""
+        src = make_hwpx(
+            tmp_path,
+            make_header([CP_BLACK, CP_BLUE, CP_NAVY]),
+            SEC(P(R(0, "Alpha "), R(5, "Beta"), R(6, " Gamma"))),
+            name="three_runs.hwpx",
+        )
+        out_single = tmp_path / "single.hwpx"
+        res_single = preedit.set_runs(src, out_single, [(0, 1, "Delta")])
+        assert res_single["written"] == 1
+        xml_single = section_xml(out_single)
+        p_single = xml_single[xml_single.index("<hp:p "):xml_single.index("</hp:p>") + len("</hp:p>")]
+        runs_single = preedit.paragraph_text_runs(p_single)
+        assert [r["text"] for r in runs_single] == ["Alpha ", "Delta", " Gamma"]
+        assert "".join(r["text"] for r in runs_single) == "Alpha Delta Gamma"
+        assert [r["charpr"] for r in runs_single] == ["0", "5", "6"]
+
+        # Cross-run replacement across runs 1 and 2 ("Beta Gam" -> "Delta G")
+        out_cross = tmp_path / "cross.hwpx"
+        res_cross = preedit.set_runs(src, out_cross, [(0, 1, "Delta G"), (0, 2, "ma")])
+        assert res_cross["written"] == 2
+        xml_cross = section_xml(out_cross)
+        p_cross = xml_cross[xml_cross.index("<hp:p "):xml_cross.index("</hp:p>") + len("</hp:p>")]
+        runs_cross = preedit.paragraph_text_runs(p_cross)
+        assert [r["text"] for r in runs_cross] == ["Alpha ", "Delta G", "ma"]
+        assert "".join(r["text"] for r in runs_cross) == "Alpha Delta Gma"
+        assert [r["charpr"] for r in runs_cross] == ["0", "5", "6"]
+
 
 # ---------------------------------------------------------------------------
 # 10) Inline element preservation in <hp:t> spans (T221)

@@ -36,7 +36,40 @@ import {
   useCanvasSlice,
   usePublishedPageSource,
 } from "../canvas/controller";
+import type { RegionText } from "../types";
 import "./panes.css";
+
+function resolveParagraphDisplayText(
+  baseText: string,
+  cachedRegion: RegionText | undefined,
+  pendingRuns: ReadonlyMap<number, CanvasChangeRef> | undefined,
+): string {
+  if (cachedRegion?.runs && cachedRegion.runs.length > 0) {
+    if (!pendingRuns || pendingRuns.size === 0) {
+      return cachedRegion.runs.map((r) => r.text ?? "").join("");
+    }
+    return cachedRegion.runs
+      .map((r) => pendingRuns.get(r.index)?.after ?? r.text ?? "")
+      .join("");
+  }
+  const fallback = cachedRegion?.text ?? baseText;
+  if (!pendingRuns || pendingRuns.size === 0) return fallback;
+  if (pendingRuns.size === 1) {
+    const only = [...pendingRuns.values()][0];
+    if (only.before === fallback) return only.after;
+    if (only.before) {
+      const first = fallback.indexOf(only.before);
+      if (first >= 0 && first === fallback.lastIndexOf(only.before)) {
+        return (
+          fallback.slice(0, first) +
+          only.after +
+          fallback.slice(first + only.before.length)
+        );
+      }
+    }
+  }
+  return fallback;
+}
 
 export function FindPane() {
   const session = useWorkspace(activeSession);
@@ -66,17 +99,44 @@ export function FindPane() {
     return map;
   }, [changes]);
 
+  const paraEffectiveChanges = useMemo(() => {
+    const map = new Map<number, Map<number, CanvasChangeRef>>();
+    for (const ch of changes) {
+      if (ch.decision === "rejected") continue;
+      if (ch.opKind !== "set_run" || ch.atPara === undefined || ch.run === undefined) continue;
+      let byRun = map.get(ch.atPara);
+      if (!byRun) {
+        byRun = new Map<number, CanvasChangeRef>();
+        map.set(ch.atPara, byRun);
+      }
+      byRun.set(ch.run, ch);
+    }
+    return map;
+  }, [changes]);
+
   const matches = useMemo<FindMatchItem[]>(() => {
     const query = slice.findQuery.trim();
     if (!inspect || !query) return [];
     const pattern = findTextPattern(query);
     const out: FindMatchItem[] = [];
-    const coveredStrings = new Set<string>();
+    const tableLeadParas = new Set<number>();
 
     const knownPages =
       pageSource?.kind === "engine" ? knownPagesMap : null;
 
     for (const tbl of inspect.graph.tables) {
+      for (const cell of tbl.cells) {
+        if (typeof cell.leadPara === "number" && Number.isInteger(cell.leadPara) && cell.leadPara >= 0) {
+          tableLeadParas.add(cell.leadPara);
+        }
+        if (Array.isArray(cell.leadParas)) {
+          for (const p of cell.leadParas) {
+            if (typeof p === "number" && Number.isInteger(p) && p >= 0) {
+              tableLeadParas.add(p);
+            }
+          }
+        }
+      }
       const sorted = [...tbl.cells]
         .filter((c) => c.classification !== "spacer")
         .sort((a, b) => a.addr.row - b.addr.row || a.addr.col - b.addr.col);
@@ -88,9 +148,8 @@ export function FindPane() {
           textMap[key]?.text ??
           cell.textPreview ??
           "";
-        if (text.trim()) coveredStrings.add(text.trim());
-        const match = text.matchAll(pattern).next().value;
-        if (match?.index === undefined) continue;
+        const cellMatches = Array.from(text.matchAll(pattern));
+        if (cellMatches.length === 0) continue;
         const label =
           deriveBlankCellLabel(
             inspect,
@@ -109,52 +168,78 @@ export function FindPane() {
           );
         const cellAddr = formatCellAddress(tbl.index, cell.addr.row, cell.addr.col);
         const cellPage = knownPages?.get(key) ?? knownPages?.get(cellAddr) ?? null;
-        out.push({
-          id: key,
-          targetType: "cell",
-          cellKey: key,
-          table: tbl.index,
-          row: cell.addr.row,
-          col: cell.addr.col,
-          label,
-          locationLabel: formatSeatLocation(
-            cellPage,
-            tbl.index,
-            cell.addr.row,
-            cell.addr.col,
-            language,
-          ),
-          text,
-          matchStart: match.index,
-          matchEnd: match.index + match[0].length,
-        });
+        const locationLabel = formatSeatLocation(
+          cellPage,
+          tbl.index,
+          cell.addr.row,
+          cell.addr.col,
+          language,
+        );
+        let occ = 0;
+        for (const match of cellMatches) {
+          if (match.index === undefined) continue;
+          out.push({
+            id: `${key}#${occ}`,
+            targetType: "cell",
+            cellKey: key,
+            table: tbl.index,
+            row: cell.addr.row,
+            col: cell.addr.col,
+            label,
+            locationLabel,
+            text,
+            matchStart: match.index,
+            matchEnd: match.index + match[0].length,
+          });
+          occ += 1;
+        }
       }
     }
 
     for (const para of inspect.graph.paragraphs) {
+      if (tableLeadParas.has(para.at_para)) continue;
       const pKey = `p:${para.at_para}`;
-      const text = textMap[pKey]?.text ?? para.text ?? "";
-      if (!text.trim() || coveredStrings.has(text.trim())) continue;
-      const match = text.matchAll(pattern).next().value;
-      if (match?.index === undefined) continue;
+      const text = resolveParagraphDisplayText(
+        para.text ?? "",
+        textMap[pKey],
+        paraEffectiveChanges.get(para.at_para),
+      );
+      if (!text.trim()) continue;
+      const paraMatches = Array.from(text.matchAll(pattern));
+      if (paraMatches.length === 0) continue;
       const paraAddr = formatParaAddress(para.at_para);
       const paraPage = knownPages?.get(pKey) ?? knownPages?.get(paraAddr) ?? null;
-      out.push({
-        id: pKey,
-        targetType: "para",
-        atPara: para.at_para,
-        run: 0,
-        label: text.slice(0, 24),
-        locationLabel:
-          paraPage !== null ? wp3t("outline_page_header", language, [paraPage]) : "",
-        text,
-        matchStart: match.index,
-        matchEnd: match.index + match[0].length,
-      });
+      const locationLabel =
+        paraPage !== null ? wp3t("outline_page_header", language, [paraPage]) : "";
+      const label = text.slice(0, 24);
+      let occ = 0;
+      for (const match of paraMatches) {
+        if (match.index === undefined) continue;
+        out.push({
+          id: `${pKey}#${occ}`,
+          targetType: "para",
+          atPara: para.at_para,
+          label,
+          locationLabel,
+          text,
+          matchStart: match.index,
+          matchEnd: match.index + match[0].length,
+        });
+        occ += 1;
+      }
     }
 
     return out;
-  }, [inspect, slice.findQuery, cellEffectiveChanges, textMap, language, pageSource, knownPagesMap]);
+  }, [
+    inspect,
+    slice.findQuery,
+    cellEffectiveChanges,
+    paraEffectiveChanges,
+    textMap,
+    language,
+    pageSource,
+    knownPagesMap,
+  ]);
 
   const safeIndex =
     matches.length === 0
@@ -244,7 +329,11 @@ export function FindPane() {
     }
   };
 
-  const replaceableCount = matches.filter((m) => m.cellKey !== undefined).length;
+  const replaceableCount = matches.filter(
+    (m) =>
+      (m.targetType === "cell" && m.cellKey !== undefined) ||
+      (m.targetType === "para" && m.atPara !== undefined),
+  ).length;
   const trimmedQuery = slice.findQuery.trim();
 
   return (
