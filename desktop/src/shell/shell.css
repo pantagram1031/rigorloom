@@ -1254,7 +1254,7 @@
 .sh-narrow {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   height: 100vh;
   height: 100dvh;
 }
@@ -1300,6 +1300,98 @@
 .sh-narrow-main .sh-start {
   display: block;
   padding: 16px 14px 20px;
+}
+
+.sh-narrow-footer {
+  display: flex;
+  flex-direction: column;
+  background: var(--chrome);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-2);
+}
+
+.sh-narrow-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: var(--ctl-touch);
+  padding: 0 var(--s-4) 0 var(--s-12);
+  background: var(--attn-tint);
+  border-bottom: 1px solid var(--line);
+  color: var(--attn);
+}
+
+.sh-narrow-notice-text {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s-8) 0;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+}
+
+.sh-narrow-notice-close {
+  flex: none;
+  color: var(--attn);
+}
+
+.sh-narrow-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  min-height: var(--ctl-touch);
+  padding: 0 var(--s-4);
+}
+
+.sh-narrow-pager,
+.sh-narrow-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sh-narrow-zoom {
+  margin-inline-start: auto;
+}
+
+.sh-narrow-page-pos {
+  padding: 0 var(--s-4);
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.sh-narrow-ctl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ctl-touch);
+  height: var(--ctl-touch);
+  padding: 0 var(--s-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--lh-base);
+  cursor: pointer;
+}
+
+.sh-narrow-ctl:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.sh-narrow-ctl:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.sh-narrow-zoom-pct {
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
 }
 
 

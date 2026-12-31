@@ -14,7 +14,7 @@ import { docTitle } from "./docInfo";
 import { isOpenable, openSample } from "./open";
 import { FileName } from "./parts";
 import { listWorkspace, resolveWorkspaceFile, type WorkspaceListing } from "./rpc";
-import { getShell, useShell } from "./shellState";
+import { dismissNarrowDrawer, getShell, useShell } from "./shellState";
 import { activateTab, openDocumentPath, pinTab } from "./tabs";
 import { TID } from "./testids";
 
@@ -26,6 +26,7 @@ async function openWorkspaceFile(relPath: string, name: string, lang: UiLanguage
     showToast(`${name} · ${S.t("shell_tab_failed", lang)}`, 2400);
     return;
   }
+  dismissNarrowDrawer();
   await openDocumentPath(path, { name, preview: true });
 }
 
@@ -58,7 +59,15 @@ export function FilesPane(_props: SlotProps) {
         {docs.map((t) =>
           t.kind === "doc" ? (
             <li key={t.id} role="treeitem" aria-selected={t.id === active}>
-              <button type="button" className="sh-tree-row" data-selected={t.id === active || undefined} onClick={() => activateTab(t.id)}>
+              <button
+                type="button"
+                className="sh-tree-row"
+                data-selected={t.id === active || undefined}
+                onClick={() => {
+                  activateTab(t.id);
+                  dismissNarrowDrawer();
+                }}
+              >
                 <FileName name={docTitle(workspace, t.sessionId)} />
               </button>
             </li>
@@ -100,7 +109,15 @@ export function FilesPane(_props: SlotProps) {
           const info = corpusFormDisplayInfo(entry, lang);
           return (
             <li key={entry.path} role="treeitem">
-              <button type="button" className="sh-tree-row" onClick={() => void openSample(entry)} title={info.filename}>
+              <button
+                type="button"
+                className="sh-tree-row"
+                onClick={() => {
+                  dismissNarrowDrawer();
+                  void openSample(entry);
+                }}
+                title={info.filename}
+              >
                 <span className="sh-fname">{info.title}</span>
               </button>
             </li>

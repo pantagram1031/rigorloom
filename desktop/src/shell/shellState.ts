@@ -108,6 +108,13 @@ export function setShell(patch: Partial<ShellState>): void {
   for (const l of listeners) l();
 }
 
+/** Close the narrow modal drawer after a pane item navigates or opens a target. */
+export function dismissNarrowDrawer(): boolean {
+  if (state.breakpoint !== "narrow" || !state.narrowDrawerOpen) return false;
+  setShell({ narrowDrawerOpen: false });
+  return true;
+}
+
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => {

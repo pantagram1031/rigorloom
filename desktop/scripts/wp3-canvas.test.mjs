@@ -554,7 +554,7 @@ test("groupSeatsByLocation, short cell labels, unknown-page fallback, and engine
     "../model/page": pageModel,
     "../store": storeWithHook,
     "../workspace/externalPlan": { buildRegionTextMap: () => textMap },
-    "../shell/shellState": { getShell: () => ({ breakpoint: "wide" }), setShell: () => {} },
+    "../shell/shellState": { dismissNarrowDrawer: () => false, getShell: () => ({ breakpoint: "wide" }), setShell: () => {} },
     "../canvas/changes": { useCanvasChanges: () => [] },
     "../canvas/actions": { beginCellEditV2: () => true },
     "../canvas/controller": {

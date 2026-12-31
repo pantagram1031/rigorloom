@@ -22,6 +22,7 @@ import {
 } from "../store";
 import { buildRegionTextMap } from "../workspace/externalPlan";
 import { deriveBlankCellLabel } from "../workspace/fieldLabels";
+import { dismissNarrowDrawer } from "../shell/shellState";
 import { useCanvasChanges } from "../canvas/changes";
 import {
   findTextPattern,
@@ -211,6 +212,7 @@ export function FindPane() {
   const selectMatchAt = (index: number) => {
     const target = matches[index];
     if (!target) return;
+    dismissNarrowDrawer();
     const nextKey =
       target.cellKey ?? (target.atPara !== undefined ? `p:${target.atPara}` : null);
     setCanvasSlice({
