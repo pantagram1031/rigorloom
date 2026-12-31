@@ -444,6 +444,16 @@ export function fitCanvasPage(): void {
   setCanvasSlice({ pageFit: "page", narrowReadZoom: false });
 }
 
+export function stepCanvasPage(delta: -1 | 1): boolean {
+  const slice = getCanvasSlice();
+  const pageCount = Math.max(1, slice.pageCount);
+  const current = Math.min(pageCount, Math.max(1, slice.page));
+  const next = Math.min(pageCount, Math.max(1, current + delta));
+  if (next === current) return false;
+  setCanvasSlice({ page: next });
+  return true;
+}
+
 export function stepCanvasZoom(delta: number): void {
   const slice = getCanvasSlice();
   const next = Math.min(2.0, Math.max(0.5, Math.round((slice.zoom + delta) * 100) / 100));
