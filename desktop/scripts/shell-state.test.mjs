@@ -274,4 +274,289 @@ test("narrowSheetExpanded defaults to false and resets on sheet close or tab swi
   sh._resetShellForTest();
 });
 
+test("dismissNarrowDrawer closes the drawer only on narrow viewports when open", () => {
+  sh._resetShellForTest();
+  for (const bp of ["wide", "medium", "overlay"]) {
+    sh.setShell({ breakpoint: bp, narrowDrawerOpen: true });
+    assert.equal(sh.dismissNarrowDrawer(), false);
+    assert.equal(sh.getShell().narrowDrawerOpen, true);
+  }
+
+  sh.setShell({ breakpoint: "narrow", narrowDrawerOpen: false });
+  assert.equal(sh.dismissNarrowDrawer(), false);
+  assert.equal(sh.getShell().narrowDrawerOpen, false);
+
+  sh.setShell({ breakpoint: "narrow", narrowDrawerOpen: true });
+  assert.equal(sh.dismissNarrowDrawer(), true);
+  assert.equal(sh.getShell().narrowDrawerOpen, false);
+  assert.equal(sh.dismissNarrowDrawer(), false);
+
+  sh._resetShellForTest();
+});
+
+test("NarrowFooter renders page controls, zoom controls, and role=status notices for doc and non-doc tabs", async () => {
+  const { readFileSync } = await import("node:fs");
+  const vm = await import("node:vm");
+  const React = (await import("react")).default;
+  const ts = (await import("typescript")).default;
+  const wp3 = await import("../src/i18n/v2/wp3.ts");
+  const { S } = await import("../src/i18n/v2/shell.ts");
+
+  function loadTsx(relUrl, stubs) {
+    const source = readFileSync(new URL(relUrl, import.meta.url), "utf8");
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        jsx: ts.JsxEmit.ReactJSX,
+        esModuleInterop: true,
+      },
+    });
+    const mod = { exports: {} };
+    const req = (id) => {
+      if (id in stubs) return stubs[id];
+      if (id === "react/jsx-runtime") return { jsx: React.createElement, jsxs: React.createElement, Fragment: React.Fragment };
+      throw new Error(`Unexpected import ${id} in ${relUrl}`);
+    };
+    vm.runInThisContext(`(function(exports, require, module) {\n${outputText}\n})`)(mod.exports, req, mod);
+    return mod.exports;
+  }
+
+  function collectNodes(node, acc = []) {
+    if (!node || typeof node !== "object") return acc;
+    if (Array.isArray(node)) {
+      for (const child of node) collectNodes(child, acc);
+      return acc;
+    }
+    if (node.props) {
+      acc.push(node);
+      collectNodes(node.props.children, acc);
+    }
+    return acc;
+  }
+
+  sh._resetShellForTest();
+  let sliceState = {
+    page: 1,
+    pageCount: 3,
+    zoom: 1,
+    effectiveZoomPct: 100,
+    statusNotice: null,
+  };
+  let lastZoomDelta = 0;
+  let fitWidthCalls = 0;
+
+  const shForRender = {
+    ...sh,
+    useShell: (sel) => sel(sh.getShell()),
+  };
+
+  const { NarrowFooter } = loadTsx("../src/shell/NarrowShell.tsx", {
+    react: React,
+    "../brand": { Mark: () => null },
+    "../canvas/actions": {
+      fitCanvasWidth: () => { fitWidthCalls += 1; },
+      stepCanvasZoom: (d) => { lastZoomDelta = d; sliceState = { ...sliceState, zoom: sliceState.zoom + d, effectiveZoomPct: Math.round((sliceState.zoom + d) * 100) }; },
+      stepCanvasPage: (delta) => {
+        const next = Math.max(1, Math.min(sliceState.pageCount, sliceState.page + delta));
+        sliceState = { ...sliceState, page: next };
+        return next;
+      },
+    },
+    "../canvas/controller": {
+      useCanvasSlice: () => sliceState,
+      setCanvasSlice: (patch) => { sliceState = { ...sliceState, ...patch }; },
+    },
+    "../i18n/v2/shell": { S },
+    "../i18n/v2/wp3": wp3,
+    "../store": { useWorkspace: (sel) => sel(store.getState()) },
+    "./bindings": { openSettings: () => {}, toggleRight: () => {} },
+    "./docInfo": { docTitle: () => "", pendingCount: () => 0 },
+    "./parts": { Icon: () => null },
+    "./shellState": shForRender,
+    "./Shell": { FailedCanvas: () => null, OpeningCanvas: () => null, Strip: () => null },
+    "./Slot": { Slot: () => null },
+    "./StartTab": { StartTab: () => null },
+    "./tabs": { activateTab: () => {}, closeTab: () => {}, openStartTab: () => {} },
+    "./testids": { paneTabTid: (id) => `pane-tab-${id}`, TID: {} },
+  });
+
+  // 1) Non-doc tab with no notice renders nothing.
+  assert.equal(NarrowFooter({ sessionId: null, lang: "ko" }), null);
+
+  // 2) Non-doc tab with shell.statusNotice renders role="status" banner without pager/zoom.
+  const finishEditMsg = S.t("shell_status_finish_edit_first", "ko");
+  sh.setShell({ statusNotice: finishEditMsg });
+  const startNoticeNodes = collectNodes(NarrowFooter({ sessionId: null, lang: "ko" }));
+  const noticeEl = startNoticeNodes.find((n) => n.props.role === "status");
+  assert.ok(noticeEl);
+  assert.equal(noticeEl.props["data-testid"], "status-canvas-notice");
+  assert.ok(collectNodes(noticeEl).some((n) => n.props.children === finishEditMsg));
+  assert.equal(startNoticeNodes.find((n) => n.props["data-testid"] === "status-zoom"), undefined);
+
+  // Dismissing the notice clears shell.statusNotice.
+  const dismissBtn = collectNodes(noticeEl).find((n) => n.type === "button");
+  assert.ok(dismissBtn);
+  dismissBtn.props.onClick();
+  assert.equal(sh.getShell().statusNotice, null);
+
+  // 3) Multi-page document tab renders page controls (clamped at boundaries) and zoom controls.
+  sliceState = { page: 1, pageCount: 3, zoom: 1, effectiveZoomPct: 100, statusNotice: wp3.wp3t("para_not_editable_status", "ko") };
+  const docNodes1 = collectNodes(NarrowFooter({ sessionId: "sess-1", lang: "ko" }));
+  const prevBtn1 = docNodes1.find((n) => n.props["data-testid"] === "page-prev");
+  const nextBtn1 = docNodes1.find((n) => n.props["data-testid"] === "page-next");
+  const pagePos1 = docNodes1.find((n) => n.props["data-testid"] === "status-page-pos");
+  const zoomOutBtn = docNodes1.find((n) => n.props["data-testid"] === "zoom-out");
+  const zoomResetBtn = docNodes1.find((n) => n.props["data-testid"] === "zoom-fit-reset");
+  const zoomInBtn = docNodes1.find((n) => n.props["data-testid"] === "zoom-in");
+  const docNotice = docNodes1.find((n) => n.props.role === "status");
+
+  assert.ok(prevBtn1 && nextBtn1 && pagePos1 && zoomOutBtn && zoomResetBtn && zoomInBtn && docNotice);
+  assert.equal(prevBtn1.props.disabled, true);
+  assert.equal(nextBtn1.props.disabled, false);
+  assert.equal(pagePos1.props.children, "1 / 3쪽");
+
+  nextBtn1.props.onClick();
+  assert.equal(sliceState.page, 2);
+  zoomInBtn.props.onClick();
+  assert.equal(lastZoomDelta, 0.1);
+  zoomResetBtn.props.onClick();
+  assert.equal(fitWidthCalls, 1);
+
+  // At last page, next button is disabled and prev button is enabled.
+  sliceState = { ...sliceState, page: 3, pageCount: 3 };
+  const docNodes3 = collectNodes(NarrowFooter({ sessionId: "sess-1", lang: "ko" }));
+  assert.equal(docNodes3.find((n) => n.props["data-testid"] === "page-prev").props.disabled, false);
+  assert.equal(docNodes3.find((n) => n.props["data-testid"] === "page-next").props.disabled, true);
+
+  // Single-page document omits pager but keeps zoom controls.
+  sliceState = { ...sliceState, page: 1, pageCount: 1, statusNotice: null };
+  const singlePageNodes = collectNodes(NarrowFooter({ sessionId: "sess-1", lang: "ko" }));
+  assert.equal(singlePageNodes.find((n) => n.props["data-testid"] === "narrow-pager"), undefined);
+  assert.ok(singlePageNodes.find((n) => n.props["data-testid"] === "status-zoom"));
+
+  sh._resetShellForTest();
+});
+
+test("canvas.nextPage and canvas.prevPage bind Alt+PageDown/Alt+PageUp and command palette entries", async () => {
+  const { readFileSync } = await import("node:fs");
+  const vm = await import("node:vm");
+  const ts = (await import("typescript")).default;
+  const keys = await import("../src/shell/keys.ts");
+  const keymap = await import("../src/shell/keymap.ts");
+  const commands = await import("../src/shell/commands.ts");
+  const slots = await import("../src/shell/slots.ts");
+  const wp3 = await import("../src/i18n/v2/wp3.ts");
+
+  function loadTs(relUrl, stubs) {
+    const source = readFileSync(new URL(relUrl, import.meta.url), "utf8");
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+        esModuleInterop: true,
+      },
+    });
+    const mod = { exports: {} };
+    const req = (id) => {
+      if (id in stubs) return stubs[id];
+      throw new Error(`Unexpected import ${id} in ${relUrl}`);
+    };
+    vm.runInThisContext(`(function(exports, require, module) {\n${outputText}\n})`)(mod.exports, req, mod);
+    return mod.exports;
+  }
+
+  sh._resetShellForTest();
+  keys._resetForTest();
+  commands._resetCommandsForTest();
+  slots._resetSlotsForTest();
+
+  let slice = { page: 1, pageCount: 3, view: "marks", selectedChangeId: null, selectedSeatKey: null };
+  const controllerStub = {
+    getCanvasSlice: () => slice,
+    getPublishedChanges: () => [],
+    setCanvasSlice: (patch) => {
+      slice = typeof patch === "function" ? patch(slice) : { ...slice, ...patch };
+    },
+  };
+  const stepCanvasPage = (delta) => {
+    const next = Math.max(1, Math.min(slice.pageCount, slice.page + delta));
+    slice = { ...slice, page: next };
+    return next;
+  };
+  const noop = () => null;
+
+  const reg = loadTs("../src/canvas/register.ts", {
+    "../i18n/v2/wp3": wp3,
+    "../panes/BlanksPane": { BlanksPane: noop },
+    "../panes/FindPane": { FindPane: noop },
+    "../panes/OutlinePane": { OutlinePane: noop },
+    "../shell/bindings": { showLeftPane: noop },
+    "../shell/commands": commands,
+    "../shell/keymap": keymap,
+    "../shell/keys": keys,
+    "../shell/shellState": sh,
+    "../shell/slots": slots,
+    "./actions": {
+      beginCellEditV2: () => false,
+      cycleCanvasView: noop,
+      decideCanvasItem: noop,
+      fitCanvasPage: noop,
+      fitCanvasWidth: noop,
+      stepCanvasChange: noop,
+      stepCanvasPage,
+      stepCanvasZoom: noop,
+      undoCanvasDecision: () => false,
+    },
+    "./CanvasPane": { CanvasPane: noop, CanvasStatusLeft: noop, CanvasStatusRight: noop },
+    "./controller": controllerStub,
+    "./DocumentStrip": { DocumentStrip: noop, DocumentStripStart: noop },
+  });
+
+  try {
+    sh.setShell({
+      tabs: [{ kind: "doc", id: "doc:A", sessionId: "A" }],
+      activeTab: "doc:A",
+      narrowDrawerOpen: false,
+    });
+
+    // Alt+PageDown steps forward and clamps at pageCount (3).
+    assert.equal(keys.dispatch({ code: "PageDown", altKey: true }), true);
+    assert.equal(slice.page, 2);
+    assert.equal(keys.dispatch({ code: "PageDown", altKey: true }), true);
+    assert.equal(slice.page, 3);
+    assert.equal(keys.dispatch({ code: "PageDown", altKey: true }), true);
+    assert.equal(slice.page, 3);
+
+    // Alt+PageUp steps backward and clamps at 1.
+    assert.equal(keys.dispatch({ code: "PageUp", altKey: true }), true);
+    assert.equal(slice.page, 2);
+    assert.equal(keys.dispatch({ code: "PageUp", altKey: true }), true);
+    assert.equal(slice.page, 1);
+    assert.equal(keys.dispatch({ code: "PageUp", altKey: true }), true);
+    assert.equal(slice.page, 1);
+
+    // Command palette entries exist with localized labels and step pages.
+    const available = commands.visibleCommands();
+    const nextCmd = available.find((c) => c.id === "canvas.nextPage");
+    const prevCmd = available.find((c) => c.id === "canvas.prevPage");
+    assert.ok(nextCmd && prevCmd);
+    assert.equal(nextCmd.title("ko"), "다음 쪽");
+    assert.equal(nextCmd.title("en"), "Next page");
+    assert.equal(prevCmd.title("ko"), "이전 쪽");
+    assert.equal(prevCmd.title("en"), "Previous page");
+
+    nextCmd.run();
+    assert.equal(slice.page, 2);
+    prevCmd.run();
+    assert.equal(slice.page, 1);
+  } finally {
+    reg.unregisterCanvasModule();
+    sh._resetShellForTest();
+    keys._resetForTest();
+    commands._resetCommandsForTest();
+    slots._resetSlotsForTest();
+  }
+});
+
 

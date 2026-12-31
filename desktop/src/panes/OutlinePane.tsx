@@ -12,6 +12,7 @@ import {
   useWorkspace,
 } from "../store";
 import { buildRegionTextMap } from "../workspace/externalPlan";
+import { dismissNarrowDrawer } from "../shell/shellState";
 import { useCanvasChanges } from "../canvas/changes";
 import {
   canvas,
@@ -48,6 +49,7 @@ export function OutlinePane() {
   }, [nodes]);
 
   const handleSelectNode = (node: OutlineNode) => {
+    dismissNarrowDrawer();
     if (node.itemIds.length > 0) {
       canvas.select(node.itemIds[0], { fromCanvas: false });
     }

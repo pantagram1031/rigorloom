@@ -15,7 +15,7 @@ import {
   useWorkspace,
 } from "../store";
 import { buildRegionTextMap } from "../workspace/externalPlan";
-import { getShell, setShell } from "../shell/shellState";
+import { dismissNarrowDrawer } from "../shell/shellState";
 import { useCanvasChanges } from "../canvas/changes";
 import { beginCellEditV2 } from "../canvas/actions";
 import {
@@ -87,7 +87,7 @@ export function BlanksPane() {
   };
 
   const handleActivate = (seat: PageSeat) => {
-    if (getShell().breakpoint === "narrow") setShell({ narrowDrawerOpen: false });
+    dismissNarrowDrawer();
     setCanvasSlice({
       selectedSeatKey: seat.key,
       hoveredSeatKey: seat.key,

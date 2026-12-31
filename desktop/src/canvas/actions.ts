@@ -455,6 +455,17 @@ export function setCanvasZoom(zoom: number): void {
   setCanvasSlice({ pageFit: "free", zoom: next });
 }
 
+export function stepCanvasPage(delta: -1 | 1, sessionId?: string | null): number {
+  const slice = getCanvasSlice(sessionId);
+  const pageCount = Math.max(1, slice.pageCount);
+  const current = Math.max(1, Math.min(pageCount, slice.page));
+  const next = Math.max(1, Math.min(pageCount, current + delta));
+  if (next !== slice.page) {
+    setCanvasSlice({ page: next }, sessionId);
+  }
+  return next;
+}
+
 export function toggleNarrowReadZoom(): void {
   setCanvasSlice((prev) => ({
     ...prev,

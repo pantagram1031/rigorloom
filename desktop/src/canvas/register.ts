@@ -15,6 +15,7 @@ import {
   fitCanvasPage,
   fitCanvasWidth,
   stepCanvasChange,
+  stepCanvasPage,
   stepCanvasZoom,
   undoCanvasDecision,
 } from "./actions";
@@ -81,6 +82,8 @@ export function registerCanvasModule(): () => void {
   bind("canvas.zoomOut", () => stepCanvasZoom(-0.1));
   bind("canvas.fitWidth", fitCanvasWidth);
   bind("canvas.fitPage", fitCanvasPage);
+  bind("canvas.nextPage", () => { stepCanvasPage(1); });
+  bind("canvas.prevPage", () => { stepCanvasPage(-1); });
   bind("canvas.find", () => focusFind("find"), canFind);
   bind("canvas.replace", () => focusFind("replace"), canFind);
   bind("canvas.findNext", () => focusFind(1), canFind);
@@ -112,6 +115,8 @@ export function registerCanvasModule(): () => void {
   command("canvas.zoomOut", "cmd_zoom_out", "view", () => stepCanvasZoom(-0.1));
   command("canvas.fitWidth", "cmd_fit_width", "view", fitCanvasWidth);
   command("canvas.fitPage", "cmd_fit_page", "view", fitCanvasPage);
+  command("canvas.nextPage", "page_next", "view", () => { stepCanvasPage(1); });
+  command("canvas.prevPage", "page_previous", "view", () => { stepCanvasPage(-1); });
   command("canvas.find", "cmd_find", "edit", () => focusFind("find"));
   command("canvas.replace", "cmd_replace", "edit", () => focusFind("replace"));
 
